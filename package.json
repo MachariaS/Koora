@@ -8,10 +8,12 @@
     "build": "turbo build",
     "lint": "turbo lint",
     "typecheck": "turbo typecheck",
-    "format": "prettier --write ."
+    "format": "prettier --write .",
+    "test:ai": "tsx scripts/test-ai.ts"
   },
   "devDependencies": {
     "prettier": "^3.3.3",
+    "tsx": "^4.19.1",
     "turbo": "^2.1.1",
     "typescript": "^5.5.4"
   }

@@ -1,0 +1,166 @@
+import { auth } from '@clerk/nextjs/server';
+import { redirect } from 'next/navigation';
+import { prisma } from '@talent-analytics/db';
+import { getHeadcountByDepartment } from '@talent-analytics/analytics';
+import { DashboardShell } from '@/components/dashboard/DashboardShell';
+import type { FilterValues } from '@/components/analytics/FilterBar';
+import type { LayoutConfig } from '@/lib/widgets/registry';
+
+// ── Helpers ───────────────────────────────────────────────────────────────────
+
+function toIso(d: Date): string {
+  return d.toISOString().split('T')[0];
+}
+
+function parseDate(value: string | null, fallbackDays: number): Date {
+  if (value) {
+    const d = new Date(value);
+    if (!isNaN(d.getTime())) return d;
+  }
+  const d = new Date();
+  d.setDate(d.getDate() - fallbackDays);
+  return d;
+}
+
+// ── Page ──────────────────────────────────────────────────────────────────────
+
+export default async function DashboardPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const { userId: clerkId } = await auth();
+  if (!clerkId) redirect('/sign-in');
+
+  const user = await prisma.user.findUnique({
+    where: { clerkId },
+    select: { id: true, organisationId: true },
+  });
+
+  if (!user?.organisationId) {
+    return (
+      <main className="flex min-h-[60vh] items-center justify-center px-4">
+        <div className="w-full max-w-md rounded-2xl border border-neutral-800 bg-neutral-900 p-8 text-center">
+          {/* Icon */}
+          <div className="mx-auto mb-5 flex h-14 w-14 items-center justify-center rounded-xl border border-teal-500/20 bg-teal-500/10">
+            <svg viewBox="0 0 24 24" fill="none" className="h-7 w-7 text-teal-400" aria-hidden="true">
+              <path d="M3 12h4M17 12h4M12 3v4M12 17v4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+              <circle cx="12" cy="12" r="4" stroke="currentColor" strokeWidth="1.5" />
+            </svg>
+          </div>
+
+          <h2 className="text-lg font-semibold text-white">No data connected yet</h2>
+          <p className="mt-2 text-sm leading-relaxed text-neutral-500">
+            Connect a data source — upload a CSV or link Greenhouse, BambooHR, or Google Sheets
+            — and your analytics canvas will be ready instantly.
+          </p>
+
+          {/* Steps */}
+          <ol className="mt-6 space-y-3 text-left">
+            {[
+              { n: '1', text: 'Go to Data Sources and connect your first source' },
+              { n: '2', text: 'Review the AI-suggested field mappings' },
+              { n: '3', text: 'Confirm and your dashboard populates automatically' },
+            ].map((step) => (
+              <li key={step.n} className="flex items-start gap-3">
+                <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-teal-500/30 bg-teal-500/10 text-[10px] font-bold text-teal-400">
+                  {step.n}
+                </span>
+                <span className="text-sm text-neutral-400">{step.text}</span>
+              </li>
+            ))}
+          </ol>
+
+          <a
+            href="/data-sources"
+            className="mt-7 inline-flex w-full items-center justify-center gap-2 rounded-full bg-teal-600 px-6 py-2.5 text-sm font-semibold text-white transition hover:bg-teal-500"
+          >
+            Connect a data source
+            <svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true">
+              <path d="M2 7h10M7 2l5 5-5 5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          </a>
+        </div>
+      </main>
+    );
+  }
+
+  const { organisationId } = user;
+  const sp = await searchParams;
+
+  const fromDate = parseDate(typeof sp.from === 'string' ? sp.from : null, 90);
+  const toDate = parseDate(typeof sp.to === 'string' ? sp.to : null, 0);
+  const months = Math.max(1, Math.min(24, Number(sp.months ?? 12)));
+  const department = typeof sp.department === 'string' ? sp.department : undefined;
+
+  const requestedLayoutId = typeof sp.layout === 'string' ? sp.layout : null;
+
+  // Fetch the active layout, the sidebar list of dashboards, and departments
+  // for the filter bar — all in parallel.
+  const [savedLayout, sidebarLayouts, deptBreakdown] = await Promise.all([
+    (async () => {
+      if (requestedLayoutId) {
+        const requested = await prisma.dashboardLayout.findUnique({ where: { id: requestedLayoutId } });
+        if (requested && requested.organisationId === organisationId) return requested;
+      }
+      const own = await prisma.dashboardLayout.findFirst({
+        where: { createdByUserId: user.id, organisationId },
+        orderBy: { updatedAt: 'desc' },
+      });
+      return own ?? prisma.dashboardLayout.findFirst({
+        where: { organisationId, isDefault: true },
+        orderBy: { updatedAt: 'desc' },
+      });
+    })(),
+    (async () => {
+      let layouts = await prisma.dashboardLayout.findMany({
+        where: { createdByUserId: user.id, organisationId },
+        select: { id: true, name: true, isDefault: true, updatedAt: true },
+        orderBy: { createdAt: 'asc' },
+      });
+      if (layouts.length === 0) {
+        layouts = await prisma.dashboardLayout.findMany({
+          where: { organisationId, isDefault: true },
+          select: { id: true, name: true, isDefault: true, updatedAt: true },
+          orderBy: { createdAt: 'asc' },
+        });
+      }
+      return layouts;
+    })(),
+    // Fetch departments for FilterBar
+    getHeadcountByDepartment(organisationId),
+  ]);
+
+  const initialFilters: FilterValues = {
+    preset: '90d',
+    from: toIso(fromDate),
+    to: toIso(toDate),
+    departments: department ? [department] : [],
+    months,
+  };
+
+  const departments = deptBreakdown.map((d) => d.department);
+  const layoutId = savedLayout?.id ?? null;
+  const initialLayout = savedLayout ? (savedLayout.layoutConfig as unknown as LayoutConfig) : null;
+
+  return (
+    <main className="space-y-4">
+      <div>
+        <h2 className="text-2xl font-bold text-white">People Analytics</h2>
+        <p className="mt-1 text-sm text-neutral-500">
+          Your customisable analytics canvas.
+        </p>
+      </div>
+
+      <DashboardShell
+        initialLayout={initialLayout}
+        layoutId={layoutId}
+        initialFilters={initialFilters}
+        departments={departments}
+        organisationId={organisationId}
+        updatedAt={new Date().toISOString()}
+        layouts={sidebarLayouts.map((l) => ({ ...l, updatedAt: l.updatedAt.toISOString() }))}
+      />
+    </main>
+  );
+}

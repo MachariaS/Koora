@@ -1,0 +1,45 @@
+import { auth } from '@clerk/nextjs/server';
+import { NextRequest, NextResponse } from 'next/server';
+import { prisma } from '@talent-analytics/db';
+import { getImportQueue } from '@/lib/queues';
+
+export async function POST(
+  _request: NextRequest,
+  { params }: { params: Promise<{ id: string }> },
+) {
+  const { userId: clerkId } = await auth();
+  if (!clerkId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+
+  const { id: dataSourceId } = await params;
+
+  const [user, dataSource] = await Promise.all([
+    prisma.user.findUnique({ where: { clerkId }, select: { organisationId: true } }),
+    prisma.dataSource.findUnique({ where: { id: dataSourceId }, select: { organisationId: true, kind: true } }),
+  ]);
+
+  if (!dataSource || dataSource.organisationId !== user?.organisationId) {
+    return NextResponse.json({ error: 'Not found.' }, { status: 404 });
+  }
+
+  if (!['GREENHOUSE', 'GOOGLE_SHEETS'].includes(dataSource.kind)) {
+    return NextResponse.json(
+      { error: `Manual sync is not supported for ${dataSource.kind} sources.` },
+      { status: 400 },
+    );
+  }
+
+  // Spreadsheet-like sources need their columns mapped before the first real
+  // sync. If no FieldMapping rows exist yet (e.g. a source connected before
+  // this flow existed), detect columns instead so the user can map them.
+  if (dataSource.kind === 'GOOGLE_SHEETS') {
+    const fieldMappingCount = await prisma.fieldMapping.count({ where: { dataSourceId } });
+    if (fieldMappingCount === 0) {
+      const job = await getImportQueue().add('detect-columns', { dataSourceId });
+      return NextResponse.json({ jobId: job.id, jobName: 'detect-columns' });
+    }
+  }
+
+  const job = await getImportQueue().add('connector-sync', { dataSourceId });
+
+  return NextResponse.json({ jobId: job.id, jobName: 'connector-sync' });
+}

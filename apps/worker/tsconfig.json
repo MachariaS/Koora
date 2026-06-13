@@ -4,10 +4,16 @@
     "module": "NodeNext",
     "moduleResolution": "NodeNext",
     "outDir": "dist",
-    "rootDir": "src",
     "strict": true,
     "esModuleInterop": true,
-    "skipLibCheck": true
+    "skipLibCheck": true,
+    "baseUrl": ".",
+    "paths": {
+      "@talent-analytics/connectors": ["../../packages/connectors/src/index"],
+      "@talent-analytics/connectors/*": ["../../packages/connectors/src/*"],
+      "@talent-analytics/db": ["../../packages/db/src/index"],
+      "@talent-analytics/db/*": ["../../packages/db/src/*"]
+    }
   },
   "include": ["src/**/*.ts"]
 }

@@ -7,11 +7,320 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+// ── Enums ─────────────────────────────────────────────────────────────────────
+
+enum Role {
+  OWNER
+  ADMIN
+  MEMBER
+}
+
+enum DataSourceKind {
+  CSV
+  GREENHOUSE
+  LEVER
+  BAMBOOHR
+  GOOGLE_SHEETS
+  AIRTABLE
+  WORKDAY
+  CUSTOM
+}
+
+enum DataSourceStatus {
+  ACTIVE
+  ERROR
+  PENDING
+  DISCONNECTED
+}
+
+enum ImportStatus {
+  QUEUED
+  PROCESSING
+  MAPPED_PENDING
+  COMPLETE
+  FAILED
+}
+
+enum EmploymentType {
+  FULL_TIME
+  PART_TIME
+  CONTRACTOR
+  INTERN
+}
+
+enum EmployeeStatus {
+  ACTIVE
+  INACTIVE
+  ON_LEAVE
+}
+
+enum PipelineRoleStatus {
+  OPEN
+  FILLED
+  CLOSED
+  ON_HOLD
+}
+
+enum ApplicationStatus {
+  ACTIVE
+  HIRED
+  REJECTED
+  WITHDRAWN
+}
+
+enum OfferStatus {
+  PENDING
+  ACCEPTED
+  DECLINED
+  RESCINDED
+}
+
+// ── Organisation ──────────────────────────────────────────────────────────────
+
+model Organisation {
+  id        String   @id @default(cuid())
+  name      String
+  slug      String   @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  users            User[]
+  dataSources      DataSource[]
+  employees        Employee[]
+  pipelineRoles    PipelineRole[]
+  offers           Offer[]
+  dashboardLayouts DashboardLayout[]
+}
+
+// ── User ──────────────────────────────────────────────────────────────────────
+
+model User {
+  id             String   @id @default(cuid())
+  clerkId        String   @unique
+  email          String   @unique
+  name           String?
+  role           Role     @default(MEMBER)
+  organisationId String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organisation     Organisation?    @relation(fields: [organisationId], references: [id], onDelete: SetNull)
+  dashboardLayouts DashboardLayout[]
+
+  @@index([organisationId])
+}
+
+// ── DataSource ────────────────────────────────────────────────────────────────
+
+model DataSource {
+  id             String           @id @default(cuid())
+  organisationId String
+  name           String
+  kind           DataSourceKind
+  status         DataSourceStatus @default(PENDING)
+  credentials    Json?
+  lastSyncedAt   DateTime?
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+
+  organisation  Organisation   @relation(fields: [organisationId], references: [id])
+  fieldMappings FieldMapping[]
+  importRuns    ImportRun[]
+  employees     Employee[]
+  pipelineRoles PipelineRole[]
+
+  @@index([organisationId])
+  @@index([status])
+}
+
+// ── FieldMapping ──────────────────────────────────────────────────────────────
+// Maps a raw source column name to a canonical field name in the data model.
+// confidence is an AI suggestion score (0–1); confirmedByUser means a human
+// has verified the mapping.
+
+model FieldMapping {
+  id              String   @id @default(cuid())
+  dataSourceId    String
+  sourceField     String
+  canonicalField  String
+  confidence      Float    @default(0)
+  confirmedByUser Boolean  @default(false)
+  aiSuggested     Boolean  @default(false)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  dataSource DataSource @relation(fields: [dataSourceId], references: [id], onDelete: Cascade)
+
+  @@unique([dataSourceId, sourceField])
+  @@index([dataSourceId])
+}
+
+// ── ImportRun ─────────────────────────────────────────────────────────────────
+
 model ImportRun {
-  id          String   @id @default(cuid())
-  name        String
-  sourceType  String
-  status      String
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  id            String       @id @default(cuid())
+  dataSourceId  String
+  status        ImportStatus @default(QUEUED)
+  rowsTotal     Int?
+  rowsProcessed Int?
+  rowsFailed    Int?
+  errorLog      Json?
+  metadata      Json?
+  startedAt     DateTime?
+  completedAt   DateTime?
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+
+  dataSource DataSource @relation(fields: [dataSourceId], references: [id], onDelete: Cascade)
+
+  @@index([dataSourceId])
+  @@index([status])
+}
+
+// ── Employee ──────────────────────────────────────────────────────────────────
+// Canonical person record normalised from any data source.
+// externalId is the ID from the originating system; combined with dataSourceId
+// it forms the dedup key — preventing duplicate imports from the same source.
+// managerId is a self-relation for reporting-line hierarchy.
+
+model Employee {
+  id             String          @id @default(cuid())
+  externalId     String?
+  organisationId String
+  dataSourceId   String?
+  fullName       String
+  email          String?
+  department     String?
+  jobTitle       String?
+  level          String?
+  employmentType EmploymentType?
+  status         EmployeeStatus  @default(ACTIVE)
+  startDate      DateTime?
+  endDate        DateTime?
+  managerId      String?
+  location       String?
+  metadata       Json?
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+
+  organisation  Organisation  @relation(fields: [organisationId], references: [id])
+  dataSource    DataSource?   @relation(fields: [dataSourceId], references: [id], onDelete: SetNull)
+  manager       Employee?     @relation("DirectReports", fields: [managerId], references: [id], onDelete: SetNull)
+  directReports Employee[]    @relation("DirectReports")
+  managedRoles  PipelineRole[]
+
+  // Prevents re-importing the same external record from the same source.
+  // NULL values are treated as distinct in PostgreSQL, so manually-created
+  // employees (no externalId / dataSourceId) never violate this constraint.
+  @@unique([dataSourceId, externalId])
+  @@index([organisationId])
+  @@index([dataSourceId])
+  @@index([status])
+  @@index([email])
+  // Compound indexes for the most common analytics query pattern:
+  // "employees active as of date X" — filters on startDate and endDate together.
+  @@index([organisationId, startDate])
+  @@index([organisationId, endDate])
+}
+
+// ── PipelineRole ──────────────────────────────────────────────────────────────
+// An open job requisition, sourced from an ATS or entered manually.
+
+model PipelineRole {
+  id              String             @id @default(cuid())
+  externalId      String?
+  organisationId  String
+  dataSourceId    String?
+  title           String
+  department      String?
+  hiringManagerId String?
+  status          PipelineRoleStatus @default(OPEN)
+  openedAt        DateTime?
+  filledAt        DateTime?
+  targetStartDate DateTime?
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+
+  organisation  Organisation  @relation(fields: [organisationId], references: [id])
+  dataSource    DataSource?   @relation(fields: [dataSourceId], references: [id], onDelete: SetNull)
+  hiringManager Employee?     @relation(fields: [hiringManagerId], references: [id], onDelete: SetNull)
+  applications  Application[]
+
+  @@unique([dataSourceId, externalId])
+  @@index([organisationId])
+  @@index([organisationId, status])
+  @@index([status])
+}
+
+// ── Application ───────────────────────────────────────────────────────────────
+// A candidate applying to a PipelineRole. stage is a free string sourced
+// directly from the ATS (e.g. "Phone Screen", "Offer") so it stays flexible
+// across different ATS configurations.
+
+model Application {
+  id             String            @id @default(cuid())
+  externalId     String?
+  pipelineRoleId String
+  candidateName  String
+  candidateEmail String?
+  stage          String
+  status         ApplicationStatus @default(ACTIVE)
+  appliedAt      DateTime?
+  hiredAt        DateTime?
+  rejectedAt     DateTime?
+  source         String?
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+
+  pipelineRole PipelineRole @relation(fields: [pipelineRoleId], references: [id], onDelete: Cascade)
+  offer        Offer?
+
+  @@index([pipelineRoleId])
+  @@index([pipelineRoleId, stage])
+  @@index([status])
+}
+
+// ── Offer ─────────────────────────────────────────────────────────────────────
+// An offer extended to a candidate. One offer per application (applicationId
+// is unique). respondedBy stores the datetime the candidate replied.
+
+model Offer {
+  id             String      @id @default(cuid())
+  applicationId  String      @unique
+  organisationId String
+  status         OfferStatus @default(PENDING)
+  baseSalary     Decimal?    @db.Decimal(15, 2)
+  currency       String?
+  extendedAt     DateTime?
+  respondedBy    DateTime?
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
+
+  application  Application  @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  organisation Organisation @relation(fields: [organisationId], references: [id])
+
+  @@index([organisationId])
+  @@index([status])
+}
+
+// ── DashboardLayout ───────────────────────────────────────────────────────────
+// A saved dashboard configuration. layoutConfig stores the full widget tree
+// (positions, chart types, metric bindings) as JSON so the canvas can be
+// restored exactly. isDefault marks the org's default view.
+
+model DashboardLayout {
+  id              String   @id @default(cuid())
+  organisationId  String
+  createdByUserId String
+  name            String
+  isDefault       Boolean  @default(false)
+  layoutConfig    Json
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  organisation Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  createdBy    User         @relation(fields: [createdByUserId], references: [id])
+
+  @@index([organisationId])
+  @@index([createdByUserId])
 }

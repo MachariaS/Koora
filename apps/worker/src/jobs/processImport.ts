@@ -1,0 +1,246 @@
+import { readFileSync } from 'fs';
+import type { Job } from 'bullmq';
+import Papa from 'papaparse';
+import * as XLSX from 'xlsx';
+import { prisma } from '@talent-analytics/db';
+import type { EmploymentType, EmployeeStatus } from '@prisma/client';
+
+// ── Types ─────────────────────────────────────────────────────────────────────
+
+export interface ProcessImportJobData {
+  importRunId: string;
+}
+
+type RawRow = Record<string, string | number | boolean | null | undefined>;
+
+interface CanonicalEmployee {
+  fullName?: string;
+  email?: string;
+  department?: string;
+  jobTitle?: string;
+  level?: string;
+  employmentType?: EmploymentType;
+  status?: EmployeeStatus;
+  startDate?: Date;
+  endDate?: Date;
+  location?: string;
+  externalId?: string;
+  managerId?: string;
+}
+
+// ── Enum normalisers ──────────────────────────────────────────────────────────
+
+const EMPLOYMENT_TYPE_MAP: Record<string, EmploymentType> = {
+  full_time: 'FULL_TIME',
+  'full-time': 'FULL_TIME',
+  fulltime: 'FULL_TIME',
+  'full time': 'FULL_TIME',
+  ft: 'FULL_TIME',
+  part_time: 'PART_TIME',
+  'part-time': 'PART_TIME',
+  parttime: 'PART_TIME',
+  'part time': 'PART_TIME',
+  pt: 'PART_TIME',
+  contractor: 'CONTRACTOR',
+  contract: 'CONTRACTOR',
+  intern: 'INTERN',
+  internship: 'INTERN',
+};
+
+const EMPLOYEE_STATUS_MAP: Record<string, EmployeeStatus> = {
+  active: 'ACTIVE',
+  inactive: 'INACTIVE',
+  terminated: 'INACTIVE',
+  'on leave': 'ON_LEAVE',
+  on_leave: 'ON_LEAVE',
+  leave: 'ON_LEAVE',
+};
+
+function toEmploymentType(v: string): EmploymentType | undefined {
+  return EMPLOYMENT_TYPE_MAP[v.toLowerCase().trim()];
+}
+
+function toEmployeeStatus(v: string): EmployeeStatus | undefined {
+  return EMPLOYEE_STATUS_MAP[v.toLowerCase().trim()];
+}
+
+function toDate(v: string | number | boolean | null | undefined): Date | undefined {
+  if (v == null || v === '') return undefined;
+  // xlsx returns dates as numbers (serial date)
+  if (typeof v === 'number') {
+    const d = XLSX.SSF.parse_date_code(v);
+    if (d) return new Date(d.y, d.m - 1, d.d);
+  }
+  const d = new Date(String(v));
+  return isNaN(d.getTime()) ? undefined : d;
+}
+
+function toString(v: string | number | boolean | null | undefined): string | undefined {
+  if (v == null || v === '') return undefined;
+  return String(v).trim() || undefined;
+}
+
+// ── File parsers ──────────────────────────────────────────────────────────────
+
+function parseCsvFull(filePath: string): RawRow[] {
+  const content = readFileSync(filePath, 'utf-8');
+  const result = Papa.parse<RawRow>(content, { header: true, skipEmptyLines: true });
+  return result.data;
+}
+
+function parseXlsxFull(filePath: string): RawRow[] {
+  const workbook = XLSX.readFile(filePath);
+  const sheetName = workbook.SheetNames[0];
+  const sheet = workbook.Sheets[sheetName ?? ''];
+  if (!sheet) return [];
+  return XLSX.utils.sheet_to_json<RawRow>(sheet, { defval: null });
+}
+
+// ── Row mapper ────────────────────────────────────────────────────────────────
+
+function mapRow(
+  row: RawRow,
+  columnMap: Map<string, string>, // sourceField → canonicalField
+): CanonicalEmployee {
+  const emp: CanonicalEmployee = {};
+
+  for (const [srcField, canonField] of columnMap) {
+    const raw = row[srcField];
+    switch (canonField) {
+      case 'fullName':       emp.fullName       = toString(raw); break;
+      case 'email':          emp.email          = toString(raw); break;
+      case 'department':     emp.department     = toString(raw); break;
+      case 'jobTitle':       emp.jobTitle       = toString(raw); break;
+      case 'level':          emp.level          = toString(raw); break;
+      case 'location':       emp.location       = toString(raw); break;
+      case 'externalId':     emp.externalId     = toString(raw); break;
+      case 'employmentType':
+        if (raw != null) emp.employmentType = toEmploymentType(String(raw));
+        break;
+      case 'status':
+        if (raw != null) emp.status = toEmployeeStatus(String(raw));
+        break;
+      case 'startDate':      emp.startDate = toDate(raw); break;
+      case 'endDate':        emp.endDate   = toDate(raw); break;
+    }
+  }
+
+  return emp;
+}
+
+// ── Job processor ─────────────────────────────────────────────────────────────
+
+export async function processImportProcessor(job: Job<ProcessImportJobData>): Promise<void> {
+  const { importRunId } = job.data;
+
+  await prisma.importRun.update({
+    where: { id: importRunId },
+    data: { status: 'PROCESSING' },
+  });
+
+  const importRun = await prisma.importRun.findUnique({
+    where: { id: importRunId },
+    include: {
+      dataSource: {
+        include: {
+          fieldMappings: { where: { confirmedByUser: true, NOT: { canonicalField: '' } } },
+          organisation: { select: { id: true } },
+        },
+      },
+    },
+  });
+
+  if (!importRun) throw new Error(`ImportRun ${importRunId} not found`);
+
+  const meta = (importRun.metadata ?? {}) as { filePath?: string; ext?: string };
+  const filePath = meta.filePath;
+  if (!filePath) throw new Error('No filePath in ImportRun metadata');
+
+  const { dataSource } = importRun;
+  const organisationId = dataSource.organisation.id;
+
+  // Build sourceField → canonicalField lookup
+  const columnMap = new Map<string, string>(
+    dataSource.fieldMappings
+      .filter((fm) => fm.canonicalField)
+      .map((fm) => [fm.sourceField, fm.canonicalField]),
+  );
+
+  const isXlsx = meta.ext === 'xlsx' || filePath.endsWith('.xlsx');
+  const rows = isXlsx ? parseXlsxFull(filePath) : parseCsvFull(filePath);
+
+  let rowsProcessed = 0;
+  let rowsFailed = 0;
+  const errorLog: { row: number; error: string }[] = [];
+
+  for (let i = 0; i < rows.length; i++) {
+    const rowNum = i + 2; // 1-indexed, +1 for header
+    try {
+      const emp = mapRow(rows[i], columnMap);
+
+      if (!emp.fullName?.trim()) {
+        throw new Error('Missing required field: fullName');
+      }
+
+      const sharedData = {
+        organisationId,
+        dataSourceId: dataSource.id,
+        fullName: emp.fullName,
+        email: emp.email,
+        department: emp.department,
+        jobTitle: emp.jobTitle,
+        level: emp.level,
+        location: emp.location,
+        employmentType: emp.employmentType,
+        status: emp.status ?? 'ACTIVE',
+        startDate: emp.startDate,
+        endDate: emp.endDate,
+      } as const;
+
+      if (emp.externalId) {
+        await prisma.employee.upsert({
+          where: {
+            dataSourceId_externalId: {
+              dataSourceId: dataSource.id,
+              externalId: emp.externalId,
+            },
+          },
+          create: { ...sharedData, externalId: emp.externalId },
+          update: sharedData,
+        });
+      } else {
+        await prisma.employee.create({ data: sharedData });
+      }
+
+      rowsProcessed++;
+    } catch (err) {
+      rowsFailed++;
+      errorLog.push({
+        row: rowNum,
+        error: err instanceof Error ? err.message : 'Unknown error',
+      });
+    }
+  }
+
+  await prisma.importRun.update({
+    where: { id: importRunId },
+    data: {
+      status: rowsFailed === rows.length && rows.length > 0 ? 'FAILED' : 'COMPLETE',
+      rowsTotal: rows.length,
+      rowsProcessed,
+      rowsFailed,
+      completedAt: new Date(),
+      ...(errorLog.length > 0 && { errorLog }),
+    },
+  });
+
+  // Mark DataSource as active
+  await prisma.dataSource.update({
+    where: { id: dataSource.id },
+    data: { status: 'ACTIVE', lastSyncedAt: new Date() },
+  });
+
+  console.log(
+    `[processImport] ${importRunId}: ${rowsProcessed}/${rows.length} rows imported, ${rowsFailed} failed`,
+  );
+}

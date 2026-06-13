@@ -1,0 +1,100 @@
+import { auth } from '@clerk/nextjs/server';
+import { redirect, notFound } from 'next/navigation';
+import { prisma } from '@talent-analytics/db';
+import { MappingForm } from './MappingForm';
+import { WaitingForReady } from './WaitingForReady';
+
+interface ImportRunMetadata {
+  fileName?: string;
+  sampleRows?: Record<string, string | number | boolean | null>[];
+}
+
+export default async function MapPage({
+  params,
+}: {
+  params: Promise<{ id: string }>;
+}) {
+  const { userId } = await auth();
+  if (!userId) redirect('/sign-in');
+
+  const { id: importRunId } = await params;
+
+  const [user, importRun] = await Promise.all([
+    prisma.user.findUnique({
+      where: { clerkId: userId },
+      select: { organisationId: true },
+    }),
+    prisma.importRun.findUnique({
+      where: { id: importRunId },
+      include: {
+        dataSource: {
+          select: {
+            organisationId: true,
+            name: true,
+            fieldMappings: { orderBy: { sourceField: 'asc' } },
+          },
+        },
+      },
+    }),
+  ]);
+
+  if (!importRun || importRun.dataSource.organisationId !== user?.organisationId) {
+    notFound();
+  }
+
+  const meta = (importRun.metadata ?? {}) as ImportRunMetadata;
+  const fileName = meta.fileName ?? importRun.dataSource.name;
+
+  if (importRun.status === 'FAILED') {
+    return (
+      <main className="space-y-6">
+        <h2 className="text-2xl font-bold">Import failed</h2>
+        <div className="rounded-2xl border border-red-200 bg-red-50 p-6 text-sm text-red-700">
+          Column detection failed for <strong>{fileName}</strong>. Please try uploading again.
+        </div>
+      </main>
+    );
+  }
+
+  if (importRun.status !== 'MAPPED_PENDING') {
+    // Worker hasn't finished detecting columns yet — poll until it does
+    return (
+      <main className="space-y-6">
+        <h2 className="text-2xl font-bold">Detecting columns…</h2>
+        <p className="text-slate-600">
+          Analysing <strong>{fileName}</strong>. This usually takes a few seconds.
+        </p>
+        <WaitingForReady importRunId={importRunId} />
+      </main>
+    );
+  }
+
+  const { fieldMappings } = importRun.dataSource;
+  const sampleRows = ((meta.sampleRows ?? []) as Record<string, string | number | boolean | null>[]).slice(0, 3);
+
+  return (
+    <main className="space-y-8">
+      <section>
+        <h2 className="text-2xl font-bold">Map columns</h2>
+        <p className="mt-2 text-slate-600">
+          Review the suggested column mappings for <strong>{fileName}</strong>. Adjust anything
+          that looks wrong, then click <em>Run import</em>.
+        </p>
+      </section>
+
+      <MappingForm
+        importRunId={importRunId}
+        fieldMappings={fieldMappings.map((fm) => ({
+          id: fm.id,
+          sourceField: fm.sourceField,
+          canonicalField: fm.canonicalField,
+          confidence: fm.confidence,
+          confirmedByUser: fm.confirmedByUser,
+          sampleValues: sampleRows
+            .map((row) => String(row[fm.sourceField] ?? ''))
+            .filter(Boolean),
+        }))}
+      />
+    </main>
+  );
+}

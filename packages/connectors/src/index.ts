@@ -1,10 +1,4 @@
-export interface ConnectorDefinition {
-  name: string;
-  kind: 'upload' | 'google-sheets' | 'airtable' | 'api';
-}
-
-export const starterConnectors: ConnectorDefinition[] = [
-  { name: 'Excel / CSV Upload', kind: 'upload' },
-  { name: 'Google Sheets', kind: 'google-sheets' },
-  { name: 'Airtable', kind: 'airtable' }
-];
+export type { ConnectorAdapter, ConnectionResult, SyncResult, DetectColumnsResult } from './types';
+export { greenhouseConnector } from './connectors/greenhouse';
+export { googleSheetsConnector, makeOAuth2Client } from './connectors/googleSheets';
+export type { GoogleSheetsCredentials } from './connectors/googleSheets';

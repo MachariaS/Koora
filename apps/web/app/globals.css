@@ -2,6 +2,10 @@
 @tailwind components;
 @tailwind utilities;
 
+/* react-grid-layout */
+@import 'react-grid-layout/css/styles.css';
+@import 'react-resizable/css/styles.css';
+
 :root {
   color-scheme: light;
 }
@@ -16,4 +20,11 @@ body {
 a {
   color: inherit;
   text-decoration: none;
+}
+
+/* Hide Clerk's injected development-mode badge */
+#clerk-dev-badge,
+.cl-developmentModeNotice,
+[data-clerk-badge] {
+  display: none !important;
 }

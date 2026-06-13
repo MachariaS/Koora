@@ -1,0 +1,604 @@
+'use client';
+
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { MappingModal } from '@/components/data-sources/MappingModal';
+
+// ── Types ─────────────────────────────────────────────────────────────────────
+
+interface FieldMappingSummary {
+  id: string;
+  sourceField: string;
+  canonicalField: string;
+  confidence: number;
+  confirmedByUser: boolean;
+}
+
+interface DataSourceRow {
+  id: string;
+  name: string;
+  kind: string;
+  status: string;
+  lastSyncedAt: string | null;
+  createdAt: string;
+  _count: { employees: number; importRuns: number };
+  fieldMappings: FieldMappingSummary[];
+}
+
+// ── Icons ─────────────────────────────────────────────────────────────────────
+
+const KIND_ICON: Record<string, string> = {
+  CSV: 'CSV',
+  GREENHOUSE: 'GH',
+  GOOGLE_SHEETS: 'GS',
+  LEVER: 'LV',
+  BAMBOOHR: 'BH',
+  AIRTABLE: 'AT',
+  WORKDAY: 'WD',
+  CUSTOM: '…',
+};
+
+const KIND_COLOUR: Record<string, string> = {
+  CSV: 'bg-emerald-900 text-emerald-400 border-emerald-800',
+  GREENHOUSE: 'bg-green-900 text-green-400 border-green-800',
+  GOOGLE_SHEETS: 'bg-blue-900 text-blue-400 border-blue-800',
+  LEVER: 'bg-violet-900 text-violet-400 border-violet-800',
+  BAMBOOHR: 'bg-lime-900 text-lime-400 border-lime-800',
+  AIRTABLE: 'bg-rose-900 text-rose-400 border-rose-800',
+  WORKDAY: 'bg-amber-900 text-amber-400 border-amber-800',
+  CUSTOM: 'bg-neutral-800 text-neutral-400 border-neutral-700',
+};
+
+const STATUS_BADGE: Record<string, string> = {
+  ACTIVE: 'bg-emerald-500/15 text-emerald-400 ring-emerald-500/30',
+  ERROR: 'bg-red-500/15 text-red-400 ring-red-500/30',
+  PENDING: 'bg-amber-500/15 text-amber-400 ring-amber-500/30',
+  DISCONNECTED: 'bg-neutral-500/15 text-neutral-400 ring-neutral-500/30',
+};
+
+function StatusBadge({ status }: { status: string }) {
+  const cls = STATUS_BADGE[status] ?? STATUS_BADGE['DISCONNECTED'];
+  return (
+    <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ring-1 ${cls}`}>
+      {status.charAt(0) + status.slice(1).toLowerCase()}
+    </span>
+  );
+}
+
+function KindBadge({ kind }: { kind: string }) {
+  const colour = KIND_COLOUR[kind] ?? KIND_COLOUR['CUSTOM'];
+  return (
+    <span
+      className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border text-[10px] font-bold tracking-wide ${colour}`}
+    >
+      {KIND_ICON[kind] ?? '?'}
+    </span>
+  );
+}
+
+function timeAgo(iso: string): string {
+  const diff = Date.now() - new Date(iso).getTime();
+  const mins = Math.floor(diff / 60_000);
+  if (mins < 2) return 'just now';
+  if (mins < 60) return `${mins}m ago`;
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 24) return `${hrs}h ago`;
+  return `${Math.floor(hrs / 24)}d ago`;
+}
+
+// ── Modal shell ───────────────────────────────────────────────────────────────
+
+function Modal({ onClose, children }: { onClose: () => void; children: React.ReactNode }) {
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
+      onClick={onClose}
+    >
+      <div
+        className="w-full max-w-md rounded-2xl bg-neutral-900 p-6 ring-1 ring-neutral-800 shadow-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {children}
+      </div>
+    </div>
+  );
+}
+
+// ── CSV upload modal (reuses existing upload logic) ───────────────────────────
+
+const ACCEPTED = '.csv,.xlsx';
+const MAX_BYTES = 50 * 1024 * 1024;
+
+function CsvModal({ onClose, onSuccess }: { onClose: () => void; onSuccess: () => void }) {
+  const router = useRouter();
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [file, setFile] = useState<File | null>(null);
+  const [progress, setProgress] = useState(0);
+  const [uploading, setUploading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  function pick(f: File) {
+    const ext = f.name.split('.').pop()?.toLowerCase();
+    if (ext !== 'csv' && ext !== 'xlsx') { setError('Only .csv and .xlsx files.'); return; }
+    if (f.size > MAX_BYTES) { setError('File exceeds 50 MB.'); return; }
+    setFile(f); setError(null);
+  }
+
+  function upload() {
+    if (!file) return;
+    setUploading(true); setError(null); setProgress(0);
+    const fd = new FormData(); fd.append('file', file);
+    const xhr = new XMLHttpRequest();
+    xhr.upload.addEventListener('progress', (e) => {
+      if (e.lengthComputable) setProgress(Math.round((e.loaded / e.total) * 100));
+    });
+    xhr.addEventListener('load', () => {
+      setUploading(false);
+      if (xhr.status >= 200 && xhr.status < 300) {
+        const d = JSON.parse(xhr.responseText) as { importRunId: string };
+        onSuccess();
+        router.push(`/imports/${d.importRunId}/map`);
+      } else {
+        try { setError((JSON.parse(xhr.responseText) as { error?: string }).error ?? 'Upload failed.'); }
+        catch { setError('Upload failed.'); }
+      }
+    });
+    xhr.addEventListener('error', () => { setUploading(false); setError('Network error.'); });
+    xhr.open('POST', '/api/imports/upload');
+    xhr.send(fd);
+  }
+
+  return (
+    <Modal onClose={onClose}>
+      <h2 className="mb-4 text-base font-semibold text-white">Upload CSV or Excel file</h2>
+      <div
+        className="flex cursor-pointer flex-col items-center gap-3 rounded-xl border-2 border-dashed border-neutral-700 p-8 text-center transition hover:border-neutral-600"
+        onClick={() => inputRef.current?.click()}
+      >
+        <svg className="h-10 w-10 text-neutral-600" fill="none" viewBox="0 0 48 48">
+          <path d="M24 32V20m0 0-5 5m5-5 5 5" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+          <path d="M36 34a8 8 0 1 0-4.42-14.66A12 12 0 1 0 14 34" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+        </svg>
+        {file
+          ? <p className="text-sm font-medium text-neutral-300">{file.name}</p>
+          : <p className="text-sm text-neutral-500">Click to browse · .csv or .xlsx</p>}
+        <input ref={inputRef} type="file" accept={ACCEPTED} className="hidden"
+          onChange={(e) => { const f = e.target.files?.[0]; if (f) pick(f); }} />
+      </div>
+      {uploading && (
+        <div className="mt-3 space-y-1">
+          <div className="h-1.5 w-full overflow-hidden rounded-full bg-neutral-800">
+            <div className="h-full rounded-full bg-teal-500 transition-all" style={{ width: `${progress}%` }} />
+          </div>
+          <p className="text-right text-xs text-neutral-500">{progress}%</p>
+        </div>
+      )}
+      {error && <p className="mt-2 text-sm text-red-400">{error}</p>}
+      <div className="mt-5 flex gap-2">
+        <button onClick={onClose} className="flex-1 rounded-lg border border-neutral-700 py-2 text-sm text-neutral-400 hover:text-neutral-200">Cancel</button>
+        <button onClick={upload} disabled={!file || uploading} className="flex-1 rounded-lg bg-teal-600 py-2 text-sm font-semibold text-white hover:bg-teal-500 disabled:opacity-50">
+          {uploading ? 'Uploading…' : 'Upload'}
+        </button>
+      </div>
+    </Modal>
+  );
+}
+
+// ── Greenhouse modal ──────────────────────────────────────────────────────────
+
+function GreenhouseModal({ onClose, onSuccess }: { onClose: () => void; onSuccess: () => void }) {
+  const [apiKey, setApiKey] = useState('');
+  const [name, setName] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function connect() {
+    if (!apiKey.trim()) { setError('API key is required.'); return; }
+    setLoading(true); setError(null);
+    try {
+      const res = await fetch('/api/connectors/greenhouse/connect', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ apiKey: apiKey.trim(), name: name.trim() || 'Greenhouse' }),
+      });
+      const body = (await res.json()) as { error?: string };
+      if (!res.ok) { setError(body.error ?? 'Connection failed.'); return; }
+      onSuccess();
+    } catch {
+      setError('Network error.');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <Modal onClose={onClose}>
+      <div className="mb-4 flex items-center gap-3">
+        <KindBadge kind="GREENHOUSE" />
+        <h2 className="text-base font-semibold text-white">Connect Greenhouse</h2>
+      </div>
+      <p className="mb-4 text-sm text-neutral-400">
+        Enter your Greenhouse Harvest API key. Find it in Greenhouse → Configure → Dev Center → API Credential Management.
+      </p>
+      <label className="block space-y-1.5">
+        <span className="text-xs font-medium text-neutral-400">Source name (optional)</span>
+        <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Greenhouse — Acme Corp"
+          className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-2 text-sm text-white placeholder-neutral-600 focus:border-teal-500 focus:outline-none" />
+      </label>
+      <label className="mt-3 block space-y-1.5">
+        <span className="text-xs font-medium text-neutral-400">Harvest API key *</span>
+        <input value={apiKey} onChange={(e) => setApiKey(e.target.value)} type="password" placeholder="••••••••••••••••"
+          className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-2 text-sm text-white placeholder-neutral-600 focus:border-teal-500 focus:outline-none" />
+      </label>
+      {error && <p className="mt-2 text-sm text-red-400">{error}</p>}
+      <div className="mt-5 flex gap-2">
+        <button onClick={onClose} className="flex-1 rounded-lg border border-neutral-700 py-2 text-sm text-neutral-400 hover:text-neutral-200">Cancel</button>
+        <button onClick={connect} disabled={loading} className="flex-1 rounded-lg bg-teal-600 py-2 text-sm font-semibold text-white hover:bg-teal-500 disabled:opacity-50">
+          {loading ? 'Connecting…' : 'Connect'}
+        </button>
+      </div>
+    </Modal>
+  );
+}
+
+// ── Google Sheets modal ───────────────────────────────────────────────────────
+
+function GoogleSheetsModal({ onClose }: { onClose: () => void }) {
+  const [spreadsheetId, setSpreadsheetId] = useState('');
+
+  function startOAuth() {
+    if (!spreadsheetId.trim()) return;
+    window.location.href = `/api/connectors/google/auth?spreadsheetId=${encodeURIComponent(spreadsheetId.trim())}`;
+  }
+
+  return (
+    <Modal onClose={onClose}>
+      <div className="mb-4 flex items-center gap-3">
+        <KindBadge kind="GOOGLE_SHEETS" />
+        <h2 className="text-base font-semibold text-white">Connect Google Sheets</h2>
+      </div>
+      <p className="mb-4 text-sm text-neutral-400">
+        Paste the ID from your Google Sheets URL:{' '}
+        <span className="font-mono text-neutral-500">…/d/<strong className="text-neutral-300">SPREADSHEET_ID</strong>/edit</span>
+      </p>
+      <label className="block space-y-1.5">
+        <span className="text-xs font-medium text-neutral-400">Spreadsheet ID *</span>
+        <input value={spreadsheetId} onChange={(e) => setSpreadsheetId(e.target.value)} placeholder="1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgVE2upms"
+          className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-2 font-mono text-sm text-white placeholder-neutral-600 focus:border-teal-500 focus:outline-none" />
+      </label>
+      <div className="mt-5 flex gap-2">
+        <button onClick={onClose} className="flex-1 rounded-lg border border-neutral-700 py-2 text-sm text-neutral-400 hover:text-neutral-200">Cancel</button>
+        <button onClick={startOAuth} disabled={!spreadsheetId.trim()} className="flex-1 rounded-lg bg-teal-600 py-2 text-sm font-semibold text-white hover:bg-teal-500 disabled:opacity-50">
+          Authorise with Google →
+        </button>
+      </div>
+    </Modal>
+  );
+}
+
+// ── Disconnect confirm modal ──────────────────────────────────────────────────
+
+function DisconnectModal({
+  source,
+  onClose,
+  onConfirm,
+}: {
+  source: DataSourceRow;
+  onClose: () => void;
+  onConfirm: () => void;
+}) {
+  const [loading, setLoading] = useState(false);
+
+  async function disconnect() {
+    setLoading(true);
+    try {
+      await fetch(`/api/connectors/${source.id}`, { method: 'DELETE' });
+      onConfirm();
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <Modal onClose={onClose}>
+      <h2 className="mb-2 text-base font-semibold text-white">Disconnect data source?</h2>
+      <p className="mb-5 text-sm text-neutral-400">
+        This will delete <strong className="text-neutral-200">{source.name}</strong> and all associated field
+        mappings and import history. Employee records already imported are <strong className="text-neutral-200">not</strong> deleted.
+      </p>
+      <div className="flex gap-2">
+        <button onClick={onClose} className="flex-1 rounded-lg border border-neutral-700 py-2 text-sm text-neutral-400 hover:text-neutral-200">Cancel</button>
+        <button onClick={disconnect} disabled={loading} className="flex-1 rounded-lg bg-red-600 py-2 text-sm font-semibold text-white hover:bg-red-500 disabled:opacity-50">
+          {loading ? 'Removing…' : 'Disconnect'}
+        </button>
+      </div>
+    </Modal>
+  );
+}
+
+// ── Available connector definitions ──────────────────────────────────────────
+
+const AVAILABLE_CONNECTORS = [
+  { kind: 'CSV', label: 'CSV / XLSX Upload', description: 'Upload a file manually', comingSoon: false },
+  { kind: 'GREENHOUSE', label: 'Greenhouse', description: 'Harvest API — API key', comingSoon: false },
+  { kind: 'GOOGLE_SHEETS', label: 'Google Sheets', description: 'OAuth 2.0', comingSoon: false },
+  { kind: 'LEVER', label: 'Lever', description: 'OAuth 2.0', comingSoon: true },
+  { kind: 'BAMBOOHR', label: 'BambooHR', description: 'Subdomain + API key', comingSoon: true },
+  { kind: 'WORKDAY', label: 'Workday', description: 'RaaS API', comingSoon: true },
+] as const;
+
+type ConnectorKind = (typeof AVAILABLE_CONNECTORS)[number]['kind'];
+
+// ── Page ──────────────────────────────────────────────────────────────────────
+
+export default function DataSourcesPage() {
+  const searchParams = useSearchParams();
+  const [sources, setSources] = useState<DataSourceRow[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [modal, setModal] = useState<ConnectorKind | 'disconnect' | null>(null);
+  const [disconnectTarget, setDisconnectTarget] = useState<DataSourceRow | null>(null);
+  const [syncing, setSyncing] = useState<Set<string>>(new Set());
+  const [toast, setToast] = useState<string | null>(null);
+  const [pollingIds, setPollingIds] = useState<Set<string>>(new Set());
+  const [mappingTarget, setMappingTarget] = useState<string | null>(null);
+  const autoOpenedRef = useRef<Set<string>>(new Set());
+
+  const flashToast = useCallback((msg: string) => {
+    setToast(msg);
+    setTimeout(() => setToast(null), 4000);
+  }, []);
+
+  async function fetchSources(): Promise<DataSourceRow[]> {
+    try {
+      const res = await fetch('/api/data-sources');
+      if (res.ok) {
+        const data = (await res.json()) as DataSourceRow[];
+        setSources(data);
+        return data;
+      }
+    } finally {
+      setLoading(false);
+    }
+    return [];
+  }
+
+  // Initial load — also seed polling for a freshly-connected sheet awaiting
+  // column detection, and surface toasts from the OAuth callback redirect.
+  useEffect(() => {
+    void fetchSources().then((data) => {
+      const connected = searchParams.get('connected');
+      const error = searchParams.get('error');
+      if (connected === 'google') {
+        flashToast('Google Sheets connected successfully!');
+        const fresh = data
+          .filter((s) => s.kind === 'GOOGLE_SHEETS' && s.fieldMappings.length === 0)
+          .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())[0];
+        if (fresh) setPollingIds((prev) => new Set(prev).add(fresh.id));
+      }
+      if (error) flashToast(`Connection error: ${error}`);
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // While a column-detection job is in flight, poll until field mappings show
+  // up, then prompt the user to confirm them.
+  useEffect(() => {
+    if (pollingIds.size === 0) return;
+
+    const interval = setInterval(() => {
+      void fetchSources().then((data) => {
+        setPollingIds((prev) => {
+          let changed = false;
+          const next = new Set(prev);
+          for (const src of data) {
+            if (next.has(src.id) && src.fieldMappings.length > 0) {
+              next.delete(src.id);
+              changed = true;
+              if (!autoOpenedRef.current.has(src.id)) {
+                autoOpenedRef.current.add(src.id);
+                setMappingTarget(src.id);
+              }
+            }
+          }
+          return changed ? next : prev;
+        });
+      });
+    }, 4000);
+
+    return () => clearInterval(interval);
+  }, [pollingIds]);
+
+  async function triggerSync(id: string) {
+    setSyncing((s) => new Set(s).add(id));
+    try {
+      const res = await fetch(`/api/connectors/${id}/sync`, { method: 'POST' });
+      if (res.ok) {
+        const body = (await res.json()) as { jobName?: string };
+        if (body.jobName === 'detect-columns') {
+          setPollingIds((prev) => new Set(prev).add(id));
+          flashToast('Detecting columns from your sheet…');
+        } else {
+          flashToast('Sync started — results will appear in the import history.');
+        }
+      } else {
+        const body = (await res.json()) as { error?: string };
+        flashToast(body.error ?? 'Sync failed to start.');
+      }
+    } finally {
+      setSyncing((s) => { const n = new Set(s); n.delete(id); return n; });
+    }
+  }
+
+  function openDisconnect(source: DataSourceRow) {
+    setDisconnectTarget(source);
+    setModal('disconnect');
+  }
+
+  function closeModal() {
+    setModal(null);
+    setDisconnectTarget(null);
+  }
+
+  function afterConnect() {
+    closeModal();
+    void fetchSources();
+    flashToast('Data source connected!');
+  }
+
+  function afterDisconnect() {
+    closeModal();
+    void fetchSources();
+    flashToast('Data source removed.');
+  }
+
+  function handleConnectClick(kind: ConnectorKind) {
+    setModal(kind);
+  }
+
+  return (
+    <main className="space-y-10">
+      {/* Toast */}
+      {toast && (
+        <div className="fixed bottom-6 right-6 z-50 rounded-xl bg-neutral-800 px-5 py-3 text-sm text-neutral-200 shadow-xl ring-1 ring-neutral-700">
+          {toast}
+        </div>
+      )}
+
+      {/* Modals */}
+      {modal === 'CSV' && <CsvModal onClose={closeModal} onSuccess={afterConnect} />}
+      {modal === 'GREENHOUSE' && <GreenhouseModal onClose={closeModal} onSuccess={afterConnect} />}
+      {modal === 'GOOGLE_SHEETS' && <GoogleSheetsModal onClose={closeModal} />}
+      {modal === 'disconnect' && disconnectTarget && (
+        <DisconnectModal source={disconnectTarget} onClose={closeModal} onConfirm={afterDisconnect} />
+      )}
+      {mappingTarget && (
+        <MappingModal
+          dataSourceId={mappingTarget}
+          onClose={() => setMappingTarget(null)}
+          onConfirmed={() => {
+            setMappingTarget(null);
+            void fetchSources();
+            flashToast('Mapping confirmed — sync started.');
+          }}
+        />
+      )}
+
+      {/* Connected sources */}
+      <section className="space-y-4">
+        <h2 className="text-xl font-bold text-white">Connected sources</h2>
+
+        {loading && (
+          <div className="space-y-3">
+            {[1, 2].map((i) => (
+              <div key={i} className="h-20 animate-pulse rounded-2xl bg-neutral-900" />
+            ))}
+          </div>
+        )}
+
+        {!loading && sources.length === 0 && (
+          <div className="rounded-2xl border border-dashed border-neutral-800 p-10 text-center">
+            <p className="text-sm text-neutral-500">No data sources connected yet.</p>
+            <p className="mt-1 text-xs text-neutral-600">Connect one below to get started.</p>
+          </div>
+        )}
+
+        {sources.map((src) => {
+          const detecting = pollingIds.has(src.id);
+          const needsMapping =
+            src.kind === 'GOOGLE_SHEETS' &&
+            src.fieldMappings.length > 0 &&
+            !src.fieldMappings.some((fm) => fm.confirmedByUser);
+
+          return (
+            <div
+              key={src.id}
+              className="flex flex-wrap items-center gap-4 rounded-2xl bg-neutral-900 p-5 ring-1 ring-neutral-800"
+            >
+              <KindBadge kind={src.kind} />
+              <div className="min-w-0 flex-1">
+                <p className="truncate font-medium text-white">{src.name}</p>
+                <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-neutral-500">
+                  <StatusBadge status={src.status} />
+                  {src.lastSyncedAt && <span>Last synced {timeAgo(src.lastSyncedAt)}</span>}
+                  <span>{src._count.employees.toLocaleString()} employees</span>
+                  {needsMapping && !detecting && (
+                    <span className="inline-flex items-center rounded-full bg-amber-500/15 px-2 py-0.5 text-xs font-medium text-amber-400 ring-1 ring-amber-500/30">
+                      Mapping required
+                    </span>
+                  )}
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                {detecting && (
+                  <span className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-700 px-3 py-1.5 text-xs font-medium text-neutral-400">
+                    <svg className="h-3.5 w-3.5 animate-spin text-teal-500" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                      <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                      <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z" />
+                    </svg>
+                    Detecting columns…
+                  </span>
+                )}
+                {!detecting && needsMapping && (
+                  <button
+                    onClick={() => setMappingTarget(src.id)}
+                    className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-1.5 text-xs font-medium text-amber-400 transition hover:bg-amber-500/20"
+                  >
+                    Map columns →
+                  </button>
+                )}
+                {!detecting && !needsMapping && ['GREENHOUSE', 'GOOGLE_SHEETS'].includes(src.kind) && (
+                  <button
+                    onClick={() => triggerSync(src.id)}
+                    disabled={syncing.has(src.id)}
+                    className="rounded-lg border border-neutral-700 px-3 py-1.5 text-xs font-medium text-neutral-300 transition hover:border-teal-500 hover:text-teal-400 disabled:opacity-50"
+                  >
+                    {syncing.has(src.id) ? 'Syncing…' : 'Sync now'}
+                  </button>
+                )}
+                <button
+                  onClick={() => openDisconnect(src)}
+                  className="rounded-lg border border-neutral-800 px-3 py-1.5 text-xs font-medium text-neutral-500 transition hover:border-red-500/50 hover:text-red-400"
+                >
+                  Disconnect
+                </button>
+              </div>
+            </div>
+          );
+        })}
+      </section>
+
+      {/* Available connectors */}
+      <section className="space-y-4">
+        <h2 className="text-xl font-bold text-white">Add a data source</h2>
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {AVAILABLE_CONNECTORS.map((c) => (
+            <div
+              key={c.kind}
+              className="relative flex flex-col gap-4 rounded-2xl bg-neutral-900 p-5 ring-1 ring-neutral-800"
+            >
+              <div className="flex items-center gap-3">
+                <KindBadge kind={c.kind} />
+                <div>
+                  <p className="text-sm font-semibold text-white">{c.label}</p>
+                  <p className="text-xs text-neutral-500">{c.description}</p>
+                </div>
+              </div>
+              {c.comingSoon ? (
+                <span className="self-start rounded-full bg-neutral-800 px-3 py-1 text-xs font-medium text-neutral-500 ring-1 ring-neutral-700">
+                  Coming soon
+                </span>
+              ) : (
+                <button
+                  onClick={() => handleConnectClick(c.kind as ConnectorKind)}
+                  className="self-start rounded-full bg-teal-600/20 px-4 py-1.5 text-xs font-semibold text-teal-400 ring-1 ring-teal-500/30 transition hover:bg-teal-600/30 hover:text-teal-300"
+                >
+                  Connect
+                </button>
+              )}
+            </div>
+          ))}
+        </div>
+      </section>
+    </main>
+  );
+}

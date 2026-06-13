@@ -8,11 +8,19 @@
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
+    "@platform/ai": "workspace:*",
+    "@prisma/client": "^5.20.0",
+    "@talent-analytics/connectors": "workspace:*",
+    "@talent-analytics/db": "workspace:*",
     "bullmq": "^5.16.0",
-    "ioredis": "^5.4.1"
+    "ioredis": "^5.4.1",
+    "openai": "^4.67.0",
+    "papaparse": "^5.4.1",
+    "xlsx": "^0.18.5"
   },
   "devDependencies": {
     "@types/node": "^22.7.4",
+    "@types/papaparse": "^5.3.14",
     "tsx": "^4.19.1",
     "typescript": "^5.5.4"
   }

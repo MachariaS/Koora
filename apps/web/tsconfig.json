@@ -16,11 +16,14 @@
     "baseUrl": ".",
     "paths": {
       "@/*": ["./*"],
+      "@talent-analytics/analytics": ["../../packages/analytics/src"],
+      "@talent-analytics/connectors": ["../../packages/connectors/src"],
+      "@talent-analytics/db": ["../../packages/db/src"],
       "@talent-analytics/ui": ["../../packages/ui/src"],
       "@talent-analytics/types": ["../../packages/types/src"]
     },
     "plugins": [{ "name": "next" }]
   },
   "include": ["next-env.d.ts", "**/*.ts", "**/*.tsx", ".next/types/**/*.ts"],
-  "exclude": ["node_modules"]
+  "exclude": ["node_modules", "**/__tests__/**", "**/*.test.ts", "**/*.test.tsx"]
 }
