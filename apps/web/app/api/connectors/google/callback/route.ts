@@ -1,9 +1,9 @@
 import { auth } from '@clerk/nextjs/server';
 import { type NextRequest, NextResponse } from 'next/server';
-import { makeOAuth2Client } from '@talent-analytics/connectors';
-import { prisma } from '@talent-analytics/db';
+import { makeOAuth2Client } from '@koora/connectors';
+import { prisma } from '@koora/db';
 import { verifyOAuthState } from '@/lib/oauthState';
-import { getImportQueue } from '@/lib/queues';
+import { getImportQueue, IMPORT_JOB_OPTIONS } from '@/lib/queues';
 
 export async function GET(request: NextRequest) {
   const { userId: clerkId } = await auth();
@@ -59,7 +59,7 @@ export async function GET(request: NextRequest) {
 
     // Kick off column detection right away so the mapping prompt is ready
     // by the time the user lands back on the Data Sources page.
-    await getImportQueue().add('detect-columns', { dataSourceId: dataSource.id });
+    await getImportQueue().add('detect-columns', { dataSourceId: dataSource.id }, IMPORT_JOB_OPTIONS);
   } catch (err) {
     console.error('[google/callback] token exchange failed:', (err as Error).message);
     return NextResponse.redirect(new URL('/data-sources?error=token_exchange', request.url));

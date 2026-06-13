@@ -1,7 +1,8 @@
 import { auth } from '@clerk/nextjs/server';
 import { NextRequest, NextResponse } from 'next/server';
-import { prisma } from '@talent-analytics/db';
-import type { LayoutConfig } from '@/lib/widgets/registry';
+import { z } from 'zod';
+import { prisma } from '@koora/db';
+import { layoutConfigSchema, parseBody } from '@/lib/validation';
 
 export async function GET() {
   const { userId: clerkId } = await auth();
@@ -42,20 +43,21 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'No organisation linked.' }, { status: 400 });
   }
 
-  const body = (await request.json()) as { name?: string; layoutConfig?: LayoutConfig };
-
-  if (!body.name?.trim()) {
-    return NextResponse.json({ error: 'name is required.' }, { status: 422 });
-  }
-  if (!body.layoutConfig || typeof body.layoutConfig !== 'object') {
-    return NextResponse.json({ error: 'Invalid layoutConfig.' }, { status: 400 });
-  }
+  const parsed = await parseBody(
+    request,
+    z.object({
+      name: z.string().trim().min(1, 'name is required.'),
+      layoutConfig: layoutConfigSchema,
+    }),
+  );
+  if ('error' in parsed) return parsed.error;
+  const body = parsed.data;
 
   const layout = await prisma.dashboardLayout.create({
     data: {
       organisationId: user.organisationId,
       createdByUserId: user.id,
-      name: body.name.trim(),
+      name: body.name,
       isDefault: false,
       layoutConfig: body.layoutConfig as object,
     },

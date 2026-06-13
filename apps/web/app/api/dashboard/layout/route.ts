@@ -1,7 +1,8 @@
 import { auth } from '@clerk/nextjs/server';
 import { NextRequest, NextResponse } from 'next/server';
-import { prisma } from '@talent-analytics/db';
-import type { LayoutConfig } from '@/lib/widgets/registry';
+import { z } from 'zod';
+import { prisma } from '@koora/db';
+import { layoutConfigSchema, parseBody } from '@/lib/validation';
 
 export async function GET(request: NextRequest) {
   const { userId: clerkId } = await auth();
@@ -49,11 +50,12 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'No organisation linked.' }, { status: 400 });
   }
 
-  const body = (await request.json()) as { layoutConfig: LayoutConfig; id?: string };
-
-  if (!body.layoutConfig || typeof body.layoutConfig !== 'object') {
-    return NextResponse.json({ error: 'Invalid layoutConfig.' }, { status: 400 });
-  }
+  const parsed = await parseBody(
+    request,
+    z.object({ layoutConfig: layoutConfigSchema, id: z.string().optional() }),
+  );
+  if ('error' in parsed) return parsed.error;
+  const body = parsed.data;
 
   let layout;
   if (body.id) {

@@ -1,5 +1,5 @@
 import type { Job } from 'bullmq';
-import { prisma } from '@talent-analytics/db';
+import { prisma } from '@koora/db';
 import { resolveConnector } from '../lib/resolveConnector.js';
 import { suggestCanonical } from '../lib/columnSuggestion.js';
 import { suggestColumnMappings } from '../lib/ai/columnMapper.js';

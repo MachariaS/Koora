@@ -10,8 +10,10 @@
   "dependencies": {
     "@platform/ai": "workspace:*",
     "@prisma/client": "^5.20.0",
-    "@talent-analytics/connectors": "workspace:*",
-    "@talent-analytics/db": "workspace:*",
+    "@koora/analytics": "workspace:*",
+    "@koora/connectors": "workspace:*",
+    "@koora/db": "workspace:*",
+    "@koora/storage": "workspace:*",
     "bullmq": "^5.16.0",
     "ioredis": "^5.4.1",
     "openai": "^4.67.0",

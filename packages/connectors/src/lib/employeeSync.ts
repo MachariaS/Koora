@@ -1,0 +1,96 @@
+import type { DataSource, PrismaClient } from '@prisma/client';
+import type { SyncResult } from '../types';
+
+export type RawRow = Record<string, string>;
+
+export interface SyncEmployeeRowsOptions {
+  /** Used when no `externalId` mapping resolves a value for a row — e.g. a stable record ID from the source system. */
+  fallbackExternalId?: (row: RawRow, index: number) => string | undefined;
+  /** Formats the row reference used in error messages. Defaults to `Row <n>` (1-indexed). */
+  formatRowLabel?: (index: number) => string;
+}
+
+/**
+ * Shared row → Employee upsert pipeline for spreadsheet-like connectors
+ * (Google Sheets, Airtable, ...). Resolves confirmed FieldMappings
+ * (canonicalField -> sourceField) and upserts/creates Employee rows.
+ */
+export async function syncEmployeeRows(
+  dataSource: DataSource,
+  prisma: PrismaClient,
+  rows: RawRow[],
+  options: SyncEmployeeRowsOptions = {},
+): Promise<SyncResult> {
+  const fieldMappings = await prisma.fieldMapping.findMany({
+    where: { dataSourceId: dataSource.id, confirmedByUser: true, NOT: { canonicalField: '' } },
+  });
+
+  if (fieldMappings.length === 0) {
+    return {
+      rowsSynced: 0,
+      rowsFailed: 0,
+      errors: [
+        'No confirmed column mappings found. Please complete the mapping step first: ' +
+        'go to Data Sources, trigger a sync, and confirm the column mapping.',
+      ],
+    };
+  }
+
+  const sourceFieldFor = new Map(fieldMappings.map((fm) => [fm.canonicalField, fm.sourceField]));
+  const get = (row: RawRow, canonical: string): string | undefined => {
+    const sourceField = sourceFieldFor.get(canonical);
+    return sourceField ? row[sourceField] : undefined;
+  };
+
+  const formatRowLabel = options.formatRowLabel ?? ((index: number) => `Row ${index + 1}`);
+
+  let rowsSynced = 0;
+  let rowsFailed = 0;
+  const errors: string[] = [];
+
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i];
+    if (!row) continue;
+    try {
+      const fullName = get(row, 'fullName');
+      if (!fullName?.trim()) {
+        errors.push(`${formatRowLabel(i)}: missing fullName — skipped`);
+        rowsFailed++;
+        continue;
+      }
+
+      const startDate = get(row, 'startDate');
+      const endDate = get(row, 'endDate');
+      const sharedData = {
+        organisationId: dataSource.organisationId,
+        dataSourceId: dataSource.id,
+        fullName: fullName.trim(),
+        email: get(row, 'email') || null,
+        department: get(row, 'department') || null,
+        jobTitle: get(row, 'jobTitle') || null,
+        level: get(row, 'level') || null,
+        location: get(row, 'location') || null,
+        startDate: startDate ? new Date(startDate) : null,
+        endDate: endDate ? new Date(endDate) : null,
+      } as const;
+
+      const externalId = get(row, 'externalId')?.trim() || options.fallbackExternalId?.(row, i);
+
+      if (externalId) {
+        await prisma.employee.upsert({
+          where: { dataSourceId_externalId: { dataSourceId: dataSource.id, externalId } },
+          create: { ...sharedData, externalId },
+          update: sharedData,
+        });
+      } else {
+        await prisma.employee.create({ data: sharedData });
+      }
+      rowsSynced++;
+    } catch (err) {
+      rowsFailed++;
+      errors.push(`${formatRowLabel(i)}: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+
+  return { rowsSynced, rowsFailed, errors };
+}

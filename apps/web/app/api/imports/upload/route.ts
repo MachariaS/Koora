@@ -1,11 +1,10 @@
 import { auth } from '@clerk/nextjs/server';
 import { NextRequest, NextResponse } from 'next/server';
-import { writeFile, mkdir } from 'fs/promises';
-import { join, extname } from 'path';
-import { prisma } from '@talent-analytics/db';
-import { getImportQueue } from '@/lib/queues';
+import { extname } from 'path';
+import { prisma } from '@koora/db';
+import { saveImportFile } from '@koora/storage';
+import { getImportQueue, IMPORT_JOB_OPTIONS } from '@/lib/queues';
 
-const UPLOAD_DIR = '/tmp/koora-imports';
 const MAX_BYTES = 50 * 1024 * 1024; // 50 MB
 const ALLOWED_EXT = new Set(['.csv', '.xlsx']);
 
@@ -50,11 +49,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'File exceeds the 50 MB limit.' }, { status: 422 });
   }
 
-  // Persist file to disk
-  await mkdir(UPLOAD_DIR, { recursive: true });
-  const safeName = `${Date.now()}-${file.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`;
-  const filePath = join(UPLOAD_DIR, safeName);
-  await writeFile(filePath, Buffer.from(await file.arrayBuffer()));
+  const fileKey = await saveImportFile(file.name, Buffer.from(await file.arrayBuffer()));
 
   // One DataSource per file upload (different schemas → different sources)
   const dataSource = await prisma.dataSource.create({
@@ -74,17 +69,17 @@ export async function POST(request: NextRequest) {
       metadata: {
         fileName: file.name,
         fileSize: file.size,
-        filePath,
+        fileKey,
         ext: ext.slice(1), // 'csv' | 'xlsx'
       },
     },
   });
 
-  await getImportQueue().add('parse-import', {
-    importRunId: importRun.id,
-    filePath,
-    organisationId,
-  });
+  await getImportQueue().add(
+    'parse-import',
+    { importRunId: importRun.id, fileKey, organisationId },
+    IMPORT_JOB_OPTIONS,
+  );
 
   return NextResponse.json({ importRunId: importRun.id });
 }

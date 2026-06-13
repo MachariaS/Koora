@@ -1,16 +1,8 @@
 import { auth } from '@clerk/nextjs/server';
 import { NextRequest, NextResponse } from 'next/server';
-import { prisma } from '@talent-analytics/db';
-import { getImportQueue } from '@/lib/queues';
-
-interface ConfirmMapping {
-  fieldMappingId: string;
-  canonicalField: string | null; // null = skip
-}
-
-interface ConfirmBody {
-  mappings: ConfirmMapping[];
-}
+import { prisma } from '@koora/db';
+import { getImportQueue, IMPORT_JOB_OPTIONS } from '@/lib/queues';
+import { confirmMappingsSchema, parseBody } from '@/lib/validation';
 
 export async function POST(
   request: NextRequest,
@@ -36,20 +28,13 @@ export async function POST(
     return NextResponse.json({ error: 'Not found' }, { status: 404 });
   }
 
-  let body: ConfirmBody;
-  try {
-    body = (await request.json()) as ConfirmBody;
-  } catch {
-    return NextResponse.json({ error: 'Invalid JSON body.' }, { status: 400 });
-  }
-
-  if (!Array.isArray(body.mappings) || body.mappings.length === 0) {
-    return NextResponse.json({ error: 'mappings array is required.' }, { status: 422 });
-  }
+  const parsed = await parseBody(request, confirmMappingsSchema);
+  if ('error' in parsed) return parsed.error;
+  const { mappings } = parsed.data;
 
   // Update each FieldMapping with the user's confirmed choice
   await Promise.all(
-    body.mappings.map(({ fieldMappingId, canonicalField }) =>
+    mappings.map(({ fieldMappingId, canonicalField }) =>
       prisma.fieldMapping.update({
         where: { id: fieldMappingId },
         data: {
@@ -61,7 +46,7 @@ export async function POST(
   );
 
   // Enqueue the processing job
-  await getImportQueue().add('process-import', { importRunId });
+  await getImportQueue().add('process-import', { importRunId }, IMPORT_JOB_OPTIONS);
 
   return NextResponse.json({ ok: true });
 }

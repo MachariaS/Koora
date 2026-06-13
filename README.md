@@ -61,7 +61,7 @@ docker compose up -d
 ### 3. Push the database schema
 
 ```bash
-pnpm --filter @talent-analytics/db run push
+pnpm --filter @koora/db run push
 ```
 
 ### 4. Set environment variables
@@ -214,13 +214,13 @@ Prisma ORM with PostgreSQL. Schema lives at `packages/db/prisma/schema.prisma`.
 
 ```bash
 # Sync schema to local DB (dev)
-pnpm --filter @talent-analytics/db run push
+pnpm --filter @koora/db run push
 
 # Generate Prisma client after schema changes
-pnpm --filter @talent-analytics/db run generate
+pnpm --filter @koora/db run generate
 
 # Seed with sample data
-pnpm --filter @talent-analytics/db run seed
+pnpm --filter @koora/db run seed
 ```
 
 ---

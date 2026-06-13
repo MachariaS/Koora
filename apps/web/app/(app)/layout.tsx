@@ -1,7 +1,7 @@
 import { auth, currentUser } from '@clerk/nextjs/server';
 import { redirect } from 'next/navigation';
 import { Nav } from '@/components/nav';
-import { prisma } from '@talent-analytics/db';
+import { prisma } from '@koora/db';
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const { userId } = await auth();

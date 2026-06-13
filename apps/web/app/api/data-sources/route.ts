@@ -1,6 +1,6 @@
 import { auth } from '@clerk/nextjs/server';
 import { NextResponse } from 'next/server';
-import { prisma } from '@talent-analytics/db';
+import { prisma } from '@koora/db';
 
 export async function GET() {
   const { userId: clerkId } = await auth();

@@ -1,5 +1,7 @@
 // ── Types ─────────────────────────────────────────────────────────────────────
 
+import type { MetricConfig } from '@koora/analytics';
+
 export type WidgetCategory = 'KPI' | 'CHART' | 'TABLE';
 
 export interface WidgetConfig {
@@ -9,6 +11,12 @@ export interface WidgetConfig {
   dateRange?: 'dashboard' | '30d' | '90d' | '12m';
   chartType?: 'bar' | 'line';
   limit?: number;
+  /** For 'custom-card': key into CUSTOM_CARD_PRESETS (@koora/analytics) */
+  metricKey?: string;
+  /** For 'custom-card': a fully custom metric definition, takes precedence over metricKey */
+  metricConfig?: MetricConfig;
+  /** For 'custom-card': display title when metricConfig is set */
+  title?: string;
 }
 
 export type ConfigFieldType = 'select' | 'toggle';
@@ -123,6 +131,29 @@ export const WIDGET_REGISTRY: Record<string, WidgetDefinition> = {
     minSize: { w: 2, h: 2 },
     metricKey: 'offerAcceptance',
     configSchema: { dateRange: DATE_RANGE_FIELD },
+  },
+
+  'custom-card': {
+    id: 'custom-card',
+    name: 'Custom Metric Card',
+    description: 'A configurable KPI card backed by the metric registry.',
+    category: 'KPI',
+    defaultSize: { w: 3, h: 3 },
+    minSize: { w: 2, h: 2 },
+    configSchema: {
+      metricKey: {
+        type: 'select',
+        label: 'Metric',
+        options: [
+          { value: 'active-headcount', label: 'Active Headcount' },
+          { value: 'headcount-by-level', label: 'Headcount by Level' },
+          { value: 'avg-accepted-offer-salary', label: 'Avg Accepted Offer Salary' },
+          { value: 'recent-hires-30d', label: 'Hires (Last 30 Days)' },
+          { value: 'offer-acceptance-rate', label: 'Offer Acceptance Rate' },
+        ],
+        defaultValue: 'active-headcount',
+      },
+    },
   },
 
   // ── Chart widgets ────────────────────────────────────────────────────────────

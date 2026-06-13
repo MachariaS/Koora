@@ -1,0 +1,361 @@
+import { auth } from '@clerk/nextjs/server';
+import { NextRequest, NextResponse } from 'next/server';
+import { prisma } from '@koora/db';
+import { parseBody, insightsRequestSchema } from '@/lib/validation';
+import {
+  executeMetric,
+  CUSTOM_CARD_PRESETS,
+  detectAnomalies,
+  getHeadcount,
+  METRIC_FIELDS,
+  metricConfigSchema,
+  ANOMALY_THRESHOLD_PCT,
+  type MetricConfig,
+  type MetricFilter,
+  type MetricResult,
+  type AnomalyCandidate,
+} from '@koora/analytics';
+import { getAIClient, AIRateLimitError, AIAuthError, parseAIError } from '@platform/ai';
+import type { ProviderName } from '@platform/ai';
+import { DATE_WINDOW_LABELS, MODEL_LABELS } from '@/lib/widgets/metricFieldOptions';
+import type { WidgetInstance } from '@/lib/widgets/registry';
+
+// ── Shared helpers ────────────────────────────────────────────────────────────
+
+function aiErrorResponse(err: unknown, providerName: ProviderName): NextResponse {
+  const parsed = parseAIError(err, providerName);
+  if (parsed instanceof AIRateLimitError) {
+    return NextResponse.json({ error: 'AI is busy, try again in a moment.' }, { status: 429 });
+  }
+  if (parsed instanceof AIAuthError) {
+    return NextResponse.json({ error: 'AI provider is not configured correctly.' }, { status: 500 });
+  }
+  return NextResponse.json({ error: 'AI request failed.' }, { status: 502 });
+}
+
+function describeFilter(filter: MetricFilter): string {
+  const label = METRIC_FIELDS[filter.field]?.label ?? filter.field;
+  const value = filter.value;
+  switch (filter.operator) {
+    case 'equals':
+      return `${label} is ${value}`;
+    case 'not_equals':
+      return `${label} is not ${value}`;
+    case 'in':
+      return `${label} is one of [${Array.isArray(value) ? value.join(', ') : value}]`;
+    case 'not_in':
+      return `${label} is not one of [${Array.isArray(value) ? value.join(', ') : value}]`;
+    case 'contains':
+      return `${label} contains "${value}"`;
+    case 'greater_than':
+      return `${label} is greater than ${value}`;
+    case 'less_than':
+      return `${label} is less than ${value}`;
+    case 'between': {
+      const [from, to] = Array.isArray(value) ? value : [undefined, undefined];
+      return `${label} is between ${from} and ${to}`;
+    }
+    case 'is_null':
+      return `${label} is empty`;
+    case 'is_not_null':
+      return `${label} is set`;
+  }
+}
+
+function describeMetricConfig(config: MetricConfig): string {
+  const fieldLabel = (METRIC_FIELDS[config.field]?.label ?? config.field).toLowerCase();
+
+  let desc =
+    config.aggregation === 'rate'
+      ? `the percentage of "${fieldLabel}" matching${
+          config.rateFilters.length ? ` (${config.rateFilters.map(describeFilter).join(' and ')})` : ''
+        }`
+      : `the ${config.aggregation} of "${fieldLabel}"`;
+
+  if (config.filters.length) {
+    desc += `, where ${config.filters.map(describeFilter).join(' and ')}`;
+  }
+  if (config.groupBy) {
+    desc += `, grouped by ${(METRIC_FIELDS[config.groupBy]?.label ?? config.groupBy).toLowerCase()}`;
+  }
+  if (config.dateField && config.dateWindow) {
+    const windowLabel = DATE_WINDOW_LABELS[config.dateWindow] ?? config.dateWindow;
+    desc += `, over ${windowLabel.toLowerCase()} (based on ${(METRIC_FIELDS[config.dateField]?.label ?? config.dateField).toLowerCase()})`;
+  }
+  return desc;
+}
+
+// ── Mode 1: explain ───────────────────────────────────────────────────────────
+
+async function buildExplainSystemPrompt(
+  organisationId: string,
+  title: string,
+  config: MetricConfig,
+  result: MetricResult,
+  deptBreakdown?: MetricResult['breakdown'],
+): Promise<string> {
+  const headcount = await getHeadcount(organisationId);
+
+  const lines: string[] = [
+    `Metric: "${title}"`,
+    `Definition: ${describeMetricConfig(config)}`,
+    `Current value: ${result.formattedValue} (raw: ${result.value})`,
+  ];
+
+  if (result.comparison) {
+    const cmp = result.comparison;
+    const vs = cmp.type === 'target' ? 'its target' : 'the previous period';
+    lines.push(`Trend vs ${vs}: ${cmp.direction} ${Math.abs(cmp.changePercent)}% (previous value: ${cmp.previousValue})`);
+  }
+
+  if (result.breakdown?.length) {
+    const groupLabel = METRIC_FIELDS[config.groupBy ?? '']?.label ?? 'category';
+    lines.push(`Breakdown by ${groupLabel}: ${result.breakdown.map((b) => `${b.label}: ${b.value}`).join(', ')}`);
+  }
+
+  if (deptBreakdown?.length) {
+    lines.push(`Breakdown by department: ${deptBreakdown.map((b) => `${b.label}: ${b.value}`).join(', ')}`);
+  }
+
+  lines.push(`Organisation size: ${headcount} active employees.`);
+
+  return `You are an analytics assistant for Koora, a people analytics platform.
+A user is looking at the metric below on their dashboard and clicked "Explain this".
+
+${lines.join('\n')}
+
+Write a concise explanation (2-4 sentences):
+- Say whether this number looks high, low, or typical, with a brief rationale
+- If a trend or breakdown is given, call out what's driving it
+- End with one concrete, actionable suggestion if relevant
+- Do not invent numbers that aren't provided above
+- Tone: direct and confident, written for a senior HR leader`;
+}
+
+/** For metrics that aren't already grouped, pulls a department breakdown for extra AI context. */
+async function getDeptBreakdown(organisationId: string, config: MetricConfig): Promise<MetricResult['breakdown']> {
+  if (config.groupBy) return undefined;
+
+  const model = METRIC_FIELDS[config.field]?.model;
+  const deptField = model === 'employee' ? 'employee.department' : model === 'pipelineRole' ? 'pipelineRole.department' : undefined;
+  if (!deptField) return undefined;
+
+  const deptResult = await executeMetric(organisationId, { ...config, groupBy: deptField, comparison: undefined });
+  return deptResult.error ? undefined : deptResult.breakdown;
+}
+
+async function handleExplain(
+  organisationId: string,
+  userId: string,
+  body: { cardId?: string; layoutId?: string },
+): Promise<NextResponse> {
+  if (!body.cardId) {
+    return NextResponse.json({ error: 'cardId is required for "explain" mode.' }, { status: 422 });
+  }
+
+  const layout = body.layoutId
+    ? await prisma.dashboardLayout.findFirst({ where: { id: body.layoutId, organisationId } })
+    : await prisma.dashboardLayout.findFirst({
+        where: { createdByUserId: userId, organisationId },
+        orderBy: { updatedAt: 'desc' },
+      });
+
+  if (!layout) return NextResponse.json({ error: 'Dashboard layout not found.' }, { status: 404 });
+
+  const widgets = ((layout.layoutConfig as { widgets?: WidgetInstance[] } | null)?.widgets) ?? [];
+  const widget = widgets.find((w) => w.id === body.cardId);
+  if (!widget) return NextResponse.json({ error: 'Card not found on this layout.' }, { status: 404 });
+
+  let config: MetricConfig;
+  let title: string;
+  if (widget.config?.metricConfig) {
+    config = widget.config.metricConfig;
+    title = widget.config.title ?? 'Custom Metric';
+  } else {
+    const metricKey = widget.config?.metricKey ?? 'active-headcount';
+    const preset = CUSTOM_CARD_PRESETS[metricKey];
+    if (!preset) {
+      return NextResponse.json({ error: `This card's metric ("${metricKey}") can't be explained.` }, { status: 400 });
+    }
+    config = preset.config;
+    title = preset.label;
+  }
+
+  const result = await executeMetric(organisationId, config);
+  if (result.error) return NextResponse.json({ error: result.error }, { status: 400 });
+
+  const deptBreakdown = await getDeptBreakdown(organisationId, config);
+  const systemPrompt = await buildExplainSystemPrompt(organisationId, title, config, result, deptBreakdown);
+
+  const { client, provider } = getAIClient();
+  try {
+    const completion = await client.chat.completions.create({
+      model: provider.defaultModel,
+      max_tokens: 350,
+      messages: [
+        { role: 'system', content: systemPrompt },
+        { role: 'user', content: 'Explain this metric.' },
+      ],
+    });
+
+    return NextResponse.json({
+      explanation: completion.choices[0]?.message?.content?.trim() ?? '',
+      value: result.value,
+      formattedValue: result.formattedValue,
+      comparison: result.comparison,
+    });
+  } catch (err) {
+    return aiErrorResponse(err, provider.name);
+  }
+}
+
+// ── Mode 2: suggest ───────────────────────────────────────────────────────────
+
+function buildSuggestSystemPrompt(): string {
+  const fieldsDescription = Object.entries(METRIC_FIELDS)
+    .map(([key, field]) => {
+      const bits = [`${key} — ${field.label} (${MODEL_LABELS[field.model]})`];
+      if (field.aggregations.length) bits.push(`aggregations: ${field.aggregations.join(', ')}`);
+      if (field.groupable) bits.push('groupable');
+      if (field.filterable) bits.push('filterable');
+      if (field.enumValues) bits.push(`values: ${field.enumValues.join(', ')}`);
+      return `- ${bits.join('; ')}`;
+    })
+    .join('\n');
+
+  return `You are a metric-configuration assistant for Koora, a people analytics platform.
+
+A user will describe, in plain English, a number they want to see on their dashboard.
+Respond with ONLY a single JSON object — no markdown, no commentary, no code fences — matching this shape:
+
+{
+  "title": string,
+  "field": string,
+  "aggregation": "count" | "sum" | "average" | "min" | "max" | "rate",
+  "filters": [{ "field": string, "operator": "equals" | "not_equals" | "in" | "not_in" | "contains" | "greater_than" | "less_than" | "between" | "is_null" | "is_not_null", "value"?: string | number | (string | number)[] }],
+  "rateFilters": [ /* same shape as filters — ONLY used when aggregation is "rate", to define the numerator */ ],
+  "groupBy"?: string,
+  "dateField"?: string,
+  "dateWindow"?: "last_7" | "last_30" | "last_90" | "last_365" | "this_year" | "all_time"
+}
+
+Available fields (key — label (model); notes):
+${fieldsDescription}
+
+Rules:
+- "field", every "filters[].field", every "rateFilters[].field", "groupBy" and "dateField" must be one of the keys listed above.
+- "filters", "rateFilters", "groupBy" and "dateField" must belong to the SAME model as "field".
+- Only use "rate" with "rateFilters" to express a percentage (e.g. "% of offers accepted"). Never compute percentages manually.
+- For fields with listed "values", filter values must match one of those values exactly.
+- Always include "filters" and "rateFilters" as arrays, even if empty.
+- If the request is ambiguous, make the most reasonable choice and reflect it in "title".`;
+}
+
+async function handleSuggest(organisationId: string, body: { prompt?: string }): Promise<NextResponse> {
+  if (!body.prompt) {
+    return NextResponse.json({ error: 'prompt is required for "suggest" mode.' }, { status: 422 });
+  }
+
+  const { client, provider } = getAIClient();
+
+  let raw: string;
+  try {
+    const completion = await client.chat.completions.create({
+      model: provider.defaultModel,
+      max_tokens: 400,
+      messages: [
+        { role: 'system', content: buildSuggestSystemPrompt() },
+        { role: 'user', content: body.prompt },
+      ],
+    });
+    raw = completion.choices[0]?.message?.content?.trim() ?? '';
+  } catch (err) {
+    return aiErrorResponse(err, provider.name);
+  }
+
+  const jsonMatch = raw.match(/\{[\s\S]*\}/);
+  if (!jsonMatch) {
+    return NextResponse.json({ error: "AI couldn't translate that into a metric. Try rephrasing." }, { status: 502 });
+  }
+
+  let candidate: unknown;
+  try {
+    candidate = JSON.parse(jsonMatch[0]);
+  } catch {
+    return NextResponse.json({ error: 'AI returned malformed JSON.' }, { status: 502 });
+  }
+
+  if (typeof candidate !== 'object' || candidate === null) {
+    return NextResponse.json({ error: 'AI returned an unexpected response.' }, { status: 502 });
+  }
+
+  const { title, ...configCandidate } = candidate as Record<string, unknown>;
+  const validated = metricConfigSchema.safeParse(configCandidate);
+  if (!validated.success) {
+    return NextResponse.json(
+      { error: `AI suggestion failed validation: ${validated.error.issues[0]?.message}` },
+      { status: 502 },
+    );
+  }
+
+  const preview = await executeMetric(organisationId, validated.data);
+  if (preview.error) {
+    return NextResponse.json({ error: `AI suggestion failed validation: ${preview.error}` }, { status: 502 });
+  }
+
+  return NextResponse.json({
+    metricConfig: validated.data,
+    title: typeof title === 'string' && title.trim() ? title.trim() : undefined,
+    preview,
+  });
+}
+
+// ── Mode 3: anomaly ──────────────────────────────────────────────────────────
+
+async function handleAnomaly(organisationId: string, userId: string): Promise<NextResponse> {
+  const layouts = await prisma.dashboardLayout.findMany({
+    where: { createdByUserId: userId, organisationId },
+    select: { layoutConfig: true },
+  });
+
+  const extraCandidates: AnomalyCandidate[] = [];
+  for (const layout of layouts) {
+    const widgets = ((layout.layoutConfig as { widgets?: WidgetInstance[] } | null)?.widgets) ?? [];
+    for (const widget of widgets) {
+      const metricConfig = widget.config?.metricConfig;
+      if (metricConfig) {
+        extraCandidates.push({ key: widget.id, label: widget.config?.title ?? 'Custom card', config: metricConfig });
+      }
+    }
+  }
+
+  const anomalies = await detectAnomalies(organisationId, extraCandidates);
+  return NextResponse.json({ anomalies, threshold: ANOMALY_THRESHOLD_PCT });
+}
+
+// ── POST /api/insights ───────────────────────────────────────────────────────
+
+export async function POST(request: NextRequest) {
+  const { userId: clerkId } = await auth();
+  if (!clerkId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+
+  const user = await prisma.user.findUnique({
+    where: { clerkId },
+    select: { id: true, organisationId: true },
+  });
+  if (!user?.organisationId) {
+    return NextResponse.json({ error: 'No organisation linked to this account.' }, { status: 400 });
+  }
+
+  const parsed = await parseBody(request, insightsRequestSchema);
+  if ('error' in parsed) return parsed.error;
+
+  switch (parsed.data.type) {
+    case 'explain':
+      return handleExplain(user.organisationId, user.id, parsed.data);
+    case 'suggest':
+      return handleSuggest(user.organisationId, parsed.data);
+    case 'anomaly':
+      return handleAnomaly(user.organisationId, user.id);
+  }
+}

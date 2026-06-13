@@ -1,7 +1,7 @@
 import { headers } from 'next/headers';
 import { Webhook } from 'svix';
 import type { WebhookEvent } from '@clerk/nextjs/server';
-import { prisma } from '@talent-analytics/db';
+import { prisma } from '@koora/db';
 
 export async function POST(req: Request) {
   const secret = process.env.CLERK_WEBHOOK_SECRET;

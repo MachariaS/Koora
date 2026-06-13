@@ -1,8 +1,18 @@
 import { auth } from '@clerk/nextjs/server';
 import { NextRequest, NextResponse } from 'next/server';
-import { prisma } from '@talent-analytics/db';
-import { googleSheetsConnector } from '@talent-analytics/connectors';
-import { getImportQueue } from '@/lib/queues';
+import { prisma } from '@koora/db';
+import { googleSheetsConnector, airtableConnector } from '@koora/connectors';
+import type { ConnectorAdapter } from '@koora/connectors';
+import { getImportQueue, IMPORT_JOB_OPTIONS } from '@/lib/queues';
+import { confirmMappingsSchema, parseBody } from '@/lib/validation';
+
+function resolveDetectColumnsConnector(kind: string): ConnectorAdapter | null {
+  switch (kind) {
+    case 'GOOGLE_SHEETS': return googleSheetsConnector;
+    case 'AIRTABLE': return airtableConnector;
+    default: return null;
+  }
+}
 
 async function loadDataSource(dataSourceId: string, clerkId: string) {
   const [user, dataSource] = await Promise.all([
@@ -33,9 +43,10 @@ export async function GET(
   const ready = fieldMappings.length > 0;
   let sampleRows: Record<string, string[]> = {};
 
-  if (ready && googleSheetsConnector.detectColumns) {
+  const connector = resolveDetectColumnsConnector(dataSource.kind);
+  if (ready && connector?.detectColumns) {
     try {
-      const detected = await googleSheetsConnector.detectColumns(dataSource);
+      const detected = await connector.detectColumns(dataSource);
       for (const fm of fieldMappings) {
         sampleRows[fm.sourceField] = detected.sampleRows
           .map((row) => row[fm.sourceField] ?? '')
@@ -51,15 +62,6 @@ export async function GET(
   return NextResponse.json({ ready, fieldMappings, sampleRows });
 }
 
-interface ConfirmMapping {
-  fieldMappingId: string;
-  canonicalField: string | null; // null = skip
-}
-
-interface ConfirmBody {
-  mappings: ConfirmMapping[];
-}
-
 export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> },
@@ -71,26 +73,19 @@ export async function POST(
   const dataSource = await loadDataSource(dataSourceId, clerkId);
   if (!dataSource) return NextResponse.json({ error: 'Not found.' }, { status: 404 });
 
-  let body: ConfirmBody;
-  try {
-    body = (await request.json()) as ConfirmBody;
-  } catch {
-    return NextResponse.json({ error: 'Invalid JSON body.' }, { status: 400 });
-  }
-
-  if (!Array.isArray(body.mappings) || body.mappings.length === 0) {
-    return NextResponse.json({ error: 'mappings array is required.' }, { status: 422 });
-  }
+  const parsed = await parseBody(request, confirmMappingsSchema);
+  if ('error' in parsed) return parsed.error;
+  const { mappings } = parsed.data;
 
   // Only allow confirming mappings that belong to this data source
   const owned = await prisma.fieldMapping.findMany({
-    where: { dataSourceId, id: { in: body.mappings.map((m) => m.fieldMappingId) } },
+    where: { dataSourceId, id: { in: mappings.map((m) => m.fieldMappingId) } },
     select: { id: true },
   });
   const ownedIds = new Set(owned.map((fm) => fm.id));
 
   await Promise.all(
-    body.mappings
+    mappings
       .filter((m) => ownedIds.has(m.fieldMappingId))
       .map(({ fieldMappingId, canonicalField }) =>
         prisma.fieldMapping.update({
@@ -103,7 +98,7 @@ export async function POST(
       ),
   );
 
-  await getImportQueue().add('connector-sync', { dataSourceId });
+  await getImportQueue().add('connector-sync', { dataSourceId }, IMPORT_JOB_OPTIONS);
 
   return NextResponse.json({ ok: true });
 }

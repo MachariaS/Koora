@@ -6,6 +6,7 @@ import type { Layout } from 'react-grid-layout';
 import { WidgetRenderer } from './WidgetRenderer';
 import { WidgetPicker } from './WidgetPicker';
 import { WidgetConfigModal } from './WidgetConfigModal';
+import { CustomCardBuilder } from './CustomCardBuilder';
 import type { WidgetInstance, WidgetConfig, LayoutConfig } from '@/lib/widgets/registry';
 import { WIDGET_REGISTRY, newWidgetId } from '@/lib/widgets/registry';
 import type { FilterValues } from '@/components/analytics/FilterBar';
@@ -202,13 +203,19 @@ export function DashboardCanvas({ widgets, onWidgetsChange, layoutId, onLayoutId
         />
       )}
 
-      {configWidget && (
+      {configWidget && configWidget.widgetType === 'custom-card' ? (
+        <CustomCardBuilder
+          widget={configWidget}
+          onApply={(config) => handleUpdateConfig(configWidget.id, config)}
+          onClose={() => setConfigTarget(null)}
+        />
+      ) : configWidget ? (
         <WidgetConfigModal
           widget={configWidget}
           onApply={(config) => handleUpdateConfig(configWidget.id, config)}
           onClose={() => setConfigTarget(null)}
         />
-      )}
+      ) : null}
 
       {widgets.length === 0 ? (
         <div className="flex h-64 flex-col items-center justify-center gap-3 rounded-2xl border border-dashed border-neutral-800 text-center">
@@ -242,6 +249,7 @@ export function DashboardCanvas({ widgets, onWidgetsChange, layoutId, onLayoutId
                   widget={widget}
                   filters={filters}
                   editMode={editMode}
+                  layoutId={layoutId}
                   onConfigure={() => setConfigTarget(widget.id)}
                   onRemove={() => handleRemoveWidget(widget.id)}
                 />

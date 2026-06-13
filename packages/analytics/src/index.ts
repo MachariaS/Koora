@@ -1,4 +1,4 @@
-import { prisma } from '@talent-analytics/db';
+import { prisma } from '@koora/db';
 
 // ── Shared types ──────────────────────────────────────────────────────────────
 
@@ -368,3 +368,8 @@ export async function getMonthlyHiresAndAttrition(
 
   return results;
 }
+
+// ── Metric registry / executeMetric ─────────────────────────────────────────
+
+export * from './metrics';
+export * from './insights';

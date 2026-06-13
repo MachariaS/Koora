@@ -276,6 +276,183 @@ function GoogleSheetsModal({ onClose }: { onClose: () => void }) {
   );
 }
 
+// ── Airtable modal ────────────────────────────────────────────────────────────
+
+interface AirtableBaseOption {
+  id: string;
+  name: string;
+}
+
+interface AirtableTableOption {
+  id: string;
+  name: string;
+}
+
+function AirtableModal({ onClose, onSuccess }: { onClose: () => void; onSuccess: () => void }) {
+  const [step, setStep] = useState<'token' | 'base' | 'table'>('token');
+  const [apiKey, setApiKey] = useState('');
+  const [name, setName] = useState('');
+  const [bases, setBases] = useState<AirtableBaseOption[]>([]);
+  const [baseId, setBaseId] = useState('');
+  const [tables, setTables] = useState<AirtableTableOption[]>([]);
+  const [tableIdOrName, setTableIdOrName] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function loadBases() {
+    if (!apiKey.trim()) { setError('Personal access token is required.'); return; }
+    setLoading(true); setError(null);
+    try {
+      const res = await fetch('/api/connectors/airtable/bases', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ apiKey: apiKey.trim() }),
+      });
+      const body = (await res.json()) as { bases?: AirtableBaseOption[]; error?: string };
+      if (!res.ok || !body.bases) { setError(body.error ?? 'Could not list bases.'); return; }
+      if (body.bases.length === 0) { setError('No bases found for this token.'); return; }
+      setBases(body.bases);
+      setBaseId(body.bases[0]!.id);
+      setStep('base');
+    } catch {
+      setError('Network error.');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function loadTables() {
+    if (!baseId) return;
+    setLoading(true); setError(null);
+    try {
+      const res = await fetch('/api/connectors/airtable/tables', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ apiKey: apiKey.trim(), baseId }),
+      });
+      const body = (await res.json()) as { tables?: AirtableTableOption[]; error?: string };
+      if (!res.ok || !body.tables) { setError(body.error ?? 'Could not list tables.'); return; }
+      if (body.tables.length === 0) { setError('No tables found in this base.'); return; }
+      setTables(body.tables);
+      setTableIdOrName(body.tables[0]!.id);
+      setStep('table');
+    } catch {
+      setError('Network error.');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function connect() {
+    if (!tableIdOrName) return;
+    setLoading(true); setError(null);
+    try {
+      const res = await fetch('/api/connectors/airtable/connect', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          apiKey: apiKey.trim(),
+          baseId,
+          tableIdOrName,
+          name: name.trim() || tables.find((t) => t.id === tableIdOrName)?.name || 'Airtable',
+        }),
+      });
+      const body = (await res.json()) as { error?: string };
+      if (!res.ok) { setError(body.error ?? 'Connection failed.'); return; }
+      onSuccess();
+    } catch {
+      setError('Network error.');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <Modal onClose={onClose}>
+      <div className="mb-4 flex items-center gap-3">
+        <KindBadge kind="AIRTABLE" />
+        <h2 className="text-base font-semibold text-white">Connect Airtable</h2>
+      </div>
+
+      {step === 'token' && (
+        <>
+          <p className="mb-4 text-sm text-neutral-400">
+            Create a personal access token in Airtable with{' '}
+            <span className="font-mono text-neutral-300">data.records:read</span> and{' '}
+            <span className="font-mono text-neutral-300">schema.bases:read</span> scopes.
+          </p>
+          <label className="block space-y-1.5">
+            <span className="text-xs font-medium text-neutral-400">Source name (optional)</span>
+            <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Airtable — Employee Roster"
+              className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-2 text-sm text-white placeholder-neutral-600 focus:border-teal-500 focus:outline-none" />
+          </label>
+          <label className="mt-3 block space-y-1.5">
+            <span className="text-xs font-medium text-neutral-400">Personal access token *</span>
+            <input value={apiKey} onChange={(e) => setApiKey(e.target.value)} type="password" placeholder="pat••••••••••••••••"
+              className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-2 text-sm text-white placeholder-neutral-600 focus:border-teal-500 focus:outline-none" />
+          </label>
+        </>
+      )}
+
+      {step === 'base' && (
+        <>
+          <p className="mb-4 text-sm text-neutral-400">Select the base that holds your employee data.</p>
+          <label className="block space-y-1.5">
+            <span className="text-xs font-medium text-neutral-400">Base *</span>
+            <select value={baseId} onChange={(e) => setBaseId(e.target.value)}
+              className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-2 text-sm text-white focus:border-teal-500 focus:outline-none">
+              {bases.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+            </select>
+          </label>
+        </>
+      )}
+
+      {step === 'table' && (
+        <>
+          <p className="mb-4 text-sm text-neutral-400">Select the table to sync as employee records.</p>
+          <label className="block space-y-1.5">
+            <span className="text-xs font-medium text-neutral-400">Table *</span>
+            <select value={tableIdOrName} onChange={(e) => setTableIdOrName(e.target.value)}
+              className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-2 text-sm text-white focus:border-teal-500 focus:outline-none">
+              {tables.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+            </select>
+          </label>
+        </>
+      )}
+
+      {error && <p className="mt-2 text-sm text-red-400">{error}</p>}
+
+      <div className="mt-5 flex gap-2">
+        <button
+          onClick={() => {
+            if (step === 'token') onClose();
+            else if (step === 'base') setStep('token');
+            else setStep('base');
+          }}
+          className="flex-1 rounded-lg border border-neutral-700 py-2 text-sm text-neutral-400 hover:text-neutral-200"
+        >
+          {step === 'token' ? 'Cancel' : 'Back'}
+        </button>
+        {step === 'token' && (
+          <button onClick={loadBases} disabled={loading} className="flex-1 rounded-lg bg-teal-600 py-2 text-sm font-semibold text-white hover:bg-teal-500 disabled:opacity-50">
+            {loading ? 'Checking…' : 'Continue'}
+          </button>
+        )}
+        {step === 'base' && (
+          <button onClick={loadTables} disabled={loading} className="flex-1 rounded-lg bg-teal-600 py-2 text-sm font-semibold text-white hover:bg-teal-500 disabled:opacity-50">
+            {loading ? 'Loading…' : 'Continue'}
+          </button>
+        )}
+        {step === 'table' && (
+          <button onClick={connect} disabled={loading} className="flex-1 rounded-lg bg-teal-600 py-2 text-sm font-semibold text-white hover:bg-teal-500 disabled:opacity-50">
+            {loading ? 'Connecting…' : 'Connect'}
+          </button>
+        )}
+      </div>
+    </Modal>
+  );
+}
+
 // ── Disconnect confirm modal ──────────────────────────────────────────────────
 
 function DisconnectModal({
@@ -322,6 +499,7 @@ const AVAILABLE_CONNECTORS = [
   { kind: 'CSV', label: 'CSV / XLSX Upload', description: 'Upload a file manually', comingSoon: false },
   { kind: 'GREENHOUSE', label: 'Greenhouse', description: 'Harvest API — API key', comingSoon: false },
   { kind: 'GOOGLE_SHEETS', label: 'Google Sheets', description: 'OAuth 2.0', comingSoon: false },
+  { kind: 'AIRTABLE', label: 'Airtable', description: 'Personal access token', comingSoon: false },
   { kind: 'LEVER', label: 'Lever', description: 'OAuth 2.0', comingSoon: true },
   { kind: 'BAMBOOHR', label: 'BambooHR', description: 'Subdomain + API key', comingSoon: true },
   { kind: 'WORKDAY', label: 'Workday', description: 'RaaS API', comingSoon: true },
@@ -416,7 +594,7 @@ export default function DataSourcesPage() {
         const body = (await res.json()) as { jobName?: string };
         if (body.jobName === 'detect-columns') {
           setPollingIds((prev) => new Set(prev).add(id));
-          flashToast('Detecting columns from your sheet…');
+          flashToast('Detecting columns from your data…');
         } else {
           flashToast('Sync started — results will appear in the import history.');
         }
@@ -468,6 +646,7 @@ export default function DataSourcesPage() {
       {modal === 'CSV' && <CsvModal onClose={closeModal} onSuccess={afterConnect} />}
       {modal === 'GREENHOUSE' && <GreenhouseModal onClose={closeModal} onSuccess={afterConnect} />}
       {modal === 'GOOGLE_SHEETS' && <GoogleSheetsModal onClose={closeModal} />}
+      {modal === 'AIRTABLE' && <AirtableModal onClose={closeModal} onSuccess={afterConnect} />}
       {modal === 'disconnect' && disconnectTarget && (
         <DisconnectModal source={disconnectTarget} onClose={closeModal} onConfirm={afterDisconnect} />
       )}
@@ -505,7 +684,7 @@ export default function DataSourcesPage() {
         {sources.map((src) => {
           const detecting = pollingIds.has(src.id);
           const needsMapping =
-            src.kind === 'GOOGLE_SHEETS' &&
+            (src.kind === 'GOOGLE_SHEETS' || src.kind === 'AIRTABLE') &&
             src.fieldMappings.length > 0 &&
             !src.fieldMappings.some((fm) => fm.confirmedByUser);
 
@@ -546,7 +725,7 @@ export default function DataSourcesPage() {
                     Map columns →
                   </button>
                 )}
-                {!detecting && !needsMapping && ['GREENHOUSE', 'GOOGLE_SHEETS'].includes(src.kind) && (
+                {!detecting && !needsMapping && ['GREENHOUSE', 'GOOGLE_SHEETS', 'AIRTABLE'].includes(src.kind) && (
                   <button
                     onClick={() => triggerSync(src.id)}
                     disabled={syncing.has(src.id)}

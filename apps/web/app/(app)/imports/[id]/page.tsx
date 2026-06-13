@@ -1,6 +1,6 @@
 import { auth } from '@clerk/nextjs/server';
 import { redirect, notFound } from 'next/navigation';
-import { prisma } from '@talent-analytics/db';
+import { prisma } from '@koora/db';
 import { ImportStatusClient } from './ImportStatusClient';
 
 export default async function ImportStatusPage({

@@ -1,7 +1,14 @@
 import { auth } from '@clerk/nextjs/server';
 import { NextRequest, NextResponse } from 'next/server';
-import { greenhouseConnector } from '@talent-analytics/connectors';
-import { prisma } from '@talent-analytics/db';
+import { z } from 'zod';
+import { greenhouseConnector } from '@koora/connectors';
+import { prisma } from '@koora/db';
+import { parseBody } from '@/lib/validation';
+
+const connectSchema = z.object({
+  apiKey: z.string().trim().min(1, 'apiKey is required.'),
+  name: z.string().trim().optional(),
+});
 
 export async function POST(request: NextRequest) {
   const { userId: clerkId } = await auth();
@@ -15,12 +22,11 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'No organisation linked.' }, { status: 400 });
   }
 
-  const { apiKey, name } = (await request.json()) as { apiKey: string; name?: string };
-  if (!apiKey?.trim()) {
-    return NextResponse.json({ error: 'apiKey is required.' }, { status: 422 });
-  }
+  const parsed = await parseBody(request, connectSchema);
+  if ('error' in parsed) return parsed.error;
+  const { apiKey, name } = parsed.data;
 
-  const result = await greenhouseConnector.connect({ apiKey: apiKey.trim() });
+  const result = await greenhouseConnector.connect({ apiKey });
   if (!result.success) {
     return NextResponse.json({ error: result.error ?? 'Invalid API key.' }, { status: 400 });
   }
@@ -28,7 +34,7 @@ export async function POST(request: NextRequest) {
   const dataSource = await prisma.dataSource.create({
     data: {
       organisationId: user.organisationId,
-      name: name?.trim() || 'Greenhouse',
+      name: name || 'Greenhouse',
       kind: 'GREENHOUSE',
       status: 'ACTIVE',
       credentials: (result.credentials ?? {}) as Record<string, string>,

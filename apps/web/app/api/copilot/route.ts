@@ -1,6 +1,8 @@
 import { auth } from '@clerk/nextjs/server';
 import { NextRequest } from 'next/server';
-import { prisma } from '@talent-analytics/db';
+import { z } from 'zod';
+import { prisma } from '@koora/db';
+import { parseBody } from '@/lib/validation';
 import {
   getHeadcount,
   getAttritionRate,
@@ -9,7 +11,7 @@ import {
   getOfferAcceptanceRate,
   getPipelineFunnel,
   getHeadcountByDepartment,
-} from '@talent-analytics/analytics';
+} from '@koora/analytics';
 import {
   getAIClient,
   willExceedContext,
@@ -109,7 +111,21 @@ function extractWidgetAction(
 
 // ── POST /api/copilot ─────────────────────────────────────────────────────────
 
-type Message = { role: 'user' | 'assistant'; content: string };
+const copilotRequestSchema = z.object({
+  message: z
+    .string()
+    .trim()
+    .min(1, 'message is required.')
+    .transform((s) => s.slice(0, 2000)),
+  conversationHistory: z
+    .array(
+      z.object({
+        role: z.enum(['user', 'assistant']),
+        content: z.string(),
+      }),
+    )
+    .optional(),
+});
 
 export async function POST(request: NextRequest) {
   const { userId: clerkId } = await auth();
@@ -125,20 +141,13 @@ export async function POST(request: NextRequest) {
     return new Response('No organisation linked.', { status: 400 });
   }
 
-  const body = (await request.json()) as {
-    message?: string;
-    conversationHistory?: Message[];
-  };
+  const parsed = await parseBody(request, copilotRequestSchema);
+  if ('error' in parsed) return parsed.error;
+  const { message } = parsed.data;
 
-  const message = body.message?.trim()?.slice(0, 2000);
-  if (!message) return new Response('message is required.', { status: 422 });
-
-  // Validate and sanitise conversation history
   const MAX_HISTORY = 20;
   const MAX_MSG_LEN = 5000;
-  const VALID_ROLES = new Set(['user', 'assistant']);
-  const conversationHistory = (body.conversationHistory ?? [])
-    .filter((m) => VALID_ROLES.has(m.role) && typeof m.content === 'string')
+  const conversationHistory = (parsed.data.conversationHistory ?? [])
     .slice(-MAX_HISTORY)
     .map((m) => ({ role: m.role, content: m.content.slice(0, MAX_MSG_LEN) }));
 

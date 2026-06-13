@@ -1,7 +1,7 @@
 import { auth } from '@clerk/nextjs/server';
 import { NextRequest, NextResponse } from 'next/server';
-import { prisma } from '@talent-analytics/db';
-import { getImportQueue } from '@/lib/queues';
+import { prisma } from '@koora/db';
+import { getImportQueue, IMPORT_JOB_OPTIONS } from '@/lib/queues';
 
 export async function POST(
   _request: NextRequest,
@@ -21,7 +21,7 @@ export async function POST(
     return NextResponse.json({ error: 'Not found.' }, { status: 404 });
   }
 
-  if (!['GREENHOUSE', 'GOOGLE_SHEETS'].includes(dataSource.kind)) {
+  if (!['GREENHOUSE', 'GOOGLE_SHEETS', 'AIRTABLE'].includes(dataSource.kind)) {
     return NextResponse.json(
       { error: `Manual sync is not supported for ${dataSource.kind} sources.` },
       { status: 400 },
@@ -31,15 +31,15 @@ export async function POST(
   // Spreadsheet-like sources need their columns mapped before the first real
   // sync. If no FieldMapping rows exist yet (e.g. a source connected before
   // this flow existed), detect columns instead so the user can map them.
-  if (dataSource.kind === 'GOOGLE_SHEETS') {
+  if (dataSource.kind === 'GOOGLE_SHEETS' || dataSource.kind === 'AIRTABLE') {
     const fieldMappingCount = await prisma.fieldMapping.count({ where: { dataSourceId } });
     if (fieldMappingCount === 0) {
-      const job = await getImportQueue().add('detect-columns', { dataSourceId });
+      const job = await getImportQueue().add('detect-columns', { dataSourceId }, IMPORT_JOB_OPTIONS);
       return NextResponse.json({ jobId: job.id, jobName: 'detect-columns' });
     }
   }
 
-  const job = await getImportQueue().add('connector-sync', { dataSourceId });
+  const job = await getImportQueue().add('connector-sync', { dataSourceId }, IMPORT_JOB_OPTIONS);
 
   return NextResponse.json({ jobId: job.id, jobName: 'connector-sync' });
 }

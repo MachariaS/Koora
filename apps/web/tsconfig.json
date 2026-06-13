@@ -16,11 +16,12 @@
     "baseUrl": ".",
     "paths": {
       "@/*": ["./*"],
-      "@talent-analytics/analytics": ["../../packages/analytics/src"],
-      "@talent-analytics/connectors": ["../../packages/connectors/src"],
-      "@talent-analytics/db": ["../../packages/db/src"],
-      "@talent-analytics/ui": ["../../packages/ui/src"],
-      "@talent-analytics/types": ["../../packages/types/src"]
+      "@koora/analytics": ["../../packages/analytics/src"],
+      "@koora/connectors": ["../../packages/connectors/src"],
+      "@koora/db": ["../../packages/db/src"],
+      "@koora/storage": ["../../packages/storage/src"],
+      "@koora/ui": ["../../packages/ui/src"],
+      "@koora/types": ["../../packages/types/src"]
     },
     "plugins": [{ "name": "next" }]
   },

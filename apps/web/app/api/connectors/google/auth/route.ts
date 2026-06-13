@@ -1,6 +1,6 @@
 import { auth } from '@clerk/nextjs/server';
 import { type NextRequest, NextResponse } from 'next/server';
-import { makeOAuth2Client } from '@talent-analytics/connectors';
+import { makeOAuth2Client } from '@koora/connectors';
 import { createOAuthState } from '@/lib/oauthState';
 
 const VALID_SHEET_ID = /^[a-zA-Z0-9_-]{20,60}$/;

@@ -1,8 +1,8 @@
-import { readFileSync } from 'fs';
 import type { Job } from 'bullmq';
 import Papa from 'papaparse';
 import * as XLSX from 'xlsx';
-import { prisma } from '@talent-analytics/db';
+import { prisma } from '@koora/db';
+import { readImportFile } from '@koora/storage';
 import { suggestColumnMappings } from '../lib/ai/columnMapper.js';
 import { suggestCanonical } from '../lib/columnSuggestion.js';
 
@@ -10,7 +10,7 @@ import { suggestCanonical } from '../lib/columnSuggestion.js';
 
 export interface ParseImportJobData {
   importRunId: string;
-  filePath: string;
+  fileKey: string;
   organisationId: string;
 }
 
@@ -24,8 +24,7 @@ interface ParsedFile {
   totalRows: number;
 }
 
-function parseCsv(filePath: string): ParsedFile {
-  const content = readFileSync(filePath, 'utf-8');
+function parseCsv(content: string): ParsedFile {
   const result = Papa.parse<SampleRow>(content, {
     header: true,
     skipEmptyLines: true,
@@ -41,8 +40,8 @@ function parseCsv(filePath: string): ParsedFile {
   return { columns, sampleRows, totalRows };
 }
 
-function parseXlsx(filePath: string): ParsedFile {
-  const workbook = XLSX.readFile(filePath);
+function parseXlsx(data: Buffer): ParsedFile {
+  const workbook = XLSX.read(data, { type: 'buffer' });
   const sheetName = workbook.SheetNames[0];
   const sheet = workbook.Sheets[sheetName ?? ''];
   if (!sheet) return { columns: [], sampleRows: [], totalRows: 0 };
@@ -57,7 +56,7 @@ function parseXlsx(filePath: string): ParsedFile {
 // ── Job processor ─────────────────────────────────────────────────────────────
 
 export async function parseImportProcessor(job: Job<ParseImportJobData>): Promise<void> {
-  const { importRunId, filePath } = job.data;
+  const { importRunId, fileKey } = job.data;
 
   await prisma.importRun.update({
     where: { id: importRunId },
@@ -71,11 +70,12 @@ export async function parseImportProcessor(job: Job<ParseImportJobData>): Promis
   if (!importRun) throw new Error(`ImportRun ${importRunId} not found`);
 
   const meta = (importRun.metadata ?? {}) as { ext?: string };
-  const isXlsx = meta.ext === 'xlsx' || filePath.endsWith('.xlsx');
+  const isXlsx = meta.ext === 'xlsx' || fileKey.endsWith('.xlsx');
 
+  const data = await readImportFile(fileKey);
   const { columns, sampleRows, totalRows } = isXlsx
-    ? parseXlsx(filePath)
-    : parseCsv(filePath);
+    ? parseXlsx(data)
+    : parseCsv(data.toString('utf-8'));
 
   await prisma.importRun.update({
     where: { id: importRunId },

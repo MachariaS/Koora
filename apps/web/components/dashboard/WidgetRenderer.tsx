@@ -8,11 +8,14 @@ import { LocationBreakdownChart } from '@/components/analytics/LocationBreakdown
 import { WorkforceMixChart } from '@/components/analytics/WorkforceMixChart';
 import { PipelineFunnelChart } from '@/components/analytics/PipelineFunnelChart';
 import { HiresVsAttritionChart } from '@/components/analytics/HiresVsAttritionChart';
+import { CustomCardWidget } from '@/components/dashboard/CustomCardWidget';
 import type { TrendPoint } from '@/components/analytics/HeadcountTrendChart';
 import type { DeptPoint } from '@/components/analytics/DepartmentBreakdownChart';
 import type { BreakdownPoint } from '@/components/analytics/LocationBreakdownChart';
 import type { FunnelPoint } from '@/components/analytics/PipelineFunnelChart';
 import type { MonthlyHAPoint } from '@/components/analytics/HiresVsAttritionChart';
+import type { MetricResult } from '@koora/analytics';
+import { WIDGET_REGISTRY } from '@/lib/widgets/registry';
 import type { WidgetInstance, WidgetConfig } from '@/lib/widgets/registry';
 import type { FilterValues } from '@/components/analytics/FilterBar';
 
@@ -76,6 +79,14 @@ function buildAnalyticsUrl(widgetType: string, config: WidgetConfig, filters: Fi
     case 'chart-hires-vs-attrition': params.metric = 'monthlyHA'; break;
     case 'table-recent-hires':    params.metric = 'recentHires'; params.limit = String(config.limit ?? 10); break;
     case 'table-open-roles':      params.metric = 'openRoles'; break;
+    case 'custom-card':
+      params.metric = 'customCard';
+      if (config.metricConfig) {
+        params.metricConfig = JSON.stringify(config.metricConfig);
+      } else {
+        params.metricKey = config.metricKey ?? 'active-headcount';
+      }
+      break;
     default: return '';
   }
 
@@ -164,11 +175,12 @@ interface Props {
   widget: WidgetInstance;
   filters: FilterValues;
   editMode: boolean;
+  layoutId: string | null;
   onConfigure: () => void;
   onRemove: () => void;
 }
 
-export function WidgetRenderer({ widget, filters, editMode, onConfigure, onRemove }: Props) {
+export function WidgetRenderer({ widget, filters, editMode, layoutId, onConfigure, onRemove }: Props) {
   const [data, setData] = useState<unknown>(null);
   const [loading, setLoading] = useState(true);
 
@@ -255,6 +267,20 @@ export function WidgetRenderer({ widget, filters, editMode, onConfigure, onRemov
             <p className="mb-3 text-sm font-semibold text-neutral-300">Open Roles</p>
             <OpenRolesTable data={(data as OpenRole[] | null) ?? []} loading={loading} />
           </div>
+        ) : widgetType === 'custom-card' ? (
+          <CustomCardWidget
+            title={
+              config.title ??
+              WIDGET_REGISTRY['custom-card'].configSchema.metricKey?.options?.find(
+                (o) => o.value === (config.metricKey ?? 'active-headcount'),
+              )?.label ??
+              'Custom Metric'
+            }
+            data={data as MetricResult | null}
+            loading={loading}
+            cardId={widget.id}
+            layoutId={layoutId}
+          />
         ) : (
           <div className="flex h-full items-center justify-center text-sm text-neutral-600">
             Unknown widget: {widgetType}

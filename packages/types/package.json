@@ -1,5 +1,5 @@
 {
-  "name": "@talent-analytics/types",
+  "name": "@koora/types",
   "version": "0.1.0",
   "private": true,
   "main": "src/index.ts",

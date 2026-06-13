@@ -9,10 +9,12 @@
     "skipLibCheck": true,
     "baseUrl": ".",
     "paths": {
-      "@talent-analytics/connectors": ["../../packages/connectors/src/index"],
-      "@talent-analytics/connectors/*": ["../../packages/connectors/src/*"],
-      "@talent-analytics/db": ["../../packages/db/src/index"],
-      "@talent-analytics/db/*": ["../../packages/db/src/*"]
+      "@koora/connectors": ["../../packages/connectors/src/index"],
+      "@koora/connectors/*": ["../../packages/connectors/src/*"],
+      "@koora/db": ["../../packages/db/src/index"],
+      "@koora/db/*": ["../../packages/db/src/*"],
+      "@koora/storage": ["../../packages/storage/src/index"],
+      "@koora/storage/*": ["../../packages/storage/src/*"]
     }
   },
   "include": ["src/**/*.ts"]

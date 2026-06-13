@@ -1,6 +1,6 @@
 import { auth } from '@clerk/nextjs/server';
 import { NextRequest, NextResponse } from 'next/server';
-import { prisma } from '@talent-analytics/db';
+import { prisma } from '@koora/db';
 
 export async function DELETE(
   _request: NextRequest,

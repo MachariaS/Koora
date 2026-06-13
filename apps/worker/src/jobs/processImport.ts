@@ -1,8 +1,8 @@
-import { readFileSync } from 'fs';
 import type { Job } from 'bullmq';
 import Papa from 'papaparse';
 import * as XLSX from 'xlsx';
-import { prisma } from '@talent-analytics/db';
+import { prisma } from '@koora/db';
+import { readImportFile } from '@koora/storage';
 import type { EmploymentType, EmployeeStatus } from '@prisma/client';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -82,14 +82,13 @@ function toString(v: string | number | boolean | null | undefined): string | und
 
 // ── File parsers ──────────────────────────────────────────────────────────────
 
-function parseCsvFull(filePath: string): RawRow[] {
-  const content = readFileSync(filePath, 'utf-8');
+function parseCsvFull(content: string): RawRow[] {
   const result = Papa.parse<RawRow>(content, { header: true, skipEmptyLines: true });
   return result.data;
 }
 
-function parseXlsxFull(filePath: string): RawRow[] {
-  const workbook = XLSX.readFile(filePath);
+function parseXlsxFull(data: Buffer): RawRow[] {
+  const workbook = XLSX.read(data, { type: 'buffer' });
   const sheetName = workbook.SheetNames[0];
   const sheet = workbook.Sheets[sheetName ?? ''];
   if (!sheet) return [];
@@ -152,9 +151,9 @@ export async function processImportProcessor(job: Job<ProcessImportJobData>): Pr
 
   if (!importRun) throw new Error(`ImportRun ${importRunId} not found`);
 
-  const meta = (importRun.metadata ?? {}) as { filePath?: string; ext?: string };
-  const filePath = meta.filePath;
-  if (!filePath) throw new Error('No filePath in ImportRun metadata');
+  const meta = (importRun.metadata ?? {}) as { fileKey?: string; ext?: string };
+  const fileKey = meta.fileKey;
+  if (!fileKey) throw new Error('No fileKey in ImportRun metadata');
 
   const { dataSource } = importRun;
   const organisationId = dataSource.organisation.id;
@@ -166,8 +165,9 @@ export async function processImportProcessor(job: Job<ProcessImportJobData>): Pr
       .map((fm) => [fm.sourceField, fm.canonicalField]),
   );
 
-  const isXlsx = meta.ext === 'xlsx' || filePath.endsWith('.xlsx');
-  const rows = isXlsx ? parseXlsxFull(filePath) : parseCsvFull(filePath);
+  const data = await readImportFile(fileKey);
+  const isXlsx = meta.ext === 'xlsx' || fileKey.endsWith('.xlsx');
+  const rows = isXlsx ? parseXlsxFull(data) : parseCsvFull(data.toString('utf-8'));
 
   let rowsProcessed = 0;
   let rowsFailed = 0;

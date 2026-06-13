@@ -1,6 +1,8 @@
 import { auth } from '@clerk/nextjs/server';
 import { NextRequest, NextResponse } from 'next/server';
-import { prisma } from '@talent-analytics/db';
+import { z } from 'zod';
+import { prisma } from '@koora/db';
+import { parseBody } from '@/lib/validation';
 
 async function loadOwnedLayout(layoutId: string, clerkId: string) {
   const [user, layout] = await Promise.all([
@@ -25,14 +27,15 @@ export async function PATCH(
   const layout = await loadOwnedLayout(id, clerkId);
   if (!layout) return NextResponse.json({ error: 'Not found.' }, { status: 404 });
 
-  const body = (await request.json()) as { name?: string };
-  if (!body.name?.trim()) {
-    return NextResponse.json({ error: 'name is required.' }, { status: 422 });
-  }
+  const parsed = await parseBody(
+    request,
+    z.object({ name: z.string().trim().min(1, 'name is required.') }),
+  );
+  if ('error' in parsed) return parsed.error;
 
   const updated = await prisma.dashboardLayout.update({
     where: { id },
-    data: { name: body.name.trim() },
+    data: { name: parsed.data.name },
   });
 
   return NextResponse.json({ layout: updated });

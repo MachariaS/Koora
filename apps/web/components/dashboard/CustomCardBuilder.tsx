@@ -1,0 +1,535 @@
+'use client';
+
+import { useMemo, useState } from 'react';
+import { WIDGET_REGISTRY } from '@/lib/widgets/registry';
+import type { WidgetInstance, WidgetConfig } from '@/lib/widgets/registry';
+import {
+  CLIENT_METRIC_FIELDS,
+  MODEL_LABELS,
+  AGGREGATION_LABELS,
+  OPERATOR_LABELS,
+  DATE_WINDOW_LABELS,
+  operatorsFor,
+} from '@/lib/widgets/metricFieldOptions';
+import type { MetricConfig, MetricField, MetricFilter, MetricOperator, MetricModel, Aggregation } from '@koora/analytics';
+
+interface Props {
+  widget: WidgetInstance;
+  onApply: (config: WidgetConfig) => void;
+  onClose: () => void;
+}
+
+type Mode = 'preset' | 'custom';
+type DateWindow = MetricConfig['dateWindow'];
+type ComparisonType = 'none' | 'previous_period' | 'target';
+
+interface FilterDraft {
+  field: string;
+  operator: MetricOperator;
+  value: string;
+  valueTo: string;
+  valueList: string[];
+}
+
+const FIELD_CLASS =
+  'w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-2 text-sm text-white focus:border-teal-500 focus:outline-none';
+const CHIP_CLASS =
+  'rounded border border-neutral-700 bg-neutral-800 px-2 py-1 text-xs text-white focus:border-teal-500 focus:outline-none';
+const MODELS: MetricModel[] = ['employee', 'pipelineRole', 'application', 'offer'];
+
+function defaultFilterDraft(model: MetricModel): FilterDraft | null {
+  const entry = Object.entries(CLIENT_METRIC_FIELDS).find(([, f]) => f.model === model && f.filterable);
+  if (!entry) return null;
+  const [field, f] = entry;
+  return { field, operator: operatorsFor(f)[0]!, value: '', valueTo: '', valueList: [] };
+}
+
+function filterToDraft(filter: MetricFilter): FilterDraft {
+  const draft: FilterDraft = { field: filter.field, operator: filter.operator, value: '', valueTo: '', valueList: [] };
+  if (filter.operator === 'between' && Array.isArray(filter.value)) {
+    draft.value = String(filter.value[0] ?? '');
+    draft.valueTo = String(filter.value[1] ?? '');
+  } else if ((filter.operator === 'in' || filter.operator === 'not_in') && Array.isArray(filter.value)) {
+    draft.valueList = filter.value.map(String);
+  } else if (filter.value !== undefined) {
+    draft.value = String(filter.value);
+  }
+  return draft;
+}
+
+function draftToFilter(draft: FilterDraft): MetricFilter | null {
+  const field = CLIENT_METRIC_FIELDS[draft.field];
+  if (!field) return null;
+  const { operator } = draft;
+
+  if (operator === 'is_null' || operator === 'is_not_null') {
+    return { field: draft.field, operator };
+  }
+  if (operator === 'in' || operator === 'not_in') {
+    if (draft.valueList.length === 0) return null;
+    return { field: draft.field, operator, value: draft.valueList };
+  }
+  if (operator === 'between') {
+    if (!draft.value || !draft.valueTo) return null;
+    const toVal = (v: string): string | number => (field.type === 'number' ? Number(v) : v);
+    return { field: draft.field, operator, value: [toVal(draft.value), toVal(draft.valueTo)] };
+  }
+  if (!draft.value) return null;
+  const value: string | number = field.type === 'number' ? Number(draft.value) : draft.value;
+  return { field: draft.field, operator, value };
+}
+
+function FilterRow({
+  draft,
+  fieldOptions,
+  onChange,
+  onRemove,
+}: {
+  draft: FilterDraft;
+  fieldOptions: Array<[string, MetricField]>;
+  onChange: (draft: FilterDraft) => void;
+  onRemove: () => void;
+}) {
+  const field = CLIENT_METRIC_FIELDS[draft.field];
+  const ops = field ? operatorsFor(field) : [];
+  const inputType = field?.type === 'number' ? 'number' : field?.type === 'date' ? 'date' : 'text';
+
+  function handleFieldChange(newFieldKey: string) {
+    const f = CLIENT_METRIC_FIELDS[newFieldKey];
+    if (!f) return;
+    onChange({ field: newFieldKey, operator: operatorsFor(f)[0]!, value: '', valueTo: '', valueList: [] });
+  }
+
+  function handleOperatorChange(op: MetricOperator) {
+    onChange({ ...draft, operator: op, value: '', valueTo: '', valueList: [] });
+  }
+
+  return (
+    <div className="flex flex-wrap items-center gap-2 rounded-lg border border-neutral-800 bg-neutral-800/50 p-2">
+      <select value={draft.field} onChange={(e) => handleFieldChange(e.target.value)} className={CHIP_CLASS}>
+        {fieldOptions.map(([key, f]) => (
+          <option key={key} value={key}>{f.label}</option>
+        ))}
+      </select>
+
+      <select
+        value={draft.operator}
+        onChange={(e) => handleOperatorChange(e.target.value as MetricOperator)}
+        className={CHIP_CLASS}
+      >
+        {ops.map((op) => (
+          <option key={op} value={op}>{OPERATOR_LABELS[op]}</option>
+        ))}
+      </select>
+
+      {draft.operator === 'is_null' || draft.operator === 'is_not_null' ? null : draft.operator === 'in' ||
+        draft.operator === 'not_in' ? (
+        <div className="flex flex-wrap gap-1">
+          {(field?.enumValues ?? []).map((ev) => {
+            const selected = draft.valueList.includes(ev);
+            return (
+              <button
+                key={ev}
+                type="button"
+                onClick={() =>
+                  onChange({
+                    ...draft,
+                    valueList: selected ? draft.valueList.filter((v) => v !== ev) : [...draft.valueList, ev],
+                  })
+                }
+                className={[
+                  'rounded-full px-2 py-0.5 text-xs',
+                  selected ? 'bg-teal-600 text-white' : 'bg-neutral-700 text-neutral-300 hover:bg-neutral-600',
+                ].join(' ')}
+              >
+                {ev}
+              </button>
+            );
+          })}
+        </div>
+      ) : draft.operator === 'between' ? (
+        <div className="flex items-center gap-1">
+          <input
+            type={inputType}
+            value={draft.value}
+            onChange={(e) => onChange({ ...draft, value: e.target.value })}
+            className={`w-24 ${CHIP_CLASS}`}
+          />
+          <span className="text-xs text-neutral-500">and</span>
+          <input
+            type={inputType}
+            value={draft.valueTo}
+            onChange={(e) => onChange({ ...draft, valueTo: e.target.value })}
+            className={`w-24 ${CHIP_CLASS}`}
+          />
+        </div>
+      ) : field?.type === 'enum' ? (
+        <select value={draft.value} onChange={(e) => onChange({ ...draft, value: e.target.value })} className={CHIP_CLASS}>
+          <option value="">Select…</option>
+          {(field.enumValues ?? []).map((ev) => (
+            <option key={ev} value={ev}>{ev}</option>
+          ))}
+        </select>
+      ) : (
+        <input
+          type={inputType}
+          value={draft.value}
+          onChange={(e) => onChange({ ...draft, value: e.target.value })}
+          placeholder="Value"
+          className={`w-28 ${CHIP_CLASS}`}
+        />
+      )}
+
+      <button
+        type="button"
+        onClick={onRemove}
+        className="ml-auto flex h-5 w-5 items-center justify-center rounded text-neutral-500 hover:bg-red-900/40 hover:text-red-400"
+      >
+        <svg className="h-3 w-3" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
+          <path d="M2 2l8 8M10 2L2 10" />
+        </svg>
+      </button>
+    </div>
+  );
+}
+
+export function CustomCardBuilder({ widget, onApply, onClose }: Props) {
+  const presetOptions = WIDGET_REGISTRY['custom-card']!.configSchema.metricKey?.options ?? [];
+  const initial = widget.config;
+  const initialCustom = initial.metricConfig;
+
+  const [mode, setMode] = useState<Mode>(initialCustom ? 'custom' : 'preset');
+  const [metricKey, setMetricKey] = useState(initial.metricKey ?? presetOptions[0]?.value ?? 'active-headcount');
+
+  const [title, setTitle] = useState(initial.title ?? '');
+  const [field, setField] = useState(initialCustom?.field ?? 'employee.count');
+  const [aggregation, setAggregation] = useState<Aggregation>(initialCustom?.aggregation ?? 'count');
+  const [filters, setFilters] = useState<FilterDraft[]>(() => (initialCustom?.filters ?? []).map(filterToDraft));
+  const [rateFilters, setRateFilters] = useState<FilterDraft[]>(() => (initialCustom?.rateFilters ?? []).map(filterToDraft));
+  const [groupBy, setGroupBy] = useState(initialCustom?.groupBy ?? '');
+  const [dateField, setDateField] = useState(initialCustom?.dateField ?? '');
+  const [dateWindow, setDateWindow] = useState<DateWindow>(initialCustom?.dateWindow ?? 'all_time');
+  const [dateFrom, setDateFrom] = useState(initialCustom?.dateFrom ?? '');
+  const [dateTo, setDateTo] = useState(initialCustom?.dateTo ?? '');
+  const [comparisonType, setComparisonType] = useState<ComparisonType>(initialCustom?.comparison?.type ?? 'none');
+  const [comparisonTarget, setComparisonTarget] = useState(String(initialCustom?.comparison?.target ?? ''));
+
+  const currentField = CLIENT_METRIC_FIELDS[field];
+  const model = currentField?.model;
+
+  const fieldsForModel = useMemo(
+    () => Object.entries(CLIENT_METRIC_FIELDS).filter(([, f]) => f.model === model),
+    [model],
+  );
+  const measurableFields = useMemo(
+    () => Object.entries(CLIENT_METRIC_FIELDS).filter(([, f]) => f.aggregations.length > 0),
+    [],
+  );
+  const filterableFields = fieldsForModel.filter(([, f]) => f.filterable);
+  const groupableFields = fieldsForModel.filter(([, f]) => f.groupable);
+  const dateFields = fieldsForModel.filter(([, f]) => f.type === 'date');
+
+  function handleFieldChange(newField: string) {
+    const f = CLIENT_METRIC_FIELDS[newField];
+    if (!f) return;
+    const modelChanged = f.model !== model;
+    setField(newField);
+    if (!f.aggregations.includes(aggregation)) {
+      setAggregation(f.aggregations[0] ?? 'count');
+    }
+    if (modelChanged) {
+      setFilters([]);
+      setRateFilters([]);
+      setGroupBy('');
+      setDateField('');
+    }
+  }
+
+  function addFilter(target: 'filters' | 'rateFilters') {
+    if (!model) return;
+    const draft = defaultFilterDraft(model);
+    if (!draft) return;
+    if (target === 'filters') setFilters((prev) => [...prev, draft]);
+    else setRateFilters((prev) => [...prev, draft]);
+  }
+
+  function updateFilter(target: 'filters' | 'rateFilters', index: number, draft: FilterDraft) {
+    const setter = target === 'filters' ? setFilters : setRateFilters;
+    setter((prev) => prev.map((f, i) => (i === index ? draft : f)));
+  }
+
+  function removeFilter(target: 'filters' | 'rateFilters', index: number) {
+    const setter = target === 'filters' ? setFilters : setRateFilters;
+    setter((prev) => prev.filter((_, i) => i !== index));
+  }
+
+  function buildMetricConfig(): MetricConfig {
+    const config: MetricConfig = {
+      field,
+      aggregation,
+      filters: filters.map(draftToFilter).filter((f): f is MetricFilter => f !== null),
+      rateFilters:
+        aggregation === 'rate' ? rateFilters.map(draftToFilter).filter((f): f is MetricFilter => f !== null) : [],
+    };
+    if (groupBy) config.groupBy = groupBy;
+    if (dateField) {
+      config.dateField = dateField;
+      config.dateWindow = dateWindow;
+      if (dateWindow === 'custom') {
+        config.dateFrom = dateFrom;
+        config.dateTo = dateTo;
+      }
+    }
+    if (comparisonType !== 'none') {
+      config.comparison = {
+        type: comparisonType,
+        ...(comparisonType === 'target' ? { target: Number(comparisonTarget) || 0 } : {}),
+      };
+    }
+    return config;
+  }
+
+  function handleApply() {
+    if (mode === 'preset') {
+      onApply({ metricKey });
+      return;
+    }
+    const metricConfig = buildMetricConfig();
+    const defaultTitle = `${AGGREGATION_LABELS[aggregation]} of ${currentField?.label ?? field}`;
+    onApply({ metricConfig, title: title.trim() || defaultTitle });
+  }
+
+  const showRateFilters = aggregation === 'rate';
+  const canComparePeriod = Boolean(dateField) && dateWindow !== 'all_time';
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" onClick={onClose}>
+      <div
+        className="max-h-[85vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-neutral-900 p-6 ring-1 ring-neutral-800 shadow-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="mb-5 flex items-center justify-between">
+          <h2 className="text-base font-semibold text-white">Configure — Custom Metric Card</h2>
+          <button onClick={onClose} className="text-neutral-400 hover:text-neutral-200">
+            <svg className="h-4 w-4" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
+              <path d="M2 2l8 8M10 2L2 10" />
+            </svg>
+          </button>
+        </div>
+
+        <div className="mb-5 flex gap-2">
+          <button
+            type="button"
+            onClick={() => setMode('preset')}
+            className={[
+              'flex-1 rounded-lg px-3 py-2 text-sm font-medium transition',
+              mode === 'preset' ? 'bg-teal-600 text-white' : 'border border-neutral-700 text-neutral-400 hover:text-neutral-200',
+            ].join(' ')}
+          >
+            Preset
+          </button>
+          <button
+            type="button"
+            onClick={() => setMode('custom')}
+            className={[
+              'flex-1 rounded-lg px-3 py-2 text-sm font-medium transition',
+              mode === 'custom' ? 'bg-teal-600 text-white' : 'border border-neutral-700 text-neutral-400 hover:text-neutral-200',
+            ].join(' ')}
+          >
+            Custom
+          </button>
+        </div>
+
+        {mode === 'preset' ? (
+          <label className="block space-y-1.5">
+            <span className="text-xs font-medium text-neutral-400">Metric</span>
+            <select value={metricKey} onChange={(e) => setMetricKey(e.target.value)} className={FIELD_CLASS}>
+              {presetOptions.map((opt) => (
+                <option key={opt.value} value={opt.value}>{opt.label}</option>
+              ))}
+            </select>
+          </label>
+        ) : (
+          <div className="space-y-4">
+            <label className="block space-y-1.5">
+              <span className="text-xs font-medium text-neutral-400">Title</span>
+              <input
+                type="text"
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                placeholder={`${AGGREGATION_LABELS[aggregation]} of ${currentField?.label ?? ''}`}
+                className={FIELD_CLASS}
+              />
+            </label>
+
+            <div className="grid grid-cols-2 gap-3">
+              <label className="block space-y-1.5">
+                <span className="text-xs font-medium text-neutral-400">Field</span>
+                <select value={field} onChange={(e) => handleFieldChange(e.target.value)} className={FIELD_CLASS}>
+                  {MODELS.map((m) => {
+                    const opts = measurableFields.filter(([, f]) => f.model === m);
+                    if (opts.length === 0) return null;
+                    return (
+                      <optgroup key={m} label={MODEL_LABELS[m]}>
+                        {opts.map(([key, f]) => (
+                          <option key={key} value={key}>{f.label}</option>
+                        ))}
+                      </optgroup>
+                    );
+                  })}
+                </select>
+              </label>
+
+              <label className="block space-y-1.5">
+                <span className="text-xs font-medium text-neutral-400">Aggregation</span>
+                <select
+                  value={aggregation}
+                  onChange={(e) => setAggregation(e.target.value as Aggregation)}
+                  className={FIELD_CLASS}
+                >
+                  {(currentField?.aggregations ?? []).map((agg) => (
+                    <option key={agg} value={agg}>{AGGREGATION_LABELS[agg]}</option>
+                  ))}
+                </select>
+              </label>
+            </div>
+
+            {showRateFilters && (
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-medium text-neutral-400">Numerator: where… (rate %)</span>
+                  <button type="button" onClick={() => addFilter('rateFilters')} className="text-xs text-teal-500 hover:underline">
+                    + Add condition
+                  </button>
+                </div>
+                {rateFilters.length === 0 && <p className="text-xs text-neutral-500">No conditions — rate will be 0%.</p>}
+                {rateFilters.map((draft, i) => (
+                  <FilterRow
+                    key={i}
+                    draft={draft}
+                    fieldOptions={filterableFields}
+                    onChange={(d) => updateFilter('rateFilters', i, d)}
+                    onRemove={() => removeFilter('rateFilters', i)}
+                  />
+                ))}
+              </div>
+            )}
+
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-medium text-neutral-400">{showRateFilters ? 'Denominator: where…' : 'Filters'}</span>
+                <button type="button" onClick={() => addFilter('filters')} className="text-xs text-teal-500 hover:underline">
+                  + Add filter
+                </button>
+              </div>
+              {filters.length === 0 && <p className="text-xs text-neutral-500">No filters — all records included.</p>}
+              {filters.map((draft, i) => (
+                <FilterRow
+                  key={i}
+                  draft={draft}
+                  fieldOptions={filterableFields}
+                  onChange={(d) => updateFilter('filters', i, d)}
+                  onRemove={() => removeFilter('filters', i)}
+                />
+              ))}
+            </div>
+
+            {groupableFields.length > 0 && (
+              <label className="block space-y-1.5">
+                <span className="text-xs font-medium text-neutral-400">Group by (breakdown)</span>
+                <select value={groupBy} onChange={(e) => setGroupBy(e.target.value)} className={FIELD_CLASS}>
+                  <option value="">None</option>
+                  {groupableFields.map(([key, f]) => (
+                    <option key={key} value={key}>{f.label}</option>
+                  ))}
+                </select>
+              </label>
+            )}
+
+            {dateFields.length > 0 && (
+              <div className="space-y-3 rounded-lg border border-neutral-800 p-3">
+                <label className="block space-y-1.5">
+                  <span className="text-xs font-medium text-neutral-400">Date field</span>
+                  <select value={dateField} onChange={(e) => setDateField(e.target.value)} className={FIELD_CLASS}>
+                    <option value="">None</option>
+                    {dateFields.map(([key, f]) => (
+                      <option key={key} value={key}>{f.label}</option>
+                    ))}
+                  </select>
+                </label>
+
+                {dateField && (
+                  <>
+                    <label className="block space-y-1.5">
+                      <span className="text-xs font-medium text-neutral-400">Date range</span>
+                      <select
+                        value={dateWindow}
+                        onChange={(e) => setDateWindow(e.target.value as DateWindow)}
+                        className={FIELD_CLASS}
+                      >
+                        {Object.entries(DATE_WINDOW_LABELS).map(([key, label]) => (
+                          <option key={key} value={key}>{label}</option>
+                        ))}
+                      </select>
+                    </label>
+
+                    {dateWindow === 'custom' && (
+                      <div className="grid grid-cols-2 gap-3">
+                        <label className="block space-y-1.5">
+                          <span className="text-xs font-medium text-neutral-400">From</span>
+                          <input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} className={FIELD_CLASS} />
+                        </label>
+                        <label className="block space-y-1.5">
+                          <span className="text-xs font-medium text-neutral-400">To</span>
+                          <input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} className={FIELD_CLASS} />
+                        </label>
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
+            )}
+
+            <div className="space-y-3 rounded-lg border border-neutral-800 p-3">
+              <label className="block space-y-1.5">
+                <span className="text-xs font-medium text-neutral-400">Compare against</span>
+                <select
+                  value={comparisonType}
+                  onChange={(e) => setComparisonType(e.target.value as ComparisonType)}
+                  className={FIELD_CLASS}
+                >
+                  <option value="none">None</option>
+                  <option value="previous_period" disabled={!canComparePeriod}>
+                    Previous period{canComparePeriod ? '' : ' (requires a date range)'}
+                  </option>
+                  <option value="target">Target value</option>
+                </select>
+              </label>
+
+              {comparisonType === 'target' && (
+                <label className="block space-y-1.5">
+                  <span className="text-xs font-medium text-neutral-400">Target value</span>
+                  <input
+                    type="number"
+                    value={comparisonTarget}
+                    onChange={(e) => setComparisonTarget(e.target.value)}
+                    className={FIELD_CLASS}
+                  />
+                </label>
+              )}
+            </div>
+          </div>
+        )}
+
+        <div className="mt-6 flex gap-2">
+          <button onClick={onClose} className="flex-1 rounded-lg border border-neutral-700 py-2 text-sm text-neutral-400 hover:text-neutral-200">
+            Cancel
+          </button>
+          <button onClick={handleApply} className="flex-1 rounded-lg bg-teal-600 py-2 text-sm font-semibold text-white hover:bg-teal-500">
+            Apply
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

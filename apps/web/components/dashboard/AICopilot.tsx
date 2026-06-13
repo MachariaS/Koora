@@ -3,19 +3,21 @@
 import { useEffect, useRef, useState } from 'react';
 import { WIDGET_REGISTRY, newWidgetId } from '@/lib/widgets/registry';
 import type { WidgetInstance, WidgetConfig } from '@/lib/widgets/registry';
+import type { MetricConfig, MetricResult } from '@koora/analytics';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
+
+interface MetricSuggestion {
+  metricConfig: MetricConfig;
+  title?: string;
+  preview: MetricResult;
+}
 
 interface Message {
   role: 'user' | 'assistant';
   content: string;
   pending?: boolean;
-}
-
-interface AddWidgetAction {
-  action: 'add_widget';
-  widgetType: string;
-  config?: WidgetConfig;
+  suggestion?: MetricSuggestion;
 }
 
 interface Props {
@@ -27,11 +29,18 @@ interface Props {
 
 // ── Suggested prompts ─────────────────────────────────────────────────────────
 
-const SUGGESTIONS = [
+const ASK_SUGGESTIONS = [
   'What is our current headcount?',
   'Show me hiring by department as a chart',
   'How is our attrition rate trending?',
   'Which department has the most open roles?',
+];
+
+const BUILD_SUGGESTIONS = [
+  'How many people did we hire from LinkedIn this quarter?',
+  'Average offer salary for Engineering roles',
+  'Percentage of open roles in Sales',
+  'Headcount by location for contractors',
 ];
 
 // ── Component ─────────────────────────────────────────────────────────────────
@@ -40,6 +49,7 @@ export function AICopilot({ open, onClose, organisationId, onAddWidget }: Props)
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState('');
   const [streaming, setStreaming] = useState(false);
+  const [mode, setMode] = useState<'ask' | 'build'>('ask');
   const bottomRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
@@ -141,10 +151,71 @@ export function AICopilot({ open, onClose, organisationId, onAddWidget }: Props)
     }
   }
 
+  async function sendSuggest(text: string) {
+    if (!text.trim() || streaming) return;
+    const userMsg: Message = { role: 'user', content: text };
+    const placeholder: Message = { role: 'assistant', content: '', pending: true };
+
+    setMessages((prev) => [...prev, userMsg, placeholder]);
+    setInput('');
+    setStreaming(true);
+
+    try {
+      const res = await fetch('/api/insights', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ type: 'suggest', prompt: text }),
+      });
+      const data = (await res.json()) as {
+        metricConfig?: MetricConfig;
+        title?: string;
+        preview?: MetricResult;
+        error?: string;
+      };
+
+      setMessages((prev) => {
+        const copy = [...prev];
+        if (!res.ok || !data.metricConfig || !data.preview) {
+          copy[copy.length - 1] = {
+            role: 'assistant',
+            content: data.error ?? 'Sorry, I couldn’t turn that into a metric. Try rephrasing.',
+          };
+        } else {
+          copy[copy.length - 1] = {
+            role: 'assistant',
+            content: `Here's a card for "${data.title ?? text}":`,
+            suggestion: { metricConfig: data.metricConfig, title: data.title, preview: data.preview },
+          };
+        }
+        return copy;
+      });
+    } catch {
+      setMessages((prev) => {
+        const copy = [...prev];
+        copy[copy.length - 1] = { role: 'assistant', content: 'Sorry, something went wrong. Please try again.' };
+        return copy;
+      });
+    } finally {
+      setStreaming(false);
+    }
+  }
+
+  function handleAddSuggestion(suggestion: MetricSuggestion) {
+    const def = WIDGET_REGISTRY['custom-card']!;
+    onAddWidget({
+      id: newWidgetId(),
+      widgetType: 'custom-card',
+      x: 0, y: 999,
+      w: def.defaultSize.w, h: def.defaultSize.h,
+      config: { metricConfig: suggestion.metricConfig, title: suggestion.title },
+    });
+  }
+
   function handleKeyDown(e: React.KeyboardEvent) {
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
-      void send(input);
+      if (mode === 'build') void sendSuggest(input);
+      else void send(input);
     }
   }
 
@@ -176,18 +247,38 @@ export function AICopilot({ open, onClose, organisationId, onAddWidget }: Props)
           </button>
         </div>
 
+        {/* Mode toggle */}
+        <div className="flex gap-1 border-b border-neutral-800 px-4 py-2">
+          {(['ask', 'build'] as const).map((m) => (
+            <button
+              key={m}
+              onClick={() => setMode(m)}
+              className={[
+                'rounded-lg px-3 py-1 text-xs font-medium transition',
+                mode === m
+                  ? 'bg-teal-600 text-white'
+                  : 'text-neutral-500 hover:text-neutral-300',
+              ].join(' ')}
+            >
+              {m === 'ask' ? 'Ask' : 'Build a metric'}
+            </button>
+          ))}
+        </div>
+
         {/* Messages */}
         <div className="flex-1 overflow-y-auto p-4 space-y-4">
           {messages.length === 0 && (
             <div className="space-y-4">
               <p className="text-sm text-neutral-500">
-                Ask a question about your organisation&apos;s people data, or request a chart.
+                {mode === 'ask'
+                  ? "Ask a question about your organisation's people data, or request a chart."
+                  : 'Describe a number you want to track — I\'ll configure a card you can add to your dashboard.'}
               </p>
               <div className="space-y-2">
-                {SUGGESTIONS.map((s) => (
+                {(mode === 'ask' ? ASK_SUGGESTIONS : BUILD_SUGGESTIONS).map((s) => (
                   <button
                     key={s}
-                    onClick={() => void send(s)}
+                    onClick={() => void (mode === 'ask' ? send(s) : sendSuggest(s))}
                     className="block w-full rounded-xl border border-neutral-800 px-3 py-2.5 text-left text-sm text-neutral-400 transition hover:border-neutral-700 hover:text-neutral-200"
                   >
                     {s}
@@ -214,6 +305,23 @@ export function AICopilot({ open, onClose, organisationId, onAddWidget }: Props)
                     <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-neutral-500 [animation-delay:300ms]" />
                   </span>
                 ))}
+
+                {msg.suggestion && (
+                  <div className="mt-3 rounded-xl border border-neutral-700 bg-neutral-900 p-3">
+                    <p className="text-xs font-medium text-neutral-400">
+                      {msg.suggestion.title ?? 'Custom Metric'}
+                    </p>
+                    <p className="mt-1 text-2xl font-bold tracking-tight text-white">
+                      {msg.suggestion.preview.formattedValue}
+                    </p>
+                    <button
+                      onClick={() => handleAddSuggestion(msg.suggestion!)}
+                      className="mt-3 w-full rounded-lg bg-teal-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-teal-500"
+                    >
+                      Add to dashboard
+                    </button>
+                  </div>
+                )}
               </div>
             </div>
           ))}
@@ -228,13 +336,13 @@ export function AICopilot({ open, onClose, organisationId, onAddWidget }: Props)
               value={input}
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={handleKeyDown}
-              placeholder="Ask a question…"
+              placeholder={mode === 'ask' ? 'Ask a question…' : 'Describe a metric…'}
               rows={1}
               className="flex-1 resize-none bg-transparent text-sm text-white placeholder-neutral-500 focus:outline-none"
               style={{ maxHeight: '120px' }}
             />
             <button
-              onClick={() => void send(input)}
+              onClick={() => void (mode === 'build' ? sendSuggest(input) : send(input))}
               disabled={!input.trim() || streaming}
               className="mb-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-teal-600 text-white transition hover:bg-teal-500 disabled:opacity-40"
             >

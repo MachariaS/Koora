@@ -1,6 +1,6 @@
 import { auth } from '@clerk/nextjs/server';
 import { NextRequest, NextResponse } from 'next/server';
-import { prisma } from '@talent-analytics/db';
+import { prisma } from '@koora/db';
 import {
   getHeadcount,
   getHeadcountTrend,
@@ -14,7 +14,9 @@ import {
   getHeadcountByEmploymentType,
   getHeadcountByLevel,
   getMonthlyHiresAndAttrition,
-} from '@talent-analytics/analytics';
+  executeMetric,
+  CUSTOM_CARD_PRESETS,
+} from '@koora/analytics';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -81,6 +83,26 @@ export async function GET(request: NextRequest) {
       }
       case 'monthlyHA':
         return NextResponse.json(await getMonthlyHiresAndAttrition(organisationId, months));
+
+      case 'customCard': {
+        const metricConfigRaw = searchParams.get('metricConfig');
+        if (metricConfigRaw) {
+          let rawConfig: unknown;
+          try {
+            rawConfig = JSON.parse(metricConfigRaw);
+          } catch {
+            return NextResponse.json({ error: 'Invalid metricConfig JSON.' }, { status: 400 });
+          }
+          return NextResponse.json(await executeMetric(organisationId, rawConfig));
+        }
+
+        const metricKey = searchParams.get('metricKey') ?? 'active-headcount';
+        const preset = CUSTOM_CARD_PRESETS[metricKey];
+        if (!preset) {
+          return NextResponse.json({ error: `Unknown metricKey: ${metricKey}` }, { status: 400 });
+        }
+        return NextResponse.json(await executeMetric(organisationId, preset.config));
+      }
 
       case 'recentHires': {
         const limit = Math.max(1, Math.min(50, Number(searchParams.get('limit') ?? 10)));

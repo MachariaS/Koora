@@ -1,7 +1,7 @@
 import { auth } from '@clerk/nextjs/server';
 import { redirect } from 'next/navigation';
-import { prisma } from '@talent-analytics/db';
-import { getHeadcountByDepartment } from '@talent-analytics/analytics';
+import { prisma } from '@koora/db';
+import { getHeadcountByDepartment } from '@koora/analytics';
 import { DashboardShell } from '@/components/dashboard/DashboardShell';
 import type { FilterValues } from '@/components/analytics/FilterBar';
 import type { LayoutConfig } from '@/lib/widgets/registry';
