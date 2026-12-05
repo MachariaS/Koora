@@ -107,7 +107,7 @@ function Modal({ onClose, children }: { onClose: () => void; children: React.Rea
 // ── CSV upload modal (reuses existing upload logic) ───────────────────────────
 
 const ACCEPTED = '.csv,.xlsx';
-const MAX_BYTES = 50 * 1024 * 1024;
+const MAX_BYTES = 4 * 1024 * 1024; // must match the upload API route
 
 function CsvModal({ onClose, onSuccess }: { onClose: () => void; onSuccess: () => void }) {
   const router = useRouter();
@@ -120,7 +120,7 @@ function CsvModal({ onClose, onSuccess }: { onClose: () => void; onSuccess: () =
   function pick(f: File) {
     const ext = f.name.split('.').pop()?.toLowerCase();
     if (ext !== 'csv' && ext !== 'xlsx') { setError('Only .csv and .xlsx files.'); return; }
-    if (f.size > MAX_BYTES) { setError('File exceeds 50 MB.'); return; }
+    if (f.size > MAX_BYTES) { setError('File exceeds 4 MB.'); return; }
     setFile(f); setError(null);
   }
 

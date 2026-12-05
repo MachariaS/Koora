@@ -8,7 +8,12 @@ import { anomalyScanProcessor } from './jobs/anomalyScan.js';
 import { createDeadLetterQueue, handleJobFailure } from './lib/deadLetter.js';
 
 const redisUrl = process.env.REDIS_URL ?? 'redis://localhost:6379';
-const connection = new IORedis(redisUrl, { maxRetriesPerRequest: null });
+const connection = new IORedis(redisUrl, {
+  maxRetriesPerRequest: null,
+  // Heroku Key-Value Store serves TLS (rediss://) with a self-signed
+  // certificate, so certificate verification must be turned off there.
+  ...(process.env.REDIS_TLS_INSECURE === 'true' && { tls: { rejectUnauthorized: false } }),
+});
 const QUEUE = 'imports';
 
 export const importQueue = new Queue(QUEUE, { connection });
@@ -50,7 +55,7 @@ worker.on('failed', (job, err) => {
 
 async function bootstrap() {
   console.log('[worker] started');
-  console.log(`[worker] redis: ${redisUrl}`);
+  console.log(`[worker] redis: ${redisUrl.replace(/\/\/[^@]*@/, '//***@')}`);
   await importQueue.add('ping', { source: 'bootstrap' });
 
   // Weekly "Insights this week" anomaly scan — every Monday at 06:00.
@@ -60,6 +65,17 @@ async function bootstrap() {
     { repeat: { pattern: '0 6 * * 1' }, jobId: 'weekly-anomaly-scan' },
   );
 }
+
+// Heroku (and ECS) send SIGTERM on deploys and restarts — let in-flight jobs
+// finish instead of dropping them mid-import.
+async function shutdown(signal: string) {
+  console.log(`[worker] ${signal} received, closing`);
+  await worker.close();
+  await connection.quit();
+  process.exit(0);
+}
+process.on('SIGTERM', () => void shutdown('SIGTERM'));
+process.on('SIGINT', () => void shutdown('SIGINT'));
 
 bootstrap().catch((err) => {
   console.error('[worker] bootstrap failed', err);

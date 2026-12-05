@@ -1,5 +1,8 @@
-# Build from the monorepo root, not this directory:
-#   docker build -f apps/worker/Dockerfile -t koora-worker .
+# Image for the background worker (apps/worker). The web app deploys to Vercel
+# and does not use Docker. This file lives at the repo root because Heroku's
+# heroku.yml builds with the Dockerfile's own directory as the build context,
+# and the worker needs the whole monorepo.
+#   docker build -t koora-worker .
 #
 # The worker's workspace packages (@koora/db, @koora/connectors, @koora/analytics,
 # @platform/ai) ship as TypeScript source (package.json "main" points at src/index.ts),

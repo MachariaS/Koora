@@ -8,8 +8,11 @@ import { S3Client, GetObjectCommand, PutObjectCommand } from '@aws-sdk/client-s3
 // Uploaded CSV/XLSX files are written by `apps/web` and read back by
 // `apps/worker`. In local Docker Compose both run on the same host, so the
 // `local` driver (default) sharing `/tmp` works fine. In production the web
-// app (Vercel) and worker (ECS Fargate) run on separate filesystems, so
-// `STORAGE_DRIVER=s3` is required there.
+// app (Vercel) and worker (Heroku / ECS Fargate) run on separate filesystems,
+// so `STORAGE_DRIVER=s3` is required there.
+//
+// Any S3-compatible store works. For Cloudflare R2 set S3_ENDPOINT to
+// https://<account-id>.r2.cloudflarestorage.com and AWS_REGION=auto.
 
 const LOCAL_DIR = '/tmp/koora-imports';
 
@@ -25,7 +28,11 @@ function bucket(): string {
 
 let s3Client: S3Client | undefined;
 function getS3Client(): S3Client {
-  s3Client ??= new S3Client({ region: process.env.AWS_REGION ?? 'us-east-1' });
+  const endpoint = process.env.S3_ENDPOINT;
+  s3Client ??= new S3Client({
+    region: process.env.AWS_REGION ?? 'us-east-1',
+    ...(endpoint && { endpoint, forcePathStyle: true }),
+  });
   return s3Client;
 }
 

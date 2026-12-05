@@ -1,0 +1,144 @@
+# Deploying Koora
+
+How Koora runs in production, which accounts it needs, and the order to set them up in.
+
+## What runs where
+
+```
+                 ┌──────────────────────────┐
+ users ──https──▶│ Vercel: apps/web (Next)  │──── Clerk (auth)
+                 └──────┬─────────┬─────────┘
+                        │         │ upload CSV/XLSX
+             enqueue job│         ▼
+                        │   Cloudflare R2 (import files)
+                        ▼         ▲
+                 ┌──────────────────────────┐
+                 │ Heroku app "koora-worker"│
+                 │  worker dyno (Docker)    │
+                 │  Heroku Postgres  ◀──────┼── web reads/writes too
+                 │  Heroku Key-Value (Redis)│◀── web enqueues jobs
+                 └──────────────────────────┘
+```
+
+| Piece | Service | Plan | Monthly cost |
+|---|---|---|---|
+| Web app | Vercel | Hobby (free) → Pro when you charge customers | $0 → $20 |
+| Worker | Heroku | Eco dyno | $5 |
+| Database | Heroku Postgres | Essential-0 (1 GB, 20 connections) | $5 |
+| Queue | Heroku Key-Value Store | Mini (25 MB) | $3 |
+| Import files | Cloudflare R2 | Free tier (10 GB) | $0 |
+| Domain | Name.com or .TECH | Free for 1 year (GitHub Student Pack) | $0 |
+| Auth | Clerk | Pro (GitHub Student Pack) | $0 |
+
+The three Heroku items add up to $13, which the Student Pack's $13/month credit covers for 24 months.
+
+---
+
+## Accounts checklist
+
+| # | Account | Plan | How |
+|---|---|---|---|
+| 1 | GitHub Student Developer Pack | — | Claim at education.github.com/pack. Everything below that says "Pack" depends on it |
+| 2 | Domain: Name.com or get.tech | Free 1 year (Pack) | Claim through the Pack page |
+| 3 | Clerk | Pro (Pack) | Use your existing Clerk account; redeem the Pack offer |
+| 4 | Heroku | $13/mo credit for 24 months (Pack) | Sign up, then link GitHub Student at heroku.com/github-students. Heroku may ask for a card to verify |
+| 5 | Cloudflare | Free (R2 needs a payment method on file) | dash.cloudflare.com |
+| 6 | Vercel | Hobby now, Pro later | Sign up with GitHub |
+| 7 | Google Cloud | Free | Existing project for Google Sheets OAuth |
+| 8 | Groq / Gemini | Free tiers | Existing keys; create separate production keys |
+| 9 | Sentry (later) | Student offer (Pack) | For error tracking once the app is live |
+
+**When to pay for Pro:**
+- **Vercel Pro ($20/mo):** before the first paying customer. The Hobby plan is for non-commercial use only.
+- **Heroku Basic dyno ($7) and Postgres Essential-1:** once the 1 GB database or the Eco hour pool gets tight.
+- **Everything else:** free tiers or Pack plans are enough until you have real usage.
+
+---
+
+## Setup, in order
+
+### 1. Domain
+Claim the free domain (e.g. `koora.app` or `koora.tech`, whichever is available). Keep DNS at the registrar for now. You'll add records for Vercel (step 5) and Clerk (step 2).
+
+### 2. Clerk production instance
+1. Clerk Dashboard → your app → **Create production instance**.
+2. Enter your domain. Clerk shows DNS records (CNAMEs) to add at your registrar.
+3. Copy the production `pk_live_…` / `sk_live_…` keys for step 5.
+4. Social login: production Google sign-in needs your own Google OAuth client. Clerk walks you through it.
+
+### 3. Heroku: worker, Postgres and Redis
+
+Using the Heroku CLI (`brew tap heroku/brew && brew install heroku`, then `heroku login`):
+
+```bash
+heroku create koora-worker
+heroku stack:set container -a koora-worker
+
+heroku addons:create heroku-postgresql:essential-0 -a koora-worker
+heroku addons:create heroku-redis:mini -a koora-worker   # Key-Value Store
+
+heroku ps:type worker=eco -a koora-worker
+heroku config:set -a koora-worker \
+  REDIS_TLS_INSECURE=true \
+  STORAGE_DRIVER=s3 S3_BUCKET_NAME=koora-imports AWS_REGION=auto \
+  S3_ENDPOINT=https://<account-id>.r2.cloudflarestorage.com \
+  AWS_ACCESS_KEY_ID=… AWS_SECRET_ACCESS_KEY=… \
+  AI_PROVIDER=groq GROQ_API_KEY=… GEMINI_API_KEY=…
+```
+
+`DATABASE_URL` and `REDIS_URL` are set automatically by the add-ons.
+
+**Deploy:** in the Heroku dashboard, open **Deploy → GitHub**, connect `MachariaS/Koora`, and enable automatic deploys from `production` (or `staging` while testing). Heroku builds the root `Dockerfile` (see `heroku.yml`). The **release** step runs `prisma migrate deploy` before each new version starts, so database migrations apply automatically.
+
+After the first deploy:
+```bash
+heroku ps:scale worker=1 -a koora-worker
+heroku logs --tail -a koora-worker        # look for "[worker] started"
+```
+
+### 4. Cloudflare R2: import file storage
+1. Cloudflare → R2 → **Create bucket** `koora-imports`.
+2. R2 → **Manage API tokens** → create a token with *Object Read & Write* on that bucket.
+3. Note the Access Key ID, Secret Access Key, and the account endpoint `https://<account-id>.r2.cloudflarestorage.com`.
+
+### 5. Vercel: web app
+1. **Add New Project** → import `MachariaS/Koora`.
+2. **Root Directory:** `apps/web` (Vercel detects Next.js and pnpm).
+3. **Production branch:** `production`. `staging` gets preview URLs automatically.
+4. Environment variables:
+
+| Variable | Value |
+|---|---|
+| `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` / `CLERK_SECRET_KEY` | Production keys from step 2 |
+| `NEXT_PUBLIC_CLERK_SIGN_IN_URL` etc. | Same as `.env.example` |
+| `DATABASE_URL` | Heroku's `DATABASE_URL` + `?sslmode=require&connection_limit=3` |
+| `REDIS_URL` | Heroku's `REDIS_URL` |
+| `REDIS_TLS_INSECURE` | `true` |
+| `STORAGE_DRIVER`, `S3_*`, `AWS_*` | Same values as Heroku |
+| `NEXT_PUBLIC_APP_URL` | `https://<your-domain>` |
+| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | From Google Cloud |
+| `AI_PROVIDER`, `GROQ_API_KEY`, `GEMINI_API_KEY` | Production keys |
+
+Get Heroku's URLs with `heroku config:get DATABASE_URL -a koora-worker` (and the same for `REDIS_URL`).
+
+5. **Settings → Domains:** add your domain and create the DNS records Vercel shows at your registrar.
+
+### 6. Wire up callbacks
+- **Clerk webhook:** Dashboard → Webhooks → endpoint `https://<domain>/api/webhooks/clerk`, event `user.created`. Copy the signing secret into Vercel as `CLERK_WEBHOOK_SECRET`.
+- **Google OAuth:** add `https://<domain>/api/connectors/google/callback` as an authorised redirect URI. Until Google verifies the app, only test users you list can connect Sheets, and they'll see an "unverified app" warning.
+
+### 7. Smoke test
+1. `https://<domain>/api/health` responds.
+2. Sign up → you land on the dashboard and a user and organisation row exist.
+3. Upload a small CSV → mapping screen appears → import completes. This proves Vercel → R2 → Redis → worker → Postgres works end to end.
+4. Connect Google Sheets and Airtable and run a sync.
+
+---
+
+## Things to know
+
+- **Heroku Postgres credentials can rotate** during Heroku maintenance. Heroku updates its own `DATABASE_URL` automatically, but **Vercel's copy does not update**. If the web app suddenly can't reach the database, copy the new URL into Vercel and redeploy.
+- **Upload limit is 4 MB.** Vercel rejects request bodies over 4.5 MB. Bigger files need direct-to-R2 (presigned) uploads, which aren't built yet.
+- **20-connection limits** on Postgres Essential-0 and Key-Value Mini. `connection_limit=3` in Vercel's `DATABASE_URL` keeps serverless functions from using them all up.
+- **Eco hours:** a worker running 24/7 uses about 730 of the 1,000 shared Eco hours per month. If you run a second Eco app, move the worker to a Basic dyno ($7).
+- **AWS later:** the same root `Dockerfile` runs on ECS Fargate (`docker build -t koora-worker .`). Switch from R2 to S3 by leaving `S3_ENDPOINT` empty.

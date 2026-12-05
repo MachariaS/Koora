@@ -1,0 +1,11 @@
+# Heroku deploys the background worker from the root Dockerfile.
+# One-time setup: heroku stack:set container -a <app>
+build:
+  docker:
+    worker: Dockerfile
+
+# Applies pending Prisma migrations before each new release goes live.
+release:
+  image: worker
+  command:
+    - /app/packages/db/node_modules/.bin/prisma migrate deploy --schema /app/packages/db/prisma/schema.prisma

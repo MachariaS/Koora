@@ -242,14 +242,7 @@ pnpm --filter worker dev
 
 ---
 
-## Deployment checklist
+## Deployment
 
-Before going to production:
-
-- [ ] Set real `DATABASE_URL` (Supabase / Neon / Railway)
-- [ ] Set real `REDIS_URL` (Upstash / Railway)
-- [ ] Set `NEXT_PUBLIC_APP_URL` to your production domain
-- [ ] Register Clerk production webhook at `https://your-domain.com/api/webhooks/clerk`
-- [ ] Add production redirect URI to Google Cloud Console OAuth client
-- [ ] Set `NODE_ENV=production`
-- [ ] Run `pnpm build` and confirm no type errors
+Web on Vercel; worker, Postgres and Redis on Heroku; import files on Cloudflare R2.
+See [docs/deployment.md](docs/deployment.md) for the accounts needed and step-by-step setup.

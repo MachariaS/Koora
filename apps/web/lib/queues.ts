@@ -20,6 +20,9 @@ function getRedis(): IORedis {
   if (!g._redisConn) {
     g._redisConn = new IORedis(process.env.REDIS_URL ?? 'redis://localhost:6379', {
       maxRetriesPerRequest: null,
+      // Heroku Key-Value Store serves TLS (rediss://) with a self-signed
+      // certificate, so certificate verification must be turned off there.
+      ...(process.env.REDIS_TLS_INSECURE === 'true' && { tls: { rejectUnauthorized: false } }),
     });
   }
   return g._redisConn;

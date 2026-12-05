@@ -5,7 +5,9 @@ import { prisma } from '@koora/db';
 import { saveImportFile } from '@koora/storage';
 import { getImportQueue, IMPORT_JOB_OPTIONS } from '@/lib/queues';
 
-const MAX_BYTES = 50 * 1024 * 1024; // 50 MB
+// Vercel rejects request bodies over 4.5 MB before they reach this route, so
+// cap below that. Larger files need direct-to-bucket (presigned) uploads.
+const MAX_BYTES = 4 * 1024 * 1024; // 4 MB
 const ALLOWED_EXT = new Set(['.csv', '.xlsx']);
 
 export async function POST(request: NextRequest) {
@@ -46,7 +48,7 @@ export async function POST(request: NextRequest) {
     );
   }
   if (file.size > MAX_BYTES) {
-    return NextResponse.json({ error: 'File exceeds the 50 MB limit.' }, { status: 422 });
+    return NextResponse.json({ error: 'File exceeds the 4 MB limit.' }, { status: 422 });
   }
 
   const fileKey = await saveImportFile(file.name, Buffer.from(await file.arrayBuffer()));
