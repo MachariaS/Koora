@@ -126,7 +126,7 @@ export default async function LandingPage() {
       {/* ── Nav ──────────────────────────────────────────────────────────── */}
       <nav className="fixed inset-x-0 top-0 z-50 border-b border-white/[0.06] bg-neutral-950/80 backdrop-blur-md">
         <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-6">
-          <Image src="/logo-dark.svg" alt="Koora" width={82} height={28} priority />
+          <Image src="/logo-dark.svg" alt="Koora" width={111} height={24} priority />
           <div className="flex items-center gap-3">
             {userId ? (
               <Link
@@ -374,7 +374,7 @@ export default async function LandingPage() {
       <footer className="border-t border-white/[0.06] px-6 py-10">
         <div className="mx-auto flex max-w-7xl items-center justify-between">
           <div>
-            <Image src="/logo-dark.svg" alt="Koora" width={66} height={22} />
+            <Image src="/logo-dark.svg" alt="Koora" width={83} height={18} />
             <p className="mt-1.5 text-xs text-neutral-600">
               People analytics for HR teams and leadership.
             </p>

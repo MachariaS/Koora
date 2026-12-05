@@ -1,31 +1,18 @@
-<svg viewBox="0 0 82 28" xmlns="http://www.w3.org/2000/svg" fill="none" aria-label="Koora">
-  <!--
-    Wordmark for dark backgrounds.
-    "K" and "ra" as text. Interlocking ovals replace "oo".
-    Oval1: center (30,14) rx=10 ry=6.5
-    Oval2: center (44,14) rx=10 ry=6.5  gap=14  overlap=6px
-    Intersections: x=37, y=14±4.64  →  (37, 9.4) and (37, 18.6)
-    Oval1 rightmost: (40,14)   Oval2 leftmost: (34,14)
-  -->
-
-  <!-- K -->
-  <text x="3" y="22"
-        font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, sans-serif"
-        font-size="24" font-weight="700" fill="white" letter-spacing="-0.5">K</text>
-
-  <!-- Interlocking oo mark -->
-  <!-- BACK -->
-  <path d="M 34,14 A 10,6.5 0 0 0 37,18.6" stroke="#2dd4bf" stroke-width="2" stroke-linecap="round"/>
-  <path d="M 37,9.4 A 10,6.5 0 0 1 40,14"  stroke="#2dd4bf" stroke-width="2" stroke-linecap="round"/>
-  <!-- MIDDLE -->
-  <path d="M 37,9.4 A 10,6.5 0 1 0 37,18.6" stroke="#2dd4bf" stroke-width="2" stroke-linecap="round"/>
-  <path d="M 37,9.4 A 10,6.5 0 1 1 37,18.6" stroke="#2dd4bf" stroke-width="2" stroke-linecap="round"/>
-  <!-- FRONT -->
-  <path d="M 40,14 A 10,6.5 0 0 1 37,18.6"  stroke="#2dd4bf" stroke-width="2" stroke-linecap="round"/>
-  <path d="M 37,9.4 A 10,6.5 0 0 0 34,14"   stroke="#2dd4bf" stroke-width="2" stroke-linecap="round"/>
-
-  <!-- ra -->
-  <text x="57" y="22"
-        font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, sans-serif"
-        font-size="24" font-weight="700" fill="white" letter-spacing="-0.5">ra</text>
+<svg viewBox="0 0 111 24" xmlns="http://www.w3.org/2000/svg" fill="none" aria-label="Koora">
+  <!-- Wordmark: K + stadium "oo" + RA. Letters are paths so the pill aligns regardless of installed fonts. -->
+  <g fill="white">
+    <!-- K -->
+    <path d="M0 2H4.5V22H0Z"/>
+    <path d="M4 11.8L12 2H17.4L4 18Z"/>
+    <path d="M7.2 10L17.8 22H12.4L4 12.6Z"/>
+    <!-- R -->
+    <path fill-rule="evenodd" d="M76 2H84.5A6.25 6.25 0 0 1 84.5 14.5H76ZM80.5 6H84.5A2.25 2.25 0 0 1 84.5 10.5H80.5Z"/>
+    <path d="M76 2H80.5V22H76Z"/>
+    <path d="M81 13.5H85.8L91.2 22H86.2Z"/>
+    <!-- A -->
+    <path d="M93 22L99.4 2H104.6L111 22H106.4L102 7.6L97.6 22Z"/>
+    <path d="M96.6 14.8H107.4V18.4H96.6Z"/>
+  </g>
+  <!-- "oo": one elongated stadium, as in the brand reference -->
+  <rect x="22" y="4" width="50" height="16" rx="8" stroke="#2dd4bf" stroke-width="4"/>
 </svg>

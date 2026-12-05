@@ -1,30 +1,4 @@
-<svg viewBox="0 0 40 26" xmlns="http://www.w3.org/2000/svg" fill="none" aria-label="Koora mark">
-  <!--
-    Two interlocking flat ovals.
-    Oval1: center (11,13) rx=10 ry=7
-    Oval2: center (25,13) rx=10 ry=7  gap=14  overlap=6px
-    Intersections at (18,8) and (18,18)
-    At the crossing:
-      – oval2 passes in FRONT at the top half
-      – oval1 passes in FRONT at the bottom half
-    Drawing order exploits SVG painter's model (later = on top).
-  -->
-
-  <!-- BACK: oval2 left-arc bottom segment — sits behind oval1's bottom crossing -->
-  <path d="M 15,13 A 10,7 0 0 0 18,18" stroke="#2dd4bf" stroke-width="2" stroke-linecap="round"/>
-
-  <!-- BACK: oval1 right-arc top segment — sits behind oval2's top crossing -->
-  <path d="M 18,8 A 10,7 0 0 1 21,13" stroke="#2dd4bf" stroke-width="2" stroke-linecap="round"/>
-
-  <!-- MIDDLE: oval1 main (left) arc — the large non-crossing portion -->
-  <path d="M 18,8 A 10,7 0 1 0 18,18" stroke="#2dd4bf" stroke-width="2" stroke-linecap="round"/>
-
-  <!-- MIDDLE: oval2 main (right) arc — the large non-crossing portion -->
-  <path d="M 18,8 A 10,7 0 1 1 18,18" stroke="#2dd4bf" stroke-width="2" stroke-linecap="round"/>
-
-  <!-- FRONT: oval1 right-arc bottom segment — comes in front at the bottom crossing -->
-  <path d="M 21,13 A 10,7 0 0 1 18,18" stroke="#2dd4bf" stroke-width="2" stroke-linecap="round"/>
-
-  <!-- FRONT: oval2 left-arc top segment — comes in front at the top crossing -->
-  <path d="M 18,8 A 10,7 0 0 0 15,13" stroke="#2dd4bf" stroke-width="2" stroke-linecap="round"/>
+<svg viewBox="0 0 40 20" xmlns="http://www.w3.org/2000/svg" fill="none" aria-label="Koora mark">
+  <!-- The "oo" stadium on its own -->
+  <rect x="2" y="2" width="36" height="16" rx="8" stroke="#2dd4bf" stroke-width="4"/>
 </svg>

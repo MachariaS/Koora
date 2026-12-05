@@ -26,3 +26,6 @@ pnpm-debug.log*
 
 # Local Claude Code settings
 .claude/
+
+# Local design references
+Inspirations/
