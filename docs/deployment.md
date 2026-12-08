@@ -4,6 +4,8 @@ How Koora runs in production, which accounts it needs, and the order to set them
 
 ## What runs where
 
+Everything runs in **Europe** (Heroku `eu` and Vercel `dub1`, both in Dublin), the closest option to East Africa.
+
 ```
                  ┌──────────────────────────┐
  users ──https──▶│ Vercel: apps/web (Next)  │──── Clerk (auth)
@@ -71,7 +73,7 @@ Claim the free domain (e.g. `koora.app` or `koora.tech`, whichever is available)
 Using the Heroku CLI (`brew tap heroku/brew && brew install heroku`, then `heroku login`):
 
 ```bash
-heroku create koora-worker
+heroku create koora-worker --region eu
 heroku stack:set container -a koora-worker
 
 heroku addons:create heroku-postgresql:essential-0 -a koora-worker
@@ -103,7 +105,7 @@ heroku logs --tail -a koora-worker        # look for "[worker] started"
 
 ### 5. Vercel: web app
 1. **Add New Project** → import `MachariaS/Koora`.
-2. **Root Directory:** `apps/web` (Vercel detects Next.js and pnpm).
+2. **Root Directory:** `apps/web` (Vercel detects Next.js and pnpm). `apps/web/vercel.json` pins functions to `dub1` (Dublin), the same AWS region as Heroku EU, so database calls stay fast.
 3. **Production branch:** `production`. `staging` gets preview URLs automatically.
 4. Environment variables:
 
