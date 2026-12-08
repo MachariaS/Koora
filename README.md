@@ -246,3 +246,7 @@ pnpm --filter worker dev
 
 Web on Vercel; worker, Postgres and Redis on Heroku; import files on Cloudflare R2.
 See [docs/deployment.md](docs/deployment.md) for the accounts needed and step-by-step setup.
+
+## Roadmap
+
+Planned features, including employee feedback surveys and organisation health, are in [docs/roadmap.md](docs/roadmap.md).
