@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 
 export async function GET() {
   return NextResponse.json({
-    name: 'Talent Analytics API',
+    name: 'Koora API',
     status: 'ok',
     timestamp: new Date().toISOString()
   });
