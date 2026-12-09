@@ -379,9 +379,12 @@ export default async function LandingPage() {
               People analytics for HR teams and leadership.
             </p>
           </div>
-          <p className="text-xs text-neutral-700">
-            &copy; {new Date().getFullYear()} Koora
-          </p>
+          <div className="flex items-center gap-5 text-xs">
+            <Link href="/privacy" className="text-neutral-500 transition hover:text-white">
+              Privacy
+            </Link>
+            <p className="text-neutral-700">&copy; {new Date().getFullYear()} Koora</p>
+          </div>
         </div>
       </footer>
 
