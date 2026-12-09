@@ -7,6 +7,11 @@ const nextConfig: NextConfig = {
   // This eliminates the 50s first-compile delay caused by webpack trying to
   // bundle googleapis and prisma's native binaries.
   serverExternalPackages: ['googleapis', '@prisma/client', 'prisma'],
+  // pnpm keeps Prisma's generated client (and its native query engine) deep in
+  // node_modules/.pnpm, which Vercel's file tracing misses. Ship it explicitly.
+  outputFileTracingIncludes: {
+    '/**/*': ['../../node_modules/.pnpm/@prisma+client*/node_modules/.prisma/client/**/*'],
+  },
 };
 
 export default nextConfig;
