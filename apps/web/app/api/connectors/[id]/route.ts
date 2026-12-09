@@ -2,26 +2,77 @@ import { auth } from '@clerk/nextjs/server';
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@koora/db';
 
+/** Returns the data source if it belongs to the caller's organisation. */
+async function findOwnedSource(clerkId: string, dataSourceId: string) {
+  const [user, dataSource] = await Promise.all([
+    prisma.user.findUnique({ where: { clerkId }, select: { organisationId: true } }),
+    prisma.dataSource.findUnique({ where: { id: dataSourceId }, select: { id: true, organisationId: true } }),
+  ]);
+  if (!dataSource || !user?.organisationId || dataSource.organisationId !== user.organisationId) {
+    return null;
+  }
+  return dataSource;
+}
+
+/** Rename a data source. Body: { name: string } */
+export async function PATCH(
+  request: NextRequest,
+  { params }: { params: Promise<{ id: string }> },
+) {
+  const { userId: clerkId } = await auth();
+  if (!clerkId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+
+  const { id } = await params;
+  if (!(await findOwnedSource(clerkId, id))) {
+    return NextResponse.json({ error: 'Not found.' }, { status: 404 });
+  }
+
+  let name: unknown;
+  try {
+    ({ name } = (await request.json()) as { name?: unknown });
+  } catch {
+    return NextResponse.json({ error: 'Invalid JSON.' }, { status: 400 });
+  }
+  if (typeof name !== 'string' || !name.trim() || name.trim().length > 120) {
+    return NextResponse.json({ error: 'Name must be 1–120 characters.' }, { status: 422 });
+  }
+
+  const updated = await prisma.dataSource.update({
+    where: { id },
+    data: { name: name.trim() },
+    select: { id: true, name: true },
+  });
+  return NextResponse.json(updated);
+}
+
+/**
+ * Delete a data source. Field mappings and import history cascade.
+ * With ?purge=1 the employee and pipeline records imported from it are
+ * deleted too; otherwise they are kept and simply unlinked.
+ */
 export async function DELETE(
-  _request: NextRequest,
+  request: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
   const { userId: clerkId } = await auth();
   if (!clerkId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
   const { id: dataSourceId } = await params;
-
-  const [user, dataSource] = await Promise.all([
-    prisma.user.findUnique({ where: { clerkId }, select: { organisationId: true } }),
-    prisma.dataSource.findUnique({ where: { id: dataSourceId }, select: { organisationId: true } }),
-  ]);
-
-  if (!dataSource || dataSource.organisationId !== user?.organisationId) {
+  if (!(await findOwnedSource(clerkId, dataSourceId))) {
     return NextResponse.json({ error: 'Not found.' }, { status: 404 });
   }
 
-  // Cascade deletes handle FieldMappings and ImportRuns via schema onDelete: Cascade
-  await prisma.dataSource.delete({ where: { id: dataSourceId } });
+  const purge = request.nextUrl.searchParams.get('purge') === '1';
 
-  return NextResponse.json({ ok: true });
+  await prisma.$transaction([
+    ...(purge
+      ? [
+          prisma.pipelineRole.deleteMany({ where: { dataSourceId } }),
+          prisma.employee.deleteMany({ where: { dataSourceId } }),
+        ]
+      : []),
+    prisma.dataSource.delete({ where: { id: dataSourceId } }),
+  ]);
+
+  return NextResponse.json({ ok: true, purged: purge });
 }

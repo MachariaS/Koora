@@ -9,7 +9,9 @@ export async function GET(request: NextRequest) {
   const { userId: clerkId } = await auth();
   if (!clerkId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-  const spreadsheetId = request.nextUrl.searchParams.get('spreadsheetId')?.trim() ?? '';
+  // Accept either the bare ID or a full Google Sheets URL (…/d/<id>/edit).
+  const raw = request.nextUrl.searchParams.get('spreadsheetId')?.trim() ?? '';
+  const spreadsheetId = raw.match(/\/d\/([a-zA-Z0-9_-]+)/)?.[1] ?? raw;
   if (!spreadsheetId) {
     return NextResponse.json({ error: 'spreadsheetId is required' }, { status: 400 });
   }

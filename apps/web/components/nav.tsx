@@ -54,7 +54,7 @@ export function Nav() {
   return (
     <header className="sticky top-0 z-40 border-b border-neutral-800/70 bg-neutral-950/80 backdrop-blur-xl">
       <div className="mx-auto flex h-16 max-w-[1440px] items-center gap-6 px-6">
-        <Link href="/dashboard" aria-label="Koora home" className="shrink-0">
+        <Link href="/" aria-label="Koora home" title="Koora home" className="shrink-0 transition-opacity hover:opacity-80">
           <Image src="/logo-dark.svg" alt="Koora" width={83} height={18} priority />
         </Link>
 

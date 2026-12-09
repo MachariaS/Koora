@@ -2,7 +2,6 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { SignInButton, SignUpButton } from '@clerk/nextjs';
 import { auth } from '@clerk/nextjs/server';
-import { redirect } from 'next/navigation';
 
 // ── Connectors ────────────────────────────────────────────────────────────────
 
@@ -120,8 +119,6 @@ const features = [
 
 export default async function LandingPage() {
   const { userId } = await auth();
-  // Signed-in users skip the marketing page and land on their dashboard.
-  if (userId) redirect('/dashboard');
 
   return (
     <div className="min-h-screen bg-neutral-950 text-white antialiased">

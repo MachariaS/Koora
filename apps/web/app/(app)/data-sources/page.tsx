@@ -260,12 +260,12 @@ function GoogleSheetsModal({ onClose }: { onClose: () => void }) {
         <h2 className="text-base font-semibold text-white">Connect Google Sheets</h2>
       </div>
       <p className="mb-4 text-sm text-neutral-400">
-        Paste the ID from your Google Sheets URL:{' '}
-        <span className="font-mono text-neutral-500">…/d/<strong className="text-neutral-300">SPREADSHEET_ID</strong>/edit</span>
+        Paste the link to your Google Sheet (or just its ID). The first tab is imported, with
+        column headers in row 1.
       </p>
       <label className="block space-y-1.5">
-        <span className="text-xs font-medium text-neutral-400">Spreadsheet ID *</span>
-        <input value={spreadsheetId} onChange={(e) => setSpreadsheetId(e.target.value)} placeholder="1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgVE2upms"
+        <span className="text-xs font-medium text-neutral-400">Sheet link or ID *</span>
+        <input value={spreadsheetId} onChange={(e) => setSpreadsheetId(e.target.value)} placeholder="https://docs.google.com/spreadsheets/d/…/edit"
           className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-2 font-mono text-sm text-white placeholder-neutral-600 focus:border-teal-500 focus:outline-none" />
       </label>
       <div className="mt-5 flex gap-2">
@@ -467,11 +467,15 @@ function DisconnectModal({
   onConfirm: () => void;
 }) {
   const [loading, setLoading] = useState(false);
+  const [purge, setPurge] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const count = source._count.employees;
 
   async function disconnect() {
-    setLoading(true);
+    setLoading(true); setError(null);
     try {
-      await fetch(`/api/connectors/${source.id}`, { method: 'DELETE' });
+      const res = await fetch(`/api/connectors/${source.id}${purge ? '?purge=1' : ''}`, { method: 'DELETE' });
+      if (!res.ok) { setError('Could not delete this data source.'); return; }
       onConfirm();
     } finally {
       setLoading(false);
@@ -480,17 +484,84 @@ function DisconnectModal({
 
   return (
     <Modal onClose={onClose}>
-      <h2 className="mb-2 text-base font-semibold text-white">Disconnect data source?</h2>
-      <p className="mb-5 text-sm text-neutral-400">
-        This will delete <strong className="text-neutral-200">{source.name}</strong> and all associated field
-        mappings and import history. Employee records already imported are <strong className="text-neutral-200">not</strong> deleted.
+      <h2 className="mb-2 text-base font-semibold text-white">Delete data source?</h2>
+      <p className="mb-4 text-sm text-neutral-400">
+        This removes <strong className="text-neutral-200">{source.name}</strong> with its column mappings and
+        import history.
       </p>
+      {count > 0 && (
+        <label className="mb-5 flex cursor-pointer items-start gap-3 rounded-xl border border-neutral-800 bg-neutral-950/50 p-3">
+          <input type="checkbox" checked={purge} onChange={(e) => setPurge(e.target.checked)}
+            className="mt-0.5 h-4 w-4 accent-red-500" />
+          <span className="text-sm text-neutral-300">
+            Also delete the {count.toLocaleString()} employee record{count === 1 ? '' : 's'} imported from it
+            <span className="mt-0.5 block text-xs text-neutral-500">
+              {purge ? 'They will disappear from your dashboard. This cannot be undone.' : 'They stay on your dashboard.'}
+            </span>
+          </span>
+        </label>
+      )}
+      {error && <p className="mb-3 text-sm text-red-400">{error}</p>}
       <div className="flex gap-2">
         <button onClick={onClose} className="flex-1 rounded-lg border border-neutral-700 py-2 text-sm text-neutral-400 hover:text-neutral-200">Cancel</button>
         <button onClick={disconnect} disabled={loading} className="flex-1 rounded-lg bg-red-600 py-2 text-sm font-semibold text-white hover:bg-red-500 disabled:opacity-50">
-          {loading ? 'Removing…' : 'Disconnect'}
+          {loading ? 'Deleting…' : 'Delete'}
         </button>
       </div>
+    </Modal>
+  );
+}
+
+// ── Rename modal ──────────────────────────────────────────────────────────────
+
+function RenameModal({
+  source,
+  onClose,
+  onSaved,
+}: {
+  source: DataSourceRow;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const [name, setName] = useState(source.name);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function save(e: React.FormEvent) {
+    e.preventDefault();
+    if (!name.trim()) return;
+    setSaving(true); setError(null);
+    try {
+      const res = await fetch(`/api/connectors/${source.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: name.trim() }),
+      });
+      if (!res.ok) {
+        setError(((await res.json().catch(() => ({}))) as { error?: string }).error ?? 'Could not rename.');
+        return;
+      }
+      onSaved();
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Modal onClose={onClose}>
+      <form onSubmit={save}>
+        <h2 className="mb-4 text-base font-semibold text-white">Rename data source</h2>
+        <input autoFocus value={name} onChange={(e) => setName(e.target.value)} maxLength={120}
+          className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-2 text-sm text-white focus:border-teal-500 focus:outline-none" />
+        {error && <p className="mt-2 text-sm text-red-400">{error}</p>}
+        <div className="mt-5 flex gap-2">
+          <button type="button" onClick={onClose} className="flex-1 rounded-lg border border-neutral-700 py-2 text-sm text-neutral-400 hover:text-neutral-200">Cancel</button>
+          <button type="submit" disabled={saving || !name.trim() || name.trim() === source.name}
+            className="flex-1 rounded-lg bg-teal-600 py-2 text-sm font-semibold text-white hover:bg-teal-500 disabled:opacity-50">
+            {saving ? 'Saving…' : 'Save'}
+          </button>
+        </div>
+      </form>
     </Modal>
   );
 }
@@ -515,7 +586,7 @@ export default function DataSourcesPage() {
   const searchParams = useSearchParams();
   const [sources, setSources] = useState<DataSourceRow[]>([]);
   const [loading, setLoading] = useState(true);
-  const [modal, setModal] = useState<ConnectorKind | 'disconnect' | null>(null);
+  const [modal, setModal] = useState<ConnectorKind | 'disconnect' | 'rename' | null>(null);
   const [disconnectTarget, setDisconnectTarget] = useState<DataSourceRow | null>(null);
   const [syncing, setSyncing] = useState<Set<string>>(new Set());
   const [toast, setToast] = useState<string | null>(null);
@@ -614,6 +685,11 @@ export default function DataSourcesPage() {
     setModal('disconnect');
   }
 
+  function openRename(source: DataSourceRow) {
+    setDisconnectTarget(source);
+    setModal('rename');
+  }
+
   function closeModal() {
     setModal(null);
     setDisconnectTarget(null);
@@ -628,7 +704,7 @@ export default function DataSourcesPage() {
   function afterDisconnect() {
     closeModal();
     void fetchSources();
-    flashToast('Data source removed.');
+    flashToast('Data source deleted.');
   }
 
   function handleConnectClick(kind: ConnectorKind) {
@@ -651,6 +727,13 @@ export default function DataSourcesPage() {
       {modal === 'AIRTABLE' && <AirtableModal onClose={closeModal} onSuccess={afterConnect} />}
       {modal === 'disconnect' && disconnectTarget && (
         <DisconnectModal source={disconnectTarget} onClose={closeModal} onConfirm={afterDisconnect} />
+      )}
+      {modal === 'rename' && disconnectTarget && (
+        <RenameModal
+          source={disconnectTarget}
+          onClose={closeModal}
+          onSaved={() => { closeModal(); void fetchSources(); flashToast('Data source renamed.'); }}
+        />
       )}
       {mappingTarget && (
         <MappingModal
@@ -737,10 +820,25 @@ export default function DataSourcesPage() {
                   </button>
                 )}
                 <button
+                  onClick={() => openRename(src)}
+                  className="rounded-lg border border-neutral-800 px-3 py-1.5 text-xs font-medium text-neutral-400 transition hover:border-neutral-600 hover:text-neutral-200"
+                >
+                  Rename
+                </button>
+                {src._count.employees > 0 && (
+                  <a
+                    href={`/api/data-sources/${src.id}/export`}
+                    download
+                    className="rounded-lg border border-neutral-800 px-3 py-1.5 text-xs font-medium text-neutral-400 transition hover:border-teal-500/50 hover:text-teal-400"
+                  >
+                    Download CSV
+                  </a>
+                )}
+                <button
                   onClick={() => openDisconnect(src)}
                   className="rounded-lg border border-neutral-800 px-3 py-1.5 text-xs font-medium text-neutral-500 transition hover:border-red-500/50 hover:text-red-400"
                 >
-                  Disconnect
+                  Delete
                 </button>
               </div>
             </div>
