@@ -2,6 +2,7 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { SignInButton, SignUpButton } from '@clerk/nextjs';
 import { auth } from '@clerk/nextjs/server';
+import { redirect } from 'next/navigation';
 
 // ── Connectors ────────────────────────────────────────────────────────────────
 
@@ -119,6 +120,8 @@ const features = [
 
 export default async function LandingPage() {
   const { userId } = await auth();
+  // Signed-in users skip the marketing page and land on their dashboard.
+  if (userId) redirect('/dashboard');
 
   return (
     <div className="min-h-screen bg-neutral-950 text-white antialiased">
@@ -137,12 +140,12 @@ export default async function LandingPage() {
               </Link>
             ) : (
               <>
-                <SignInButton mode="redirect">
+                <SignInButton mode="redirect" forceRedirectUrl="/dashboard">
                   <button className="hidden text-sm text-neutral-400 transition-colors hover:text-white sm:block">
                     Sign in
                   </button>
                 </SignInButton>
-                <SignUpButton mode="redirect">
+                <SignUpButton mode="redirect" forceRedirectUrl="/dashboard">
                   <button className="rounded-full bg-teal-500 px-5 py-2 text-sm font-semibold text-white transition hover:bg-teal-400">
                     Get early access
                   </button>
