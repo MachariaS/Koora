@@ -144,14 +144,7 @@ export default async function DashboardPage({
   const initialLayout = savedLayout ? (savedLayout.layoutConfig as unknown as LayoutConfig) : null;
 
   return (
-    <main className="space-y-4">
-      <div>
-        <h2 className="text-2xl font-bold text-white">People Analytics</h2>
-        <p className="mt-1 text-sm text-neutral-500">
-          Your customisable analytics canvas.
-        </p>
-      </div>
-
+    <main>
       <DashboardShell
         initialLayout={initialLayout}
         layoutId={layoutId}

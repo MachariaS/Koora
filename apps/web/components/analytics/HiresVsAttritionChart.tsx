@@ -38,7 +38,7 @@ interface TooltipPayload {
 function CustomTooltip({ active, payload, label }: TooltipPayload) {
   if (!active || !payload?.length) return null;
   return (
-    <div className="rounded-xl bg-neutral-800 px-4 py-3 ring-1 ring-neutral-700 space-y-1">
+    <div className="rounded-lg border border-neutral-700/80 bg-neutral-900/95 px-3 py-2 shadow-xl backdrop-blur space-y-1">
       <p className="text-xs font-medium text-neutral-400">{label}</p>
       {payload.map((p) => (
         <p key={p.dataKey} className="text-sm font-semibold" style={{ color: p.color }}>
@@ -66,14 +66,14 @@ function CustomLegend() {
 
 export function HiresVsAttritionChart({ data, loading = false }: Props) {
   if (loading) {
-    return <div className="h-[320px] animate-pulse rounded-2xl bg-neutral-800" />;
+    return <div className="h-full min-h-[160px] animate-pulse rounded-xl bg-neutral-800" />;
   }
 
   return (
-    <div className="h-[320px] w-full">
+    <div className="h-full min-h-[160px] w-full">
       <ResponsiveContainer width="100%" height="100%">
         <BarChart data={data} margin={{ top: 8, right: 16, bottom: 0, left: 0 }} barGap={4}>
-          <CartesianGrid strokeDasharray="3 3" stroke="#1E293B" vertical={false} />
+          <CartesianGrid strokeDasharray="3 3" stroke="#262626" vertical={false} />
           <XAxis
             dataKey="month"
             tick={{ fill: '#64748B', fontSize: 11 }}
@@ -86,7 +86,7 @@ export function HiresVsAttritionChart({ data, loading = false }: Props) {
             tickLine={false}
             width={36}
           />
-          <Tooltip content={<CustomTooltip />} cursor={{ fill: '#1E293B' }} />
+          <Tooltip content={<CustomTooltip />} cursor={{ fill: 'rgba(255,255,255,0.04)' }} />
           <Legend content={<CustomLegend />} verticalAlign="top" />
           <Bar dataKey="hires" name="Hires" fill="#10B981" radius={[4, 4, 0, 0]} maxBarSize={24} />
           <Bar

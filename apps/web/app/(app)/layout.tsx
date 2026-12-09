@@ -1,5 +1,4 @@
 import { auth, currentUser } from '@clerk/nextjs/server';
-import Image from 'next/image';
 import { redirect } from 'next/navigation';
 import { Nav } from '@/components/nav';
 import { prisma } from '@koora/db';
@@ -59,14 +58,14 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   }
 
   return (
-    <div className="min-h-screen bg-neutral-950">
-      <div className="mx-auto max-w-7xl px-6 py-8">
-        <header className="mb-6 flex items-center justify-between">
-          <Image src="/logo-dark.svg" alt="Koora" width={83} height={18} priority />
-        </header>
-        <Nav />
-        {children}
-      </div>
+    <div className="min-h-screen bg-neutral-950 text-neutral-200 [color-scheme:dark]">
+      {/* Soft brand glow behind the top of every app page */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-x-0 top-0 h-80 bg-[radial-gradient(ellipse_60%_100%_at_50%_0%,rgba(45,212,191,0.07),transparent)]"
+      />
+      <Nav />
+      <div className="relative mx-auto max-w-[1440px] px-6 py-8">{children}</div>
     </div>
   );
 }

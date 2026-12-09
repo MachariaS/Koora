@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import { GridLayout } from 'react-grid-layout';
 import type { Layout } from 'react-grid-layout';
 import { WidgetRenderer } from './WidgetRenderer';
@@ -17,9 +18,11 @@ interface Props {
   layoutId: string | null;
   onLayoutIdChange: (id: string) => void;
   filters: FilterValues;
+  /** Rendered at the left of the canvas toolbar (e.g. the filter bar). */
+  toolbar?: ReactNode;
 }
 
-export function DashboardCanvas({ widgets, onWidgetsChange, layoutId, onLayoutIdChange, filters }: Props) {
+export function DashboardCanvas({ widgets, onWidgetsChange, layoutId, onLayoutIdChange, filters, toolbar }: Props) {
   const [editMode, setEditMode] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [configTarget, setConfigTarget] = useState<string | null>(null);
@@ -144,20 +147,8 @@ export function DashboardCanvas({ widgets, onWidgetsChange, layoutId, onLayoutId
   return (
     <div className="relative" ref={containerRef}>
       {/* Toolbar */}
-      <div className="mb-4 flex items-center justify-between">
-        <div>
-          {editMode && (
-            <button
-              onClick={() => setPickerOpen(true)}
-              className="flex items-center gap-1.5 rounded-lg bg-teal-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-teal-500"
-            >
-              <svg className="h-4 w-4" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-                <path d="M8 2v12M2 8h12" />
-              </svg>
-              Add widget
-            </button>
-          )}
-        </div>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0">{toolbar}</div>
         <div className="flex items-center gap-2">
           {saveMsg && (
             <span
@@ -173,24 +164,41 @@ export function DashboardCanvas({ widgets, onWidgetsChange, layoutId, onLayoutId
             </span>
           )}
           {editMode && (
-            <button
-              onClick={saveLayout}
-              disabled={saving}
-              className="rounded-lg border border-neutral-700 px-3 py-1.5 text-sm font-medium text-neutral-300 hover:border-teal-500 hover:text-teal-400 disabled:opacity-50"
-            >
-              {saving ? 'Saving…' : 'Save layout'}
-            </button>
+            <>
+              <button
+                onClick={saveLayout}
+                disabled={saving}
+                className="h-[38px] rounded-xl border border-neutral-800 px-3 text-xs font-medium text-neutral-300 hover:border-neutral-700 hover:text-white disabled:opacity-50"
+              >
+                {saving ? 'Saving…' : 'Save'}
+              </button>
+              <button
+                onClick={() => setPickerOpen(true)}
+                className="flex h-[38px] items-center gap-1.5 rounded-xl bg-teal-600 px-3 text-xs font-semibold text-white hover:bg-teal-500"
+              >
+                <svg className="h-3.5 w-3.5" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+                  <path d="M8 2v12M2 8h12" />
+                </svg>
+                Add widget
+              </button>
+            </>
           )}
           <button
             onClick={() => { setEditMode((e) => !e); if (pickerOpen) setPickerOpen(false); }}
+            aria-pressed={editMode}
             className={[
-              'rounded-lg px-3 py-1.5 text-sm font-medium transition',
+              'flex h-[38px] items-center gap-1.5 rounded-xl border px-3 text-xs font-medium transition',
               editMode
-                ? 'bg-neutral-800 text-neutral-200 ring-1 ring-neutral-600'
-                : 'border border-neutral-700 text-neutral-400 hover:text-neutral-200',
+                ? 'border-teal-500/40 bg-teal-500/10 text-teal-300'
+                : 'border-neutral-800 bg-neutral-900/80 text-neutral-300 hover:border-neutral-700 hover:text-white',
             ].join(' ')}
           >
-            {editMode ? 'Done editing' : 'Edit layout'}
+            {editMode ? (
+              <svg className="h-3.5 w-3.5" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 8.5l3 3 7-7" /></svg>
+            ) : (
+              <svg className="h-3.5 w-3.5" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round"><rect x="2" y="2" width="5" height="5" rx="1" /><rect x="9" y="2" width="5" height="5" rx="1" /><rect x="2" y="9" width="5" height="5" rx="1" /><rect x="9" y="9" width="5" height="5" rx="1" /></svg>
+            )}
+            {editMode ? 'Done' : 'Edit layout'}
           </button>
         </div>
       </div>
@@ -238,7 +246,7 @@ export function DashboardCanvas({ widgets, onWidgetsChange, layoutId, onLayoutId
           <GridLayout
             width={containerWidth}
             layout={layoutItems}
-            gridConfig={{ cols: 12, rowHeight: 80, margin: [12, 12], containerPadding: [0, 0], maxRows: Infinity }}
+            gridConfig={{ cols: 12, rowHeight: 80, margin: [16, 16], containerPadding: [0, 0], maxRows: Infinity }}
             dragConfig={{ enabled: editMode, handle: '.widget-drag-handle' }}
             resizeConfig={{ enabled: editMode, handles: ['se'] }}
             onLayoutChange={handleLayoutChange}

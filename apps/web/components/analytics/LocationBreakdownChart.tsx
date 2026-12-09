@@ -32,7 +32,7 @@ interface TooltipPayload {
 function CustomTooltip({ active, payload, label }: TooltipPayload) {
   if (!active || !payload?.length) return null;
   return (
-    <div className="rounded-xl bg-neutral-800 px-4 py-3 ring-1 ring-neutral-700">
+    <div className="rounded-lg border border-neutral-700/80 bg-neutral-900/95 px-3 py-2 shadow-xl backdrop-blur">
       <p className="text-xs text-neutral-400">{label}</p>
       <p className="mt-1 text-lg font-bold text-teal-400">
         {payload[0].value?.toLocaleString()}
@@ -44,12 +44,12 @@ function CustomTooltip({ active, payload, label }: TooltipPayload) {
 
 export function LocationBreakdownChart({ data, loading = false }: Props) {
   if (loading) {
-    return <div className="h-[320px] animate-pulse rounded-2xl bg-neutral-800" />;
+    return <div className="h-full min-h-[160px] animate-pulse rounded-xl bg-neutral-800" />;
   }
 
   if (!data.length) {
     return (
-      <div className="flex h-[320px] items-center justify-center text-sm text-neutral-500">
+      <div className="flex h-full min-h-[160px] items-center justify-center text-sm text-neutral-500">
         No location data available.
       </div>
     );
@@ -59,14 +59,14 @@ export function LocationBreakdownChart({ data, loading = false }: Props) {
   const sorted = [...data].sort((a, b) => b.count - a.count).slice(0, 10);
 
   return (
-    <div className="h-[320px] w-full">
+    <div className="h-full min-h-[160px] w-full">
       <ResponsiveContainer width="100%" height="100%">
         <BarChart
           data={sorted}
           layout="vertical"
           margin={{ top: 0, right: 16, bottom: 0, left: 0 }}
         >
-          <CartesianGrid strokeDasharray="3 3" stroke="#1E293B" horizontal={false} />
+          <CartesianGrid strokeDasharray="3 3" stroke="#262626" horizontal={false} />
           <XAxis
             type="number"
             tick={{ fill: '#64748B', fontSize: 11 }}
@@ -81,7 +81,7 @@ export function LocationBreakdownChart({ data, loading = false }: Props) {
             tickLine={false}
             width={110}
           />
-          <Tooltip content={<CustomTooltip />} cursor={{ fill: '#1E293B' }} />
+          <Tooltip content={<CustomTooltip />} cursor={{ fill: 'rgba(255,255,255,0.04)' }} />
           <Bar dataKey="count" radius={[0, 4, 4, 0]}>
             {sorted.map((_, i) => (
               <Cell

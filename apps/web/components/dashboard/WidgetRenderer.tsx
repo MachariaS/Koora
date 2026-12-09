@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import type React from 'react';
 import { KpiCard } from '@/components/analytics/KpiCard';
 import { HeadcountTrendChart } from '@/components/analytics/HeadcountTrendChart';
 import { DepartmentBreakdownChart } from '@/components/analytics/DepartmentBreakdownChart';
@@ -95,35 +96,74 @@ function buildAnalyticsUrl(widgetType: string, config: WidgetConfig, filters: Fi
 
 // ── Widget-specific renderers ─────────────────────────────────────────────────
 
+const ICONS = {
+  people: (
+    <svg className="h-4 w-4" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+      <circle cx="6" cy="5" r="2.25" /><path d="M1.75 13.25c.5-2.25 2.2-3.5 4.25-3.5s3.75 1.25 4.25 3.5" />
+      <path d="M10.5 3a2.25 2.25 0 010 4.25M12.25 9.9c1.1.45 1.8 1.6 2 3.35" />
+    </svg>
+  ),
+  hire: (
+    <svg className="h-4 w-4" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+      <circle cx="6.5" cy="5" r="2.25" /><path d="M2 13.25c.5-2.25 2.3-3.5 4.5-3.5 1 0 1.9.25 2.6.75M12.5 9v4.5M10.25 11.25h4.5" />
+    </svg>
+  ),
+  exit: (
+    <svg className="h-4 w-4" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M2 4l4.5 4.5 2.5-2.5L14 11" /><path d="M10.5 11H14V7.5" />
+    </svg>
+  ),
+  clock: (
+    <svg className="h-4 w-4" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
+      <circle cx="8" cy="8" r="6" /><path d="M8 4.75V8l2.25 1.5" />
+    </svg>
+  ),
+  check: (
+    <svg className="h-4 w-4" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+      <circle cx="8" cy="8" r="6" /><path d="M5.5 8.25l1.75 1.75 3.25-3.5" />
+    </svg>
+  ),
+};
+
+const KPI_META: Record<string, { title: string; unit?: string; caption: string; icon: React.ReactNode }> = {
+  'kpi-headcount':        { title: 'Total Headcount', caption: 'Active employees', icon: ICONS.people },
+  'kpi-hires':            { title: 'Hires', caption: 'Joined in this period', icon: ICONS.hire },
+  'kpi-attrition':        { title: 'Attrition Rate', unit: '%', caption: 'Of average headcount', icon: ICONS.exit },
+  'kpi-time-to-fill':     { title: 'Avg Time to Fill', unit: 'days', caption: 'Role opened to hire', icon: ICONS.clock },
+  'kpi-offer-acceptance': { title: 'Offer Acceptance', unit: '%', caption: 'Offers accepted', icon: ICONS.check },
+};
+
 function KpiWidget({ widgetType, data, loading }: { widgetType: string; data: number; loading: boolean }) {
-  const meta: Record<string, { title: string; unit?: string }> = {
-    'kpi-headcount':        { title: 'Total Headcount' },
-    'kpi-hires':            { title: 'Hires (period)' },
-    'kpi-attrition':        { title: 'Attrition Rate', unit: '%' },
-    'kpi-time-to-fill':     { title: 'Avg Time to Fill', unit: 'days' },
-    'kpi-offer-acceptance': { title: 'Offer Acceptance', unit: '%' },
-  };
-  const m = meta[widgetType] ?? { title: widgetType };
-  return <KpiCard title={m.title} value={data ?? 0} unit={m.unit} loading={loading} />;
+  const m = KPI_META[widgetType] ?? { title: widgetType, caption: '', icon: null };
+  return (
+    <KpiCard
+      title={m.title}
+      value={data ?? 0}
+      unit={m.unit}
+      caption={m.caption}
+      icon={m.icon}
+      loading={loading}
+    />
+  );
 }
 
 function RecentHiresTable({ data, loading }: { data: RecentHire[]; loading: boolean }) {
-  if (loading) return <div className="h-48 animate-pulse rounded-xl bg-neutral-800" />;
-  if (!data?.length) return <p className="text-sm text-neutral-500">No recent hires.</p>;
+  if (loading) return <div className="h-full min-h-[120px] animate-pulse rounded-xl bg-neutral-800/60" />;
+  if (!data?.length) return <p className="flex h-full items-center justify-center text-sm text-neutral-500">No recent hires in this period.</p>;
   return (
-    <div className="overflow-auto">
+    <div className="h-full overflow-auto">
       <table className="w-full text-left text-sm">
         <thead>
-          <tr className="border-b border-neutral-800 text-xs text-neutral-500">
+          <tr className="sticky top-0 border-b border-neutral-800 bg-neutral-900 text-xs uppercase tracking-wide text-neutral-500">
             <th className="py-2 pr-4 font-medium">Name</th>
             <th className="py-2 pr-4 font-medium">Role</th>
             <th className="py-2 pr-4 font-medium">Department</th>
             <th className="py-2 font-medium">Start date</th>
           </tr>
         </thead>
-        <tbody className="divide-y divide-neutral-800">
+        <tbody className="divide-y divide-neutral-800/70">
           {data.map((h) => (
-            <tr key={h.id}>
+            <tr key={h.id} className="transition hover:bg-white/[0.02]">
               <td className="py-2 pr-4 font-medium text-white">{h.fullName}</td>
               <td className="py-2 pr-4 text-neutral-400">{h.jobTitle ?? '—'}</td>
               <td className="py-2 pr-4 text-neutral-400">{h.department ?? '—'}</td>
@@ -139,22 +179,22 @@ function RecentHiresTable({ data, loading }: { data: RecentHire[]; loading: bool
 }
 
 function OpenRolesTable({ data, loading }: { data: OpenRole[]; loading: boolean }) {
-  if (loading) return <div className="h-48 animate-pulse rounded-xl bg-neutral-800" />;
-  if (!data?.length) return <p className="text-sm text-neutral-500">No open roles.</p>;
+  if (loading) return <div className="h-full min-h-[120px] animate-pulse rounded-xl bg-neutral-800/60" />;
+  if (!data?.length) return <p className="flex h-full items-center justify-center text-sm text-neutral-500">No open roles right now.</p>;
   return (
-    <div className="overflow-auto">
+    <div className="h-full overflow-auto">
       <table className="w-full text-left text-sm">
         <thead>
-          <tr className="border-b border-neutral-800 text-xs text-neutral-500">
+          <tr className="sticky top-0 border-b border-neutral-800 bg-neutral-900 text-xs uppercase tracking-wide text-neutral-500">
             <th className="py-2 pr-4 font-medium">Role</th>
             <th className="py-2 pr-4 font-medium">Department</th>
             <th className="py-2 pr-4 font-medium">Opened</th>
             <th className="py-2 font-medium">Applications</th>
           </tr>
         </thead>
-        <tbody className="divide-y divide-neutral-800">
+        <tbody className="divide-y divide-neutral-800/70">
           {data.map((r) => (
-            <tr key={r.id}>
+            <tr key={r.id} className="transition hover:bg-white/[0.02]">
               <td className="py-2 pr-4 font-medium text-white">{r.title}</td>
               <td className="py-2 pr-4 text-neutral-400">{r.department ?? '—'}</td>
               <td className="py-2 pr-4 text-neutral-500">
@@ -199,46 +239,80 @@ export function WidgetRenderer({ widget, filters, editMode, layoutId, onConfigur
   }, [widgetType, config, filters]);
 
   const isKpi = widgetType.startsWith('kpi-');
+  const isCustom = widgetType === 'custom-card';
+  const def = WIDGET_REGISTRY[widgetType];
+  // KPI and custom cards carry their own title; charts and tables get a header.
+  const showHeader = !isKpi && !isCustom;
+
+  const controls = editMode && (
+    <div className="flex items-center gap-0.5">
+      <button
+        onClick={onConfigure}
+        className="flex h-7 w-7 items-center justify-center rounded-md text-neutral-500 hover:bg-neutral-800 hover:text-neutral-200"
+        title="Configure widget"
+        aria-label="Configure widget"
+      >
+        <svg className="h-3.5 w-3.5" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5">
+          <circle cx="8" cy="8" r="2" />
+          <path d="M8 1v2M8 13v2M1 8h2M13 8h2M3.05 3.05l1.41 1.41M11.54 11.54l1.41 1.41M3.05 12.95l1.41-1.41M11.54 4.46l1.41-1.41" strokeLinecap="round" />
+        </svg>
+      </button>
+      <button
+        onClick={onRemove}
+        className="flex h-7 w-7 items-center justify-center rounded-md text-neutral-500 hover:bg-red-500/10 hover:text-red-400"
+        title="Remove widget"
+        aria-label="Remove widget"
+      >
+        <svg className="h-3.5 w-3.5" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
+          <path d="M2 2l8 8M10 2L2 10" />
+        </svg>
+      </button>
+    </div>
+  );
+
+  const dragGrip = (
+    <svg className="h-3.5 w-3.5 shrink-0 text-neutral-600" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true">
+      <circle cx="4" cy="3" r="1" /><circle cx="8" cy="3" r="1" />
+      <circle cx="4" cy="6" r="1" /><circle cx="8" cy="6" r="1" />
+      <circle cx="4" cy="9" r="1" /><circle cx="8" cy="9" r="1" />
+    </svg>
+  );
 
   return (
-    <div className="flex h-full w-full flex-col overflow-hidden rounded-2xl bg-neutral-900 ring-1 ring-neutral-800">
-      {/* Edit-mode toolbar */}
-      {editMode && (
-        <div className="widget-drag-handle flex shrink-0 cursor-grab items-center justify-between px-4 py-2 active:cursor-grabbing">
-          <span className="flex items-center gap-1.5 text-xs text-neutral-500">
-            <svg className="h-3 w-3" viewBox="0 0 12 12" fill="currentColor">
-              <circle cx="4" cy="3" r="1" /><circle cx="8" cy="3" r="1" />
-              <circle cx="4" cy="6" r="1" /><circle cx="8" cy="6" r="1" />
-              <circle cx="4" cy="9" r="1" /><circle cx="8" cy="9" r="1" />
-            </svg>
-            Drag to move
-          </span>
-          <div className="flex items-center gap-1">
-            <button
-              onClick={onConfigure}
-              className="flex h-6 w-6 items-center justify-center rounded text-neutral-500 hover:bg-neutral-800 hover:text-neutral-200"
-              title="Configure widget"
-            >
-              <svg className="h-3.5 w-3.5" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5">
-                <circle cx="8" cy="8" r="2" />
-                <path d="M8 1v2M8 13v2M1 8h2M13 8h2M3.05 3.05l1.41 1.41M11.54 11.54l1.41 1.41M3.05 12.95l1.41-1.41M11.54 4.46l1.41-1.41" strokeLinecap="round" />
-              </svg>
-            </button>
-            <button
-              onClick={onRemove}
-              className="flex h-6 w-6 items-center justify-center rounded text-neutral-500 hover:bg-red-900/40 hover:text-red-400"
-              title="Remove widget"
-            >
-              <svg className="h-3.5 w-3.5" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
-                <path d="M2 2l8 8M10 2L2 10" />
-              </svg>
-            </button>
+    <div
+      className={[
+        'group relative flex h-full w-full flex-col overflow-hidden rounded-2xl border bg-gradient-to-b from-neutral-900 to-neutral-900/70 transition',
+        editMode
+          ? 'border-dashed border-neutral-700 hover:border-teal-500/50'
+          : 'border-neutral-800/80 hover:border-neutral-700',
+      ].join(' ')}
+    >
+      {showHeader ? (
+        <div
+          className={`flex shrink-0 items-start justify-between gap-3 px-5 pt-4 ${editMode ? 'widget-drag-handle cursor-grab active:cursor-grabbing' : ''}`}
+        >
+          <div className="flex min-w-0 items-start gap-2">
+            {editMode && <span className="mt-1">{dragGrip}</span>}
+            <div className="min-w-0">
+              <h3 className="truncate text-sm font-semibold text-neutral-100">{def?.name ?? widgetType}</h3>
+              {def?.description && (
+                <p className="mt-0.5 truncate text-xs text-neutral-500">{def.description}</p>
+              )}
+            </div>
           </div>
+          {controls}
         </div>
+      ) : (
+        editMode && (
+          <div className="widget-drag-handle absolute inset-x-0 top-0 z-10 flex cursor-grab items-center justify-between bg-gradient-to-b from-neutral-900 via-neutral-900/90 to-transparent px-3 py-1.5 opacity-0 transition group-hover:opacity-100 focus-within:opacity-100 active:cursor-grabbing">
+            {dragGrip}
+            {controls}
+          </div>
+        )
       )}
 
       {/* Widget content */}
-      <div className={`min-h-0 flex-1 ${isKpi ? '' : 'overflow-hidden p-4'}`}>
+      <div className={`min-h-0 flex-1 ${isKpi ? '' : isCustom ? 'overflow-hidden p-5' : 'overflow-hidden px-5 pb-4 pt-3'}`}>
         {isKpi ? (
           <KpiWidget widgetType={widgetType} data={data as number} loading={loading} />
         ) : widgetType === 'chart-headcount-trend' ? (
@@ -258,15 +332,9 @@ export function WidgetRenderer({ widget, filters, editMode, layoutId, onConfigur
         ) : widgetType === 'chart-hires-vs-attrition' ? (
           <HiresVsAttritionChart data={(data as MonthlyHAPoint[] | null) ?? []} loading={loading} />
         ) : widgetType === 'table-recent-hires' ? (
-          <div className="p-4">
-            <p className="mb-3 text-sm font-semibold text-neutral-300">Recent Hires</p>
-            <RecentHiresTable data={(data as RecentHire[] | null) ?? []} loading={loading} />
-          </div>
+          <RecentHiresTable data={(data as RecentHire[] | null) ?? []} loading={loading} />
         ) : widgetType === 'table-open-roles' ? (
-          <div className="p-4">
-            <p className="mb-3 text-sm font-semibold text-neutral-300">Open Roles</p>
-            <OpenRolesTable data={(data as OpenRole[] | null) ?? []} loading={loading} />
-          </div>
+          <OpenRolesTable data={(data as OpenRole[] | null) ?? []} loading={loading} />
         ) : widgetType === 'custom-card' ? (
           <CustomCardWidget
             title={
