@@ -106,7 +106,9 @@ function Modal({ onClose, children }: { onClose: () => void; children: React.Rea
 
 // ── CSV upload modal (reuses existing upload logic) ───────────────────────────
 
-const ACCEPTED = '.csv,.xlsx';
+// MIME types as well as extensions: Safari's picker can refuse files that
+// only match by extension.
+const ACCEPTED = '.csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 const MAX_BYTES = 4 * 1024 * 1024; // must match the upload API route
 
 function CsvModal({ onClose, onSuccess }: { onClose: () => void; onSuccess: () => void }) {
