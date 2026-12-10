@@ -62,6 +62,28 @@ async function getValidAccessToken(
 
 // ── Row mapping helpers ───────────────────────────────────────────────────────
 
+type SheetsClient = ReturnType<typeof google.sheets>;
+
+/**
+ * Reads every value on the spreadsheet's first tab, whatever it is named
+ * (users rarely keep the default "Sheet1").
+ */
+async function readFirstTab(sheets: SheetsClient, spreadsheetId: string): Promise<string[][]> {
+  const meta = await sheets.spreadsheets.get({
+    spreadsheetId,
+    fields: 'sheets.properties.title',
+  });
+  const title = meta.data.sheets?.[0]?.properties?.title;
+  if (!title) throw new Error('Spreadsheet has no tabs');
+
+  const res = await sheets.spreadsheets.values.get({
+    spreadsheetId,
+    // Quote the tab name (escaping ') so names with spaces or symbols parse.
+    range: `'${title.replace(/'/g, "''")}'`,
+  });
+  return (res.data.values as string[][] | null) ?? [];
+}
+
 type RawRow = Record<string, string>;
 
 function sheetToRows(values: string[][]): { headers: string[]; rows: RawRow[] } {
@@ -129,11 +151,7 @@ export const googleSheetsConnector: ConnectorAdapter = {
 
     let values: string[][];
     try {
-      const res = await sheets.spreadsheets.values.get({
-        spreadsheetId: creds.spreadsheetId,
-        range: 'Sheet1',
-      });
-      values = (res.data.values as string[][] | null) ?? [];
+      values = await readFirstTab(sheets, creds.spreadsheetId);
     } catch (err) {
       return {
         rowsSynced: 0,
@@ -167,11 +185,7 @@ export const googleSheetsConnector: ConnectorAdapter = {
     oauth2.setCredentials({ access_token: accessToken });
     const sheets = google.sheets({ version: 'v4', auth: oauth2 });
 
-    const res = await sheets.spreadsheets.values.get({
-      spreadsheetId: creds.spreadsheetId,
-      range: 'Sheet1',
-    });
-    const values = (res.data.values as string[][] | null) ?? [];
+    const values = await readFirstTab(sheets, creds.spreadsheetId);
 
     const { headers, rows } = sheetToRows(values);
     return { columns: headers, sampleRows: rows.slice(0, 3) };
