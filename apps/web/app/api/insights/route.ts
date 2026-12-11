@@ -15,8 +15,10 @@ import {
   type MetricResult,
   type AnomalyCandidate,
 } from '@koora/analytics';
-import { getAIClient, AIRateLimitError, AIAuthError, parseAIError } from '@platform/ai';
+import { getAIClient, AIRateLimitError, AIAuthError, parseAIError, logPrompt } from '@platform/ai';
 import type { ProviderName } from '@platform/ai';
+import type { ChatCompletionMessageParam } from 'openai/resources/chat/completions';
+import { createOrgRedactor } from '@/lib/ai/privacy';
 import { DATE_WINDOW_LABELS, MODEL_LABELS } from '@/lib/widgets/metricFieldOptions';
 import type { WidgetInstance } from '@/lib/widgets/registry';
 
@@ -185,27 +187,36 @@ async function handleExplain(
   if (result.error) return NextResponse.json({ error: result.error }, { status: 400 });
 
   const deptBreakdown = await getDeptBreakdown(organisationId, config);
-  const systemPrompt = await buildExplainSystemPrompt(organisationId, title, config, result, deptBreakdown);
+  const [systemPrompt, redactor] = await Promise.all([
+    buildExplainSystemPrompt(organisationId, title, config, result, deptBreakdown),
+    createOrgRedactor(organisationId),
+  ]);
 
-  const { client, provider } = getAIClient();
+  // F1.5: filter values and labels may name people; the model sees tokens only.
+  const messages: ChatCompletionMessageParam[] = redactor.redactMessages([
+    { role: 'system', content: systemPrompt },
+    { role: 'user', content: 'Explain this metric.' },
+  ]);
+
+  let provider: ReturnType<typeof getAIClient>['provider'] | undefined;
   try {
-    const completion = await client.chat.completions.create({
+    const ai = getAIClient({ containsCustomerData: true });
+    provider = ai.provider;
+    logPrompt('insights.explain', provider.name, messages);
+    const completion = await ai.client.chat.completions.create({
       model: provider.defaultModel,
       max_tokens: 350,
-      messages: [
-        { role: 'system', content: systemPrompt },
-        { role: 'user', content: 'Explain this metric.' },
-      ],
+      messages,
     });
 
     return NextResponse.json({
-      explanation: completion.choices[0]?.message?.content?.trim() ?? '',
+      explanation: redactor.restore(completion.choices[0]?.message?.content?.trim() ?? ''),
       value: result.value,
       formattedValue: result.formattedValue,
       comparison: result.comparison,
     });
   } catch (err) {
-    return aiErrorResponse(err, provider.name);
+    return aiErrorResponse(err, provider?.name ?? 'groq');
   }
 }
 
@@ -256,21 +267,27 @@ async function handleSuggest(organisationId: string, body: { prompt?: string }):
     return NextResponse.json({ error: 'prompt is required for "suggest" mode.' }, { status: 422 });
   }
 
-  const { client, provider } = getAIClient();
+  // F1.5: the prompt is free text and may name people; the model sees tokens only.
+  const redactor = await createOrgRedactor(organisationId);
+  const messages: ChatCompletionMessageParam[] = [
+    { role: 'system', content: buildSuggestSystemPrompt() },
+    { role: 'user', content: redactor.redact(body.prompt) },
+  ];
 
   let raw: string;
+  let provider: ReturnType<typeof getAIClient>['provider'] | undefined;
   try {
-    const completion = await client.chat.completions.create({
+    const ai = getAIClient({ containsCustomerData: true });
+    provider = ai.provider;
+    logPrompt('insights.suggest', provider.name, messages);
+    const completion = await ai.client.chat.completions.create({
       model: provider.defaultModel,
       max_tokens: 400,
-      messages: [
-        { role: 'system', content: buildSuggestSystemPrompt() },
-        { role: 'user', content: body.prompt },
-      ],
+      messages,
     });
-    raw = completion.choices[0]?.message?.content?.trim() ?? '';
+    raw = redactor.restore(completion.choices[0]?.message?.content?.trim() ?? '');
   } catch (err) {
-    return aiErrorResponse(err, provider.name);
+    return aiErrorResponse(err, provider?.name ?? 'groq');
   }
 
   const jsonMatch = raw.match(/\{[\s\S]*\}/);

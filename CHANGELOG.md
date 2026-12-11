@@ -12,11 +12,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   (`CREDENTIALS_KEYS`). `apps/worker/src/scripts/encrypt-credentials.ts` seals existing rows and
   re-seals after a rotation (F1.3).
 - `GET /api/data-sources` no longer sends stored credentials to the browser.
+- AI privacy layer (F1.5): column mapping, Ask Koora and card insights replace names, emails,
+  phone numbers and record IDs with tokens (`[PERSON_1]`, `[EMAIL_1]`…) before a prompt is sent,
+  and restore them in the reply, including token by token in Ask Koora's stream.
+- Prompts carrying customer data no longer fall back to the Gemini free tier;
+  `GEMINI_ALLOW_CUSTOMER_DATA=true` re-enables it for a paid plan. `AI_LOG_PROMPTS=true` logs each
+  prompt as sent, after redaction.
+- Privacy policy: Gemini row and AI section updated to describe the redaction.
 
 ### Added
 - CI pipeline (`.github/workflows/ci.yml`): on every push and pull request to `staging`,
   `production` and `main`, installs with the frozen lockfile, generates the Prisma client, then
   runs type check, lint and tests across the workspace (`pnpm run ci`).
+- Tests for `packages/ai` (20, including a check that prompts built from seed data log no seed
+  names, emails or IDs) and a column-mapper test that sample values reach the model as tokens.
+  Seed person names moved to `packages/db/prisma/seedPeople.ts`.
 - `typecheck` scripts in every package and `test` scripts (Vitest) in `apps/web` and `apps/worker`;
   the two existing test suites now actually run.
 - ESLint 9 flat config for `apps/web` (`next/core-web-vitals` + `next/typescript`), replacing the

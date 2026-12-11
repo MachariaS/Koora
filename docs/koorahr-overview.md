@@ -253,7 +253,7 @@ Needed before inviting customers beyond testers.
 | 3 | Clerk production instance and keys | ⏳ Still on test keys (warning shows in the browser console) |
 | 4 | Rotate API keys and the database password | ⏳ |
 | 5 | Email forwarding for privacy@koorahr.me | ⏳ The address is in the privacy policy |
-| 6 | Gemini fallback: paid key, or turn it off for Google data | ⏳ Free tier may use prompts to improve Google's products, which conflicts with Google's Limited Use rules |
+| 6 | Gemini fallback: paid key, or turn it off for Google data | ✅ Off for every prompt with customer data (F1.5); names, emails and IDs are also redacted before any AI call |
 | 7 | Terms of service page | ⏳ |
 | 8 | Namecheap auto-renew for koorahr.me | ⏳ |
 | 9 | Merge `staging` into `main` | ⏳ |

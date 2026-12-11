@@ -136,6 +136,8 @@ All secrets live in environment files. The table below shows every key, where to
 | `AI_PROVIDER` | `groq` \| `gemini` \| `ollama` (default: `groq`) | ✅ |
 | `GROQ_API_KEY` | [console.groq.com](https://console.groq.com) — free, no card | ✅ |
 | `GEMINI_API_KEY` | [ai.google.dev](https://ai.google.dev) — free tier | Optional |
+| `GEMINI_ALLOW_CUSTOMER_DATA` | `false` (default). `true` only on a paid Gemini plan; otherwise prompts with customer data never go to Gemini | Optional |
+| `AI_LOG_PROMPTS` | `true` logs each prompt as sent, after redaction. Local debugging only | Optional |
 | `OLLAMA_BASE_URL` | `http://localhost:11434/v1` when running locally | If using Ollama |
 | `OLLAMA_MODEL` | `llama3.2` (8GB RAM) or `llama3.1` (16GB+) | If using Ollama |
 | `OLLAMA_FAST_MODEL` | `llama3.2:1b` (8GB RAM) or `llama3.2` (16GB+) | If using Ollama |
@@ -157,6 +159,12 @@ AI_PROVIDER=groq    # default — free, 30 RPM, fast LPU inference
 AI_PROVIDER=gemini  # fallback — free, 10 RPM, 1M token context
 AI_PROVIDER=ollama  # enterprise — self-hosted, no rate limits, data stays local
 ```
+
+**Privacy layer.** Before a prompt with customer data leaves Koora, `createRedactor()` in
+`packages/ai/src/privacy.ts` swaps names, emails, phone numbers and record IDs for tokens such as
+`[PERSON_1]`, and `restore()` puts the real values back in the reply. Such prompts never fall back
+to the Gemini free tier: `callWithFallback` treats every prompt as customer data unless told
+otherwise, and `getAIClient({ containsCustomerData: true })` uses Groq when `AI_PROVIDER=gemini`.
 
 **Automatic fallback:** When using Groq, if a rate limit (429) is hit the request automatically retries on Gemini. On Ollama there is no fallback (enterprise deployments are assumed to have capacity).
 

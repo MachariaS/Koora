@@ -1,4 +1,10 @@
-import { callWithFallback, withRetry, getModel } from '@platform/ai';
+import {
+  callWithFallback,
+  withRetry,
+  getModel,
+  createRedactor,
+  redactSampleValues,
+} from '@platform/ai';
 
 const CANONICAL_FIELDS: Record<string, string> = {
   fullName: 'The employee full name (first + last)',
@@ -35,6 +41,7 @@ ${CANONICAL_LIST}
 
 Rules:
 - Use sample values to infer meaning when the column name is ambiguous
+- Personal details in samples are replaced with tokens: [PERSON_n] is a person's name, [EMAIL_n] an email address, [PHONE_n] a phone number, [ID_n] a record ID
 - Set canonicalField to null if there is no reasonable match
 - Set confidence between 0.0 (no match) and 1.0 (exact match)
 - reasoning must be a single concise sentence
@@ -84,8 +91,13 @@ async function mapBatch(
 ): Promise<MappingResult[]> {
   const model = getModel('fast');
 
+  // F1.5: sample values can be real names and emails; the model only sees tokens.
+  const redactor = createRedactor();
   const userMessage = JSON.stringify(
-    batch.map((col) => ({ sourceField: col.name, samples: col.sampleValues.slice(0, 3) })),
+    batch.map((col) => ({
+      sourceField: col.name,
+      samples: redactSampleValues(redactor, col.name, col.sampleValues.slice(0, 3)),
+    })),
   );
 
   const start = Date.now();
@@ -99,6 +111,8 @@ async function mapBatch(
           model,
           maxTokens: 2048,
           systemPrompt: SYSTEM_PROMPT,
+          containsCustomerData: true,
+          source: 'columnMapper',
         }),
       { maxAttempts: 2 },
     );
@@ -120,7 +134,10 @@ async function mapBatch(
     `[columnMapper] org=${organisationId} model=${model} columns=${batch.length} mapped=${mapped} latency=${latencyMs}ms`,
   );
 
-  return parsed;
+  return parsed.map((r) => ({
+    ...r,
+    reasoning: typeof r.reasoning === 'string' ? redactor.restore(r.reasoning) : r.reasoning,
+  }));
 }
 
 const BATCH_SIZE = 50;

@@ -278,7 +278,8 @@ Stop after <feature ID> and summarise what changed and what is left.
 | F1.1 CI pipeline | Done; branch protection deferred (see below) |
 | F1.2 Error tracking and uptime | Deferred (see below) |
 | F1.3 Encrypt connector credentials | Done; live in production 11 Dec 2026 |
-| F1.5 AI privacy layer | Next |
+| F1.5 AI privacy layer | Done on `staging` 11 Dec 2026; not yet in production |
+| F1.6 Test coverage for the core paths | Next |
 
 ## Not shipped yet: come back to these
 
@@ -293,4 +294,6 @@ Items skipped or left unfinished, so nothing gets lost. Remove a row when it shi
 | End-to-end test of encryption against a local database | F1.3 | Local Postgres and Docker weren't running | Start Docker, connect a source locally, run the script, confirm sync |
 | Heroku one-off dynos do nothing | F1.3 | `heroku run` and `run:detached` go from starting to complete in milliseconds with no output, even for `echo` | Check Heroku support / container stack settings; scripts run from a laptop meanwhile |
 | Vercel Preview key covers only `staging` | F1.3 | CLI needed a branch for Preview | Add `CREDENTIALS_KEYS` for all Preview branches in the Vercel dashboard if other branches get previews |
-
+| Live check of the AI privacy layer | F1.5 | Proven by unit tests with seed data only; local Postgres was down, so Ask Koora and card insights weren't run end to end | Run web locally with `AI_LOG_PROMPTS=true`, ask Ask Koora about a seeded employee by name and email, confirm the log shows only tokens and the reply shows the real name |
+| Names the redactor can't know | F1.5 | Free text is checked against the organisation's own employee, candidate and user names; a person who isn't in Koora (an outside manager, a referee) is sent as typed. Unlabelled columns only swap "First Last"-shaped values | A small name-detection model, or a self-hosted model (Phase 5), if a customer needs a stronger guarantee |
+| No Gemini fallback for customer data | F1.5 | When Groq is rate-limited, Ask Koora, insights and column mapping now fail ("AI is busy") instead of using Gemini | Move to a paid Gemini plan (then `GEMINI_ALLOW_CUSTOMER_DATA=true`) or a paid Groq tier if the limits bite |

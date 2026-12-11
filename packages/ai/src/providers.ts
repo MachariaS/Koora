@@ -69,3 +69,14 @@ export function getActiveProviderName(): ProviderName {
 export function getActiveProvider(): ProviderConfig {
   return PROVIDERS[getActiveProviderName()];
 }
+
+/**
+ * Whether a prompt carrying customer data may go to this provider. The Gemini
+ * free tier may use prompts to improve Google's models, so customer data is
+ * kept off it unless GEMINI_ALLOW_CUSTOMER_DATA=true (set that only on a paid
+ * Gemini plan with data-use terms that allow it).
+ */
+export function allowsCustomerData(provider: ProviderName): boolean {
+  if (provider !== 'gemini') return true;
+  return process.env.GEMINI_ALLOW_CUSTOMER_DATA === 'true';
+}

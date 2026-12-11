@@ -10,6 +10,8 @@ import {
   OfferStatus,
 } from '@prisma/client';
 
+import { FIRST_NAMES, LAST_NAMES, CANDIDATE_NAMES } from './seedPeople';
+
 const prisma = new PrismaClient();
 
 // ── Date helpers ──────────────────────────────────────────────────────────────
@@ -31,18 +33,6 @@ function dateDaysAgo(days: number): Date {
 }
 
 // ── Employee data pools ──────────────────────────────────────────────────────
-
-const FIRST_NAMES = [
-  'Alice', 'Bob', 'Carol', 'David', 'Grace', 'Brian', 'Faith', 'Kevin', 'Mercy', 'Peter',
-  'Lucy', 'James', 'Ann', 'Daniel', 'Joyce', 'Samuel', 'Esther', 'Michael', 'Susan', 'Joseph',
-  'Ruth', 'Patrick', 'Diana', 'Eric', 'Beatrice',
-];
-
-const LAST_NAMES = [
-  'Kamau', 'Omondi', 'Njeri', 'Mwangi', 'Wanjiru', 'Otieno', 'Achieng', 'Kiprotich', 'Wafula',
-  'Cheruiyot', 'Nyambura', 'Kibet', 'Adhiambo', 'Maina', 'Wambui', 'Korir', 'Mutua', 'Akinyi',
-  'Njoroge', 'Macharia',
-];
 
 const DEPARTMENTS = ['Engineering', 'Sales', 'Product', 'Marketing', 'People'];
 // Weighted picks: Engineering x3, Sales x2, Product x2, Marketing x1, People x1
@@ -114,15 +104,6 @@ function startMonthsAgoFor(i: number): number {
 }
 
 // ── Candidate / application data ─────────────────────────────────────────────
-
-const CANDIDATE_NAMES = [
-  'Wanjiku Kariuki', 'Brian Otieno', 'Faith Mumbi', 'Kevin Macharia', 'Linda Achieng',
-  'Tom Kiplagat', 'Susan Wairimu', 'Eric Mwendwa', 'Diana Chebet', 'Patrick Owino',
-  'Mercy Nduta', 'James Korir', 'Grace Wanjala', 'Daniel Kiptoo', 'Esther Nyong',
-  'Victor Mbugua', 'Caroline Atieno', 'Henry Wekesa', 'Christine Auma', 'Dennis Kiprono',
-  'Agnes Wangari', 'Stephen Otiende', 'Winnie Chepkemoi', 'Charles Njoroge', 'Florence Adoyo',
-  'Robert Kiplimo',
-];
 
 const SOURCES = ['LinkedIn', 'Referral', 'Indeed', 'Company Website', 'LinkedIn'];
 

@@ -8,7 +8,9 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // ── Mock @platform/ai so no real calls are made ───────────────────────────────
 
-vi.mock('@platform/ai', () => ({
+vi.mock('@platform/ai', async (importOriginal) => ({
+  // Keep the real privacy layer (createRedactor, redactSampleValues).
+  ...(await importOriginal<typeof import('@platform/ai')>()),
   callWithFallback: vi.fn(),
   withRetry: vi.fn().mockImplementation((fn: () => unknown) => fn()),
   getModel: vi.fn().mockReturnValue('llama-3.1-8b-instant'),
@@ -159,5 +161,31 @@ describe('suggestColumnMappings()', () => {
 
     expect(result[0]?.canonicalField).toBeNull();
     expect(result[0]?.confidence).toBe(0);
+  });
+
+  it('sends no seed names, emails or IDs to the model, and restores tokens in reasoning', async () => {
+    const seedColumns = [
+      { name: 'emp_name', sampleValues: ['Alice Kamau', 'Bob Omondi', 'Carol Njeri'] },
+      { name: 'work_email', sampleValues: ['alice.kamau.1@acme.com', 'bob.omondi.2@acme.com', ''] },
+      { name: 'employee_id', sampleValues: ['EMP-0001', 'EMP-0002', 'EMP-0003'] },
+      { name: 'col_7', sampleValues: ['Wanjiku Kariuki', 'Brian Otieno', 'Faith Mumbi'] },
+      { name: 'dept', sampleValues: ['Engineering', 'Sales', 'People'] },
+    ];
+    mockCallWithFallback.mockResolvedValueOnce(
+      validResponse([
+        { sourceField: 'emp_name', canonicalField: 'fullName', confidence: 0.9, reasoning: 'Values like [PERSON_1] are names' },
+      ]),
+    );
+
+    const result = await suggestColumnMappings({ sourceColumns: seedColumns, organisationId: 'org-test' });
+
+    const call = mockCallWithFallback.mock.calls[0]![0];
+    const prompt = JSON.stringify(call.messages);
+    for (const leak of ['Alice', 'Kamau', 'Omondi', 'Njeri', 'Wanjiku', 'Kariuki', 'Otieno', 'Mumbi', '@acme.com', 'EMP-000']) {
+      expect(prompt).not.toContain(leak);
+    }
+    expect(prompt).toContain('Engineering');
+    expect(call.containsCustomerData).toBe(true);
+    expect(result[0]?.reasoning).toBe('Values like Alice Kamau are names');
   });
 });

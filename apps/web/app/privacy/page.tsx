@@ -7,7 +7,7 @@ export const metadata: Metadata = {
   description: 'How Koora collects, uses, shares and protects personal data.',
 };
 
-const EFFECTIVE_DATE = '9 December 2026';
+const EFFECTIVE_DATE = '11 December 2026';
 const CONTACT_EMAIL = 'privacy@koorahr.me';
 
 function Section({ id, title, children }: { id: string; title: string; children: React.ReactNode }) {
@@ -29,7 +29,7 @@ const SUBPROCESSORS: [string, string, string][] = [
   ['Heroku (Salesforce)', 'Database, background processing and job queue', 'European Union'],
   ['Cloudflare R2', 'Storage of uploaded files', 'Cloudflare network'],
   ['Groq', 'AI processing for column mapping and Ask Koora', 'United States'],
-  ['Google (Gemini API)', 'Backup AI processing when Groq is unavailable', 'United States'],
+  ['Google (Gemini API)', 'Backup AI processing when Groq is unavailable, only for requests that carry no customer data', 'United States'],
   ['Google (Sheets API)', 'Reading spreadsheets you choose to connect', 'Google network'],
 ];
 
@@ -143,6 +143,10 @@ export default function PrivacyPage() {
             ask in Ask Koora. For column mapping we send the column headers and a small sample of values from the
             file or sheet. For Ask Koora we send your question and the relevant summary metrics. We process
             this through provider APIs to return a result to you, and we do not use your data to train AI models.
+          </p>
+          <p>
+            Before anything is sent, we replace people&rsquo;s names, email addresses, phone numbers and record IDs
+            with placeholders such as [PERSON_1], and put the real values back only when the answer reaches you.
           </p>
         </Section>
 

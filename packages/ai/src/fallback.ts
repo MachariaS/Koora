@@ -1,7 +1,8 @@
 import type { ChatCompletionMessageParam } from 'openai/resources/chat/completions';
 import { getAIClient, getClientForProvider } from './client';
 import { AIRateLimitError, AIProviderError, parseAIError } from './errors';
-import { getActiveProviderName } from './providers';
+import { allowsCustomerData, getActiveProviderName } from './providers';
+import { logPrompt } from './privacy';
 
 export async function withFallback<T>(
   primaryFn: () => Promise<T>,
@@ -35,10 +36,25 @@ export interface CallWithFallbackParams {
   maxTokens?: number;
   stream?: false;
   systemPrompt?: string;
+  /**
+   * Whether the prompt carries customer data. Defaults to true: such prompts
+   * never fall back to the Gemini free tier. Pass false only for prompts with
+   * no customer data at all.
+   */
+  containsCustomerData?: boolean;
+  /** Label for prompt logs (AI_LOG_PROMPTS=true). */
+  source?: string;
 }
 
 export async function callWithFallback(params: CallWithFallbackParams): Promise<string> {
-  const { messages, model, maxTokens = 1024, systemPrompt } = params;
+  const {
+    messages,
+    model,
+    maxTokens = 1024,
+    systemPrompt,
+    containsCustomerData = true,
+    source = 'callWithFallback',
+  } = params;
 
   const activeProvider = getActiveProviderName();
 
@@ -52,11 +68,13 @@ export async function callWithFallback(params: CallWithFallbackParams): Promise<
   const callProvider = async (providerName: 'groq' | 'gemini' | 'ollama'): Promise<string> => {
     const { client, provider } = getClientForProvider(providerName);
     const resolvedModel = model ?? provider.defaultModel;
+    const outgoing = buildMessages();
+    logPrompt(source, providerName, outgoing);
 
     try {
       const response = await client.chat.completions.create({
         model: resolvedModel,
-        messages: buildMessages(),
+        messages: outgoing,
         max_tokens: maxTokens,
         stream: false,
       });
@@ -69,6 +87,10 @@ export async function callWithFallback(params: CallWithFallbackParams): Promise<
 
   if (activeProvider === 'ollama') {
     return callProvider('ollama');
+  }
+
+  if (containsCustomerData && !allowsCustomerData('gemini')) {
+    return callProvider('groq');
   }
 
   return withFallback(

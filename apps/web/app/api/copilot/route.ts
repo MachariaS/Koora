@@ -18,8 +18,10 @@ import {
   AIRateLimitError,
   AIAuthError,
   parseAIError,
+  logPrompt,
 } from '@platform/ai';
 import type { ChatCompletionMessageParam } from 'openai/resources/chat/completions';
+import { createOrgRedactor } from '@/lib/ai/privacy';
 
 // ── Build system prompt with live metrics ─────────────────────────────────────
 
@@ -151,8 +153,11 @@ export async function POST(request: NextRequest) {
     .slice(-MAX_HISTORY)
     .map((m) => ({ role: m.role, content: m.content.slice(0, MAX_MSG_LEN) }));
 
-  const systemPrompt = await buildSystemPrompt(user.organisationId);
-  const { client, provider } = getAIClient();
+  const [systemPrompt, redactor] = await Promise.all([
+    buildSystemPrompt(user.organisationId),
+    createOrgRedactor(user.organisationId),
+  ]);
+  const { client, provider } = getAIClient({ containsCustomerData: true });
 
   const history: ChatCompletionMessageParam[] = [
     ...conversationHistory.map(
@@ -173,10 +178,12 @@ export async function POST(request: NextRequest) {
     history.shift();
   }
 
-  const messages: ChatCompletionMessageParam[] = [
+  // F1.5: names, emails and IDs typed by the user become tokens; the reply is restored below.
+  const messages = redactor.redactMessages([
     { role: 'system', content: systemPrompt },
     ...history,
-  ];
+  ]);
+  logPrompt('copilot', provider.name, messages);
 
   const encoder = new TextEncoder();
 
@@ -191,14 +198,18 @@ export async function POST(request: NextRequest) {
         });
 
         let fullText = '';
+        const restorer = redactor.streamRestorer();
+        const emit = (text: string) => {
+          if (!text) return;
+          fullText += text;
+          controller.enqueue(sseEncode(encoder, { type: 'chunk', content: text }));
+        };
 
         for await (const chunk of stream) {
           const delta = chunk.choices[0]?.delta?.content;
-          if (delta) {
-            fullText += delta;
-            controller.enqueue(sseEncode(encoder, { type: 'chunk', content: delta }));
-          }
+          if (delta) emit(restorer.push(delta));
         }
+        emit(restorer.flush());
 
         const widgetAction = extractWidgetAction(fullText);
         if (widgetAction) {

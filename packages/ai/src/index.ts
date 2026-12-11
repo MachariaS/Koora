@@ -1,4 +1,12 @@
 export { getAIClient, getClientForProvider, clearClientCache } from './client';
+export type { AIClientOptions } from './client';
+export {
+  createRedactor,
+  redactSampleValues,
+  looksLikePersonName,
+  logPrompt,
+} from './privacy';
+export type { Redactor, RedactorOptions, StreamRestorer, TokenKind } from './privacy';
 export { MODELS, getModel } from './models';
 export {
   AIProviderError,
@@ -17,5 +25,6 @@ export {
   PROVIDERS,
   getActiveProvider,
   getActiveProviderName,
+  allowsCustomerData,
 } from './providers';
 export type { ProviderConfig, ProviderName } from './providers';

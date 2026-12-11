@@ -121,6 +121,7 @@ heroku logs --tail -a koora-worker        # look for "[worker] started"
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | From Google Cloud |
 | `CREDENTIALS_KEYS` | Same value as Heroku (see "Connector credential encryption") |
 | `AI_PROVIDER`, `GROQ_API_KEY`, `GEMINI_API_KEY` | Production keys |
+| `GEMINI_ALLOW_CUSTOMER_DATA` | Leave unset (see "AI privacy") |
 
 Get Heroku's URLs with `heroku config:get DATABASE_URL -a koora-worker` (and the same for `REDIS_URL`).
 
@@ -172,6 +173,21 @@ The script is safe to rerun; it skips rows already sealed with the current key. 
 **Rotating the key:** put a new key first and keep the old one after it, as in `2:<new>,1:<old>`. Set that on Heroku and Vercel and redeploy. Run the script again to re-seal every row with key 2, then remove `1:<old>` from both places.
 
 ---
+
+## AI privacy
+
+Every AI call that carries customer data (column mapping, Ask Koora, card insights) goes through
+the privacy layer in `packages/ai/src/privacy.ts`:
+
+- Names, emails, phone numbers and record IDs are swapped for tokens such as `[PERSON_1]` before
+  the prompt leaves Koora, and swapped back in the reply. Ask Koora and card insights load the
+  organisation's employee, candidate and user names to catch them in free text; column mapping
+  swaps sample values from name columns and name-shaped values.
+- Such prompts never go to the Gemini free tier, which may use prompts to improve Google's models.
+  If Groq is rate-limited the request fails instead of falling back. Set
+  `GEMINI_ALLOW_CUSTOMER_DATA=true` only after moving to a paid Gemini plan whose terms allow it.
+- To see exactly what is sent, run locally with `AI_LOG_PROMPTS=true`; each prompt is logged after
+  redaction. Leave it unset in production.
 
 ## Continuous integration
 
