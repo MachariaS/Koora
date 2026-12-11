@@ -1,6 +1,21 @@
 # Koora — People Analytics Platform
 
-Koora is a people analytics platform for HR directors and CHROs. It connects to every HR data source you use — CSV uploads, Greenhouse, BambooHR, Google Sheets — and turns scattered people data into an analytics canvas your team actually uses, powered by free AI inference.
+Koora is a people analytics platform for HR teams and leadership at small and mid-sized companies. Connect your HR data (CSV/XLSX uploads, Google Sheets, Greenhouse, Airtable), let AI map messy columns, and get a dashboard of headcount, hiring and attrition you can question in plain English.
+
+**Live:** [koorahr.me](https://koorahr.me) · **Status:** early access, not yet charging · **Privacy:** [koorahr.me/privacy](https://koorahr.me/privacy)
+
+> 📘 **Start here:** [docs/koorahr-overview.md](docs/koorahr-overview.md) is the single reference: product requirements, live features, stack, infrastructure and costs, documentation status, launch checklist and roadmap.
+
+---
+
+## What's live
+
+- **Data sources:** CSV/XLSX upload (up to 4 MB), Google Sheets, Greenhouse, Airtable. Rename, download as CSV, sync, or delete any source.
+- **Import pipeline:** column detection → AI-suggested mapping → review → background import with a per-row error log.
+- **Dashboards:** KPIs (headcount, hires, attrition, time to fill, offer acceptance), charts, drag-and-resize canvas, templates, date filters, Custom Metric Cards.
+- **AI:** Ask Koora chat, Explain/Suggest on metric cards, AI column mapping, weekly anomaly scan.
+
+Coming next: BambooHR, scheduled syncs, team roles, exports, billing. See the [roadmap](docs/roadmap.md).
 
 ---
 
@@ -8,12 +23,14 @@ Koora is a people analytics platform for HR directors and CHROs. It connects to 
 
 | Layer | Technology |
 |-------|-----------|
-| Frontend | Next.js 15 (App Router), React 18, Tailwind CSS |
-| Auth | Clerk (email + social login) |
+| Frontend + API | Next.js 15 (App Router), React 18, Tailwind CSS, Recharts |
+| Auth | Clerk (email + Google sign-in) |
 | Background jobs | BullMQ + Redis |
 | Database | PostgreSQL via Prisma ORM |
-| AI inference | Groq (primary) → Gemini (fallback) → Ollama (enterprise) |
+| File storage | Local disk in dev; Cloudflare R2 (S3-compatible) in production |
+| AI inference | Groq (primary) → Gemini (fallback) → Ollama (self-hosted) |
 | Monorepo | Turborepo + pnpm workspaces |
+| Hosting | Vercel (web) · Heroku EU (worker, Postgres, Redis) · Cloudflare R2 (files) |
 | Local infra | Docker Compose (Postgres + Redis) |
 
 ---
@@ -26,11 +43,13 @@ apps/
   worker/           # BullMQ background job processor
 packages/
   ai/               # Provider-agnostic AI layer (Groq / Gemini / Ollama)
-  analytics/        # KPI and metric query functions
-  connectors/       # Data source adapters (Greenhouse, Google Sheets)
-  db/               # Prisma schema, client, and migrations
+  analytics/        # Metric registry, query engine, insights
+  connectors/       # Data source adapters (Greenhouse, Google Sheets, Airtable)
+  db/               # Prisma schema, client, and seed
+  storage/          # Import file storage (local disk or S3/R2)
   types/            # Shared TypeScript types
   ui/               # Shared UI components
+docs/               # Overview, architecture, deployment, roadmap
 docker-compose.yml  # PostgreSQL + Redis for local development
 scripts/
   test-ai.ts        # AI provider smoke test
@@ -42,7 +61,7 @@ scripts/
 
 ### Prerequisites
 
-- Node.js 20+
+- Node.js 22+
 - pnpm 9+
 - Docker Desktop
 
@@ -109,7 +128,10 @@ All secrets live in environment files. The table below shows every key, where to
 | `REDIS_URL` | Docker Compose default: `redis://localhost:6379` | ✅ |
 | `GOOGLE_CLIENT_ID` | Google Cloud Console → APIs & Services → Credentials | For Google Sheets |
 | `GOOGLE_CLIENT_SECRET` | Google Cloud Console → APIs & Services → Credentials | For Google Sheets |
-| `NEXT_PUBLIC_APP_URL` | `http://localhost:3000` in dev | ✅ |
+| `NEXT_PUBLIC_APP_URL` | `http://localhost:3000` in dev; `https://koorahr.me` in production | ✅ |
+| `REDIS_TLS_INSECURE` | `true` for Heroku Key-Value Store | Production |
+| `STORAGE_DRIVER` | `local` (default) or `s3` | Production: `s3` |
+| `S3_BUCKET_NAME`, `AWS_REGION`, `S3_ENDPOINT`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | Cloudflare R2 → bucket + API token (Object Read & Write). `AWS_REGION=auto` for R2 | When `STORAGE_DRIVER=s3` |
 | `AI_PROVIDER` | `groq` \| `gemini` \| `ollama` (default: `groq`) | ✅ |
 | `GROQ_API_KEY` | [console.groq.com](https://console.groq.com) — free, no card | ✅ |
 | `GEMINI_API_KEY` | [ai.google.dev](https://ai.google.dev) — free tier | Optional |
@@ -119,7 +141,9 @@ All secrets live in environment files. The table below shows every key, where to
 
 ### `apps/worker/.env`
 
-Same AI and database keys as above. The worker does not need Clerk or Google OAuth keys.
+The same database, Redis, storage and AI keys as above, plus `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` and `NEXT_PUBLIC_APP_URL`: the worker refreshes Google tokens when it syncs Google Sheets. It does not need Clerk keys.
+
+`STORAGE_DRIVER` must match the web app. `local` only works when both run on the same machine.
 
 ---
 
@@ -141,6 +165,8 @@ AI_PROVIDER=ollama  # enterprise — self-hosted, no rate limits, data stays loc
 |---------|-------|-----------|
 | Column mapping (CSV/XLSX import) | Worker job | Fast (1B–8B) |
 | Copilot chat on dashboard | `/api/copilot` SSE stream | Default (8B–70B) |
+| Explain / Suggest on metric cards | `/api/insights` | Default |
+| Weekly anomaly scan | Worker job, Mondays 06:00 | Default |
 
 ### Free tier capacity (monthly)
 
@@ -182,18 +208,19 @@ AI_PROVIDER=ollama pnpm test:ai
 |-----------|----------------|--------|
 | CSV / XLSX upload | File upload in the UI | ✅ Live |
 | Greenhouse | API key (user provides their own) | ✅ Live |
-| Google Sheets | OAuth 2.0 (Google Cloud Console credentials required) | ✅ Live |
-| BambooHR | API key | Planned |
-| Lever | API key | Planned |
-| Workday | Enterprise SOAP/REST | Planned |
+| Google Sheets | OAuth 2.0, read-only; paste the sheet link or ID; reads the first tab | ✅ Live |
+| Airtable | Personal access token; pick base and table | ✅ Live |
+| BambooHR | Subdomain + API key | Planned |
+| Lever | OAuth 2.0 | Planned |
+| Workday | RaaS API | Planned |
 
 ### Google Sheets setup (one-time)
 
 1. [console.cloud.google.com](https://console.cloud.google.com) → create project → enable **Google Sheets API**
 2. **APIs & Services → Credentials → Create OAuth 2.0 Client ID** (Web application)
-3. Authorised redirect URI: `http://localhost:3000/api/connectors/google/callback`
-4. Copy Client ID + Secret into `apps/web/.env.local`
-5. **OAuth consent screen** → add your email as a test user
+3. Authorised redirect URIs: `http://localhost:3000/api/connectors/google/callback` (dev) and `https://koorahr.me/api/connectors/google/callback` (production)
+4. Copy Client ID + Secret into `apps/web/.env.local` and `apps/worker/.env`
+5. **Google Auth Platform → Audience** → add testers' emails as test users while the app is unverified
 
 ---
 
@@ -232,8 +259,10 @@ The worker (`apps/worker`) processes BullMQ jobs:
 | Job | Trigger | What it does |
 |-----|---------|-------------|
 | `parseImport` | File upload | Parses CSV/XLSX, AI column mapping |
+| `detectColumns` | Connector connected | Reads columns and sample rows from a connected source |
 | `processImport` | User confirms mapping | Upserts employee records |
-| `connectorSync` | Manual or scheduled | Pulls data from Greenhouse / Google Sheets |
+| `connectorSync` | User clicks Sync | Pulls data from Greenhouse / Google Sheets / Airtable |
+| `anomalyScan` | Every Monday 06:00 | Detects unusual metric changes (logged only for now) |
 
 ```bash
 # Run worker in dev (auto-restarts on file changes)
@@ -244,9 +273,28 @@ pnpm --filter worker dev
 
 ## Deployment
 
-Web on Vercel; worker, Postgres and Redis on Heroku; import files on Cloudflare R2.
+Web on Vercel; worker, Postgres and Redis on Heroku; import files on Cloudflare R2. All in Europe (Dublin).
+
+```bash
+git push origin staging                 # save work
+git push origin staging:production      # deploy web (Vercel builds the production branch)
+git push heroku staging:main            # deploy worker (Heroku builds from heroku.yml)
+```
+
 See [docs/deployment.md](docs/deployment.md) for the accounts needed and step-by-step setup.
 
 ## Roadmap
 
-Planned features, including employee feedback surveys and organisation health, are in [docs/roadmap.md](docs/roadmap.md).
+Planned features, including employee feedback surveys and organisation health, are in [docs/roadmap.md](docs/roadmap.md). The open launch checklist is in [docs/koorahr-overview.md](docs/koorahr-overview.md#9-launch-checklist-open-items).
+
+## Documentation
+
+| Document | What's in it |
+|---|---|
+| [docs/koorahr-overview.md](docs/koorahr-overview.md) | Everything in one place: PRD, features, stack, costs, status, roadmap |
+| [docs/architecture.md](docs/architecture.md) | How the web app, worker and database fit together |
+| [docs/getting-started.md](docs/getting-started.md) | Short orientation for new developers |
+| [docs/deployment.md](docs/deployment.md) | Hosting setup and costs |
+| [docs/roadmap.md](docs/roadmap.md) | Planned features in priority order |
+| [packages/ai/README.md](packages/ai/README.md) | The AI provider layer |
+| [CHANGELOG.md](CHANGELOG.md) | Release history |
