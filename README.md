@@ -129,6 +129,7 @@ All secrets live in environment files. The table below shows every key, where to
 | `GOOGLE_CLIENT_ID` | Google Cloud Console → APIs & Services → Credentials | For Google Sheets |
 | `GOOGLE_CLIENT_SECRET` | Google Cloud Console → APIs & Services → Credentials | For Google Sheets |
 | `NEXT_PUBLIC_APP_URL` | `http://localhost:3000` in dev; `https://koorahr.me` in production | ✅ |
+| `CREDENTIALS_KEYS` | `1:` followed by the output of `openssl rand -base64 32`; same value in web and worker | ✅ |
 | `REDIS_TLS_INSECURE` | `true` for Heroku Key-Value Store | Production |
 | `STORAGE_DRIVER` | `local` (default) or `s3` | Production: `s3` |
 | `S3_BUCKET_NAME`, `AWS_REGION`, `S3_ENDPOINT`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | Cloudflare R2 → bucket + API token (Object Read & Write). `AWS_REGION=auto` for R2 | When `STORAGE_DRIVER=s3` |
@@ -141,7 +142,7 @@ All secrets live in environment files. The table below shows every key, where to
 
 ### `apps/worker/.env`
 
-The same database, Redis, storage and AI keys as above, plus `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` and `NEXT_PUBLIC_APP_URL`: the worker refreshes Google tokens when it syncs Google Sheets. It does not need Clerk keys.
+The same database, Redis, storage and AI keys as above, plus `CREDENTIALS_KEYS`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` and `NEXT_PUBLIC_APP_URL`: the worker refreshes Google tokens when it syncs Google Sheets. It does not need Clerk keys.
 
 `STORAGE_DRIVER` must match the web app. `local` only works when both run on the same machine.
 

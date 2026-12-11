@@ -1,6 +1,6 @@
 import { auth } from '@clerk/nextjs/server';
 import { NextRequest, NextResponse } from 'next/server';
-import { airtableConnector } from '@koora/connectors';
+import { airtableConnector, encryptCredentials } from '@koora/connectors';
 import { prisma } from '@koora/db';
 import { airtableConnectSchema, parseBody } from '@/lib/validation';
 
@@ -31,7 +31,7 @@ export async function POST(request: NextRequest) {
       name: name || 'Airtable',
       kind: 'AIRTABLE',
       status: 'ACTIVE',
-      credentials: result.credentials as Record<string, string>,
+      credentials: encryptCredentials(result.credentials, user.organisationId),
     },
   });
 

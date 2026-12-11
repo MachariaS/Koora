@@ -5,6 +5,7 @@ import type {
   ApplicationStatus,
 } from '@prisma/client';
 import type { ConnectorAdapter, ConnectionResult, SyncResult } from '../types';
+import { decryptCredentials } from '../lib/credentials';
 
 // ── Greenhouse API types ───────────────────────────────────────────────────────
 
@@ -144,7 +145,7 @@ export const greenhouseConnector: ConnectorAdapter = {
   },
 
   async sync(dataSource: DataSource, prisma: PrismaClient): Promise<SyncResult> {
-    const { apiKey } = dataSource.credentials as unknown as GreenhouseCredentials;
+    const { apiKey } = decryptCredentials<GreenhouseCredentials>(dataSource.credentials, dataSource.organisationId);
     const organisationId = dataSource.organisationId;
     let rowsSynced = 0;
     let rowsFailed = 0;

@@ -275,5 +275,20 @@ Stop after <feature ID> and summarise what changed and what is left.
 
 | Feature | Status |
 |---|---|
-| F1.1 CI pipeline | Done (branch protection pending) |
-| F1.2 Error tracking and uptime | Next |
+| F1.1 CI pipeline | Done; branch protection deferred (see below) |
+| F1.2 Error tracking and uptime | Deferred (see below) |
+| F1.3 Encrypt connector credentials | Code done; production rollout pending (see below) |
+| F1.5 AI privacy layer | Next |
+
+## Not shipped yet: come back to these
+
+Items skipped or left unfinished, so nothing gets lost. Remove a row when it ships.
+
+| Item | From | Why it was left | What finishing it takes |
+|---|---|---|---|
+| Branch protection on `production` | F1.1 | Would block the current direct-push workflow; needs your decision | GitHub → Settings → Branches: require the **Type check, lint, test** check on `production` (and `staging` once work goes through PRs) |
+| Sentry error tracking (web and worker) | F1.2 | Skipped on 11 Dec 2026 to move on to security work | Sentry project, DSN in Vercel and Heroku, org ID and job name tags, no personal data in payloads |
+| Uptime check on `/api/health` | F1.2 | Skipped with Sentry | External monitor (e.g. UptimeRobot or Better Stack free tier) with email alert |
+| Credential encryption rollout | F1.3 | Needs production keys set and a data migration run on the live database | Follow "Connector credential encryption" in deployment.md: set `CREDENTIALS_KEYS` on Heroku and Vercel, deploy, run `encrypt-credentials.ts --dry-run` then for real, test a sync on each connector |
+| End-to-end test of encryption against a database | F1.3 | Local Postgres and Docker weren't running | Start Docker, connect a source locally, run the script, confirm sync |
+

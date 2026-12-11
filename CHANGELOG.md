@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Security
+- Connector credentials (Google OAuth tokens, Greenhouse and Airtable API keys) are encrypted at
+  rest with AES-256-GCM, bound to the organisation, with versioned keys for rotation
+  (`CREDENTIALS_KEYS`). `apps/worker/src/scripts/encrypt-credentials.ts` seals existing rows and
+  re-seals after a rotation (F1.3).
+- `GET /api/data-sources` no longer sends stored credentials to the browser.
+
 ### Added
 - CI pipeline (`.github/workflows/ci.yml`): on every push and pull request to `staging`,
   `production` and `main`, installs with the frozen lockfile, generates the Prisma client, then

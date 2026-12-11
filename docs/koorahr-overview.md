@@ -205,7 +205,7 @@ Every query is scoped to the signed-in user's organisation.
 - **CSV export:** cells starting with `=`, `+`, `-` or `@` are escaped to block formula injection.
 - **Google access:** read-only Sheets scope; OAuth state is signed to prevent forgery.
 - **Transport and storage:** HTTPS everywhere; hosting providers encrypt data at rest.
-- **Gap:** connector credentials (Google tokens, Greenhouse and Airtable keys) are stored as plain JSON in the database. They should be encrypted by the app before launch.
+- **Connector credentials** (Google tokens, Greenhouse and Airtable keys) are sealed by the app with AES-256-GCM, bound to the organisation, with key rotation (`CREDENTIALS_KEYS`). See deployment.md.
 - **Privacy policy:** published at /privacy.
 
 Known gaps are listed in §9.
@@ -257,7 +257,7 @@ Needed before inviting customers beyond testers.
 | 7 | Terms of service page | ⏳ |
 | 8 | Namecheap auto-renew for koorahr.me | ⏳ |
 | 9 | Merge `staging` into `main` | ⏳ |
-| 10 | Encrypt stored connector credentials | ⏳ |
+| 10 | Encrypt stored connector credentials | Code done; production key and migration pending |
 | 11 | Vercel Pro before the first paying customer | Later |
 
 ---

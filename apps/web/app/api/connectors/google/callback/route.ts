@@ -1,6 +1,6 @@
 import { auth } from '@clerk/nextjs/server';
 import { type NextRequest, NextResponse } from 'next/server';
-import { makeOAuth2Client } from '@koora/connectors';
+import { encryptCredentials, makeOAuth2Client } from '@koora/connectors';
 import { prisma } from '@koora/db';
 import { verifyOAuthState } from '@/lib/oauthState';
 import { getImportQueue, IMPORT_JOB_OPTIONS } from '@/lib/queues';
@@ -48,12 +48,15 @@ export async function GET(request: NextRequest) {
         name: `Google Sheets — ${spreadsheetId}`,
         kind: 'GOOGLE_SHEETS',
         status: 'PENDING',
-        credentials: {
-          spreadsheetId,
-          accessToken: tokens.access_token ?? '',
-          refreshToken: tokens.refresh_token ?? '',
-          tokenExpiry: tokens.expiry_date ?? Date.now() + 3_600_000,
-        },
+        credentials: encryptCredentials(
+          {
+            spreadsheetId,
+            accessToken: tokens.access_token ?? '',
+            refreshToken: tokens.refresh_token ?? '',
+            tokenExpiry: tokens.expiry_date ?? Date.now() + 3_600_000,
+          },
+          user.organisationId,
+        ),
       },
     });
 

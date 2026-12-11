@@ -119,6 +119,7 @@ heroku logs --tail -a koora-worker        # look for "[worker] started"
 | `STORAGE_DRIVER`, `S3_*`, `AWS_*` | Same values as Heroku |
 | `NEXT_PUBLIC_APP_URL` | `https://<your-domain>` |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | From Google Cloud |
+| `CREDENTIALS_KEYS` | Same value as Heroku (see "Connector credential encryption") |
 | `AI_PROVIDER`, `GROQ_API_KEY`, `GEMINI_API_KEY` | Production keys |
 
 Get Heroku's URLs with `heroku config:get DATABASE_URL -a koora-worker` (and the same for `REDIS_URL`).
@@ -134,6 +135,35 @@ Get Heroku's URLs with `heroku config:get DATABASE_URL -a koora-worker` (and the
 2. Sign up → you land on the dashboard and a user and organisation row exist.
 3. Upload a small CSV → mapping screen appears → import completes. This proves Vercel → R2 → Redis → worker → Postgres works end to end.
 4. Connect Google Sheets and Airtable and run a sync.
+
+---
+
+## Connector credential encryption
+
+OAuth tokens and API keys in `DataSource.credentials` are sealed with AES-256-GCM before they reach the database. The key lives only in the environment, in `CREDENTIALS_KEYS`, which must hold **the same value on Heroku and Vercel** (Production and Preview).
+
+**Keep a copy of the key in a password manager.** Without it, every connected source has to be reconnected.
+
+**First setup** (does not print the key):
+
+```bash
+KEY="1:$(openssl rand -base64 32)"
+heroku config:set -a koora-worker CREDENTIALS_KEYS="$KEY"
+printf '%s' "$KEY" | vercel env add CREDENTIALS_KEYS production
+printf '%s' "$KEY" | vercel env add CREDENTIALS_KEYS preview
+unset KEY
+```
+
+Then deploy web and worker, and seal the rows written before encryption existed:
+
+```bash
+heroku run -a koora-worker -- node_modules/.bin/tsx src/scripts/encrypt-credentials.ts --dry-run
+heroku run -a koora-worker -- node_modules/.bin/tsx src/scripts/encrypt-credentials.ts
+```
+
+The script is safe to rerun; it skips rows already sealed with the current key. Until it runs, older plain rows still work.
+
+**Rotating the key:** put a new key first and keep the old one after it, as in `2:<new>,1:<old>`. Set that on Heroku and Vercel and redeploy. Run the script again to re-seal every row with key 2, then remove `1:<old>` from both places.
 
 ---
 

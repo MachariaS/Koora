@@ -17,7 +17,14 @@ export async function GET() {
   const sources = await prisma.dataSource.findMany({
     where: { organisationId: user.organisationId },
     orderBy: { createdAt: 'desc' },
-    include: {
+    // Never send credentials to the browser: select only what the page shows.
+    select: {
+      id: true,
+      name: true,
+      kind: true,
+      status: true,
+      lastSyncedAt: true,
+      createdAt: true,
       _count: { select: { employees: true, importRuns: true } },
       fieldMappings: {
         select: { id: true, sourceField: true, canonicalField: true, confidence: true, confirmedByUser: true },

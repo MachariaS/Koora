@@ -1,8 +1,9 @@
 import { google } from 'googleapis';
-import type { DataSource, Prisma, PrismaClient } from '@prisma/client';
+import type { DataSource, PrismaClient } from '@prisma/client';
 import { prisma as defaultPrisma } from '@koora/db';
 import type { ConnectorAdapter, ConnectionResult, SyncResult, DetectColumnsResult } from '../types';
 import { syncEmployeeRows } from '../lib/employeeSync';
+import { decryptCredentials, encryptCredentials } from '../lib/credentials';
 
 // ── Credentials shape stored in DataSource.credentials ────────────────────────
 
@@ -31,7 +32,7 @@ function makeOAuth2Client(): InstanceType<typeof google.auth.OAuth2> {
 
 async function getValidAccessToken(
   creds: GoogleSheetsCredentials,
-  persist?: { dataSourceId: string; prisma: PrismaClient },
+  persist?: { dataSourceId: string; organisationId: string; prisma: PrismaClient },
 ): Promise<string> {
   if (Date.now() < creds.tokenExpiry - 60_000) {
     return creds.accessToken;
@@ -53,7 +54,9 @@ async function getValidAccessToken(
     };
     await persist.prisma.dataSource.update({
       where: { id: persist.dataSourceId },
-      data: { credentials: updatedCreds as unknown as Prisma.InputJsonValue },
+      data: {
+        credentials: encryptCredentials(updatedCreds, persist.organisationId),
+      },
     });
   }
 
@@ -129,13 +132,17 @@ export const googleSheetsConnector: ConnectorAdapter = {
   },
 
   async sync(dataSource: DataSource, prisma: PrismaClient): Promise<SyncResult> {
-    const creds = dataSource.credentials as unknown as GoogleSheetsCredentials;
+    const creds = decryptCredentials<GoogleSheetsCredentials>(dataSource.credentials, dataSource.organisationId);
     const errors: string[] = [];
 
     // Refresh token if needed
     let accessToken: string;
     try {
-      accessToken = await getValidAccessToken(creds, { dataSourceId: dataSource.id, prisma });
+      accessToken = await getValidAccessToken(creds, {
+        dataSourceId: dataSource.id,
+        organisationId: dataSource.organisationId,
+        prisma,
+      });
     } catch (err) {
       return {
         rowsSynced: 0,
@@ -175,9 +182,10 @@ export const googleSheetsConnector: ConnectorAdapter = {
   },
 
   async detectColumns(dataSource: DataSource): Promise<DetectColumnsResult> {
-    const creds = dataSource.credentials as unknown as GoogleSheetsCredentials;
+    const creds = decryptCredentials<GoogleSheetsCredentials>(dataSource.credentials, dataSource.organisationId);
     const accessToken = await getValidAccessToken(creds, {
       dataSourceId: dataSource.id,
+      organisationId: dataSource.organisationId,
       prisma: defaultPrisma,
     });
 

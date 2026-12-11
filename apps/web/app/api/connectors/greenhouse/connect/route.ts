@@ -1,7 +1,7 @@
 import { auth } from '@clerk/nextjs/server';
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
-import { greenhouseConnector } from '@koora/connectors';
+import { encryptCredentials, greenhouseConnector } from '@koora/connectors';
 import { prisma } from '@koora/db';
 import { parseBody } from '@/lib/validation';
 
@@ -37,7 +37,7 @@ export async function POST(request: NextRequest) {
       name: name || 'Greenhouse',
       kind: 'GREENHOUSE',
       status: 'ACTIVE',
-      credentials: (result.credentials ?? {}) as Record<string, string>,
+      credentials: encryptCredentials(result.credentials ?? {}, user.organisationId),
     },
   });
 

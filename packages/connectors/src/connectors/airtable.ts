@@ -1,6 +1,7 @@
 import type { DataSource, PrismaClient } from '@prisma/client';
 import type { ConnectorAdapter, ConnectionResult, SyncResult, DetectColumnsResult } from '../types';
 import { syncEmployeeRows, type RawRow } from '../lib/employeeSync';
+import { decryptCredentials } from '../lib/credentials';
 
 // ── Credentials shape stored in DataSource.credentials ────────────────────────
 
@@ -123,7 +124,7 @@ export const airtableConnector: ConnectorAdapter = {
   },
 
   async sync(dataSource: DataSource, prisma: PrismaClient): Promise<SyncResult> {
-    const creds = dataSource.credentials as unknown as AirtableCredentials;
+    const creds = decryptCredentials<AirtableCredentials>(dataSource.credentials, dataSource.organisationId);
 
     let records: AirtableRecord[];
     try {
@@ -152,7 +153,7 @@ export const airtableConnector: ConnectorAdapter = {
   },
 
   async detectColumns(dataSource: DataSource): Promise<DetectColumnsResult> {
-    const creds = dataSource.credentials as unknown as AirtableCredentials;
+    const creds = decryptCredentials<AirtableCredentials>(dataSource.credentials, dataSource.organisationId);
     const url = new URL(tableUrl(creds));
     url.searchParams.set('pageSize', '20');
 
