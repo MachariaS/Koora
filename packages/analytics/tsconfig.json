@@ -8,11 +8,14 @@
     "skipLibCheck": true,
     "declaration": true,
     "outDir": "dist",
-    "rootDir": "src",
     "baseUrl": ".",
     "paths": {
-      "@koora/db": ["../../packages/db/src/index"]
+      "@koora/db": [
+        "../../packages/db/src/index"
+      ]
     }
   },
-  "include": ["src/**/*.ts"]
+  "include": [
+    "src/**/*.ts"
+  ]
 }

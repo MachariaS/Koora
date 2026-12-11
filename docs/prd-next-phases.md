@@ -1,0 +1,279 @@
+# Koora PRD: next build phases
+
+Dec 11, 2026 · @Macharia
+
+## Overview
+
+Koora is the affordable people analytics layer over the HR, recruiting and operations tools a company already runs, with an AI agent that answers questions and builds dashboards. This PRD covers the next 6 months of build, in five phases; self-hosting an AI model is the last phase and is not started now.
+
+## Who it is for
+
+| User | Main job in Koora |
+|---|---|
+| HR lead / HR manager (primary) | Connect sources, keep data clean, build dashboards |
+| HR director / CHRO | Trusted headcount, hiring and attrition numbers for leadership |
+| Founders and leadership | Quick answers without learning a tool |
+| Recruitment agency / RPO | Weekly hiring reports for several clients |
+
+## Goals for this period
+
+1. Ready for paying customers: security launch items closed, errors tracked, CI in place.
+2. An agent that builds and improves dashboards from plain-English requests, with autonomy set by each user.
+3. Accept any people or adjacent operations data (custom fields, custom datasets) without losing columns.
+4. Billing live, with local payment methods.
+
+## Success metrics
+
+| Metric | Target by month 6 |
+|---|---|
+| Paying organisations | 10 |
+| Median time from sign-up to first dashboard | Under 10 minutes |
+| Organisations active 4 weeks in a row | 60% of paying orgs |
+| Agent suggestions accepted | 50% or more |
+| AI column mappings accepted without edits | 80% or more |
+
+Current state is described in the [Koorahr overview](koorahr-overview.md) (11 Dec 2026). Stack stays as is: Next.js 15, Prisma and PostgreSQL, BullMQ and Redis, Clerk, Cloudflare R2, packages/ai with Groq first.
+
+## Build principles
+
+Every feature in this PRD must follow these rules; Claude Code should treat them as hard constraints.
+
+1. **Org isolation.** Every query and route is scoped to the caller's organisation. Add a test for each new route that a user from org A cannot read or change org B's data.
+2. **No raw SQL from users or the AI.** All analytics go through the whitelisted `@koora/analytics` query engine. The agent calls tools; it never writes SQL.
+3. **The AI sees structure, not people.** Prompts carry schemas, metric definitions and aggregated results. Names, emails and employee IDs are replaced with tokens before any prompt and restored after. Row-level answers need an explicit permission check.
+4. **Provider-agnostic AI.** All model calls go through packages/ai, selected by environment variable, so a self-hosted model can be added later with no feature changes.
+5. **Validate every write.** Zod on every route that changes data.
+6. **Everything reversible.** Dashboard and metric changes are stored as versions with author (user or agent) and can be undone.
+7. **Show the source.** Every number in the UI can open its formula, source and last sync time.
+8. **Tests and types before merge.** Each feature ships with unit tests and passes CI (type check, lint, tests).
+9. **Block sensitive categories.** Health, religion and biometric fields are refused at mapping time with a clear message.
+
+## Phase 1: Stabilise (weeks 1 to 3)
+
+Make Koora safe to put real customer data into. Gate to exit: every item below done.
+
+### F1.1 CI pipeline
+- GitHub Actions on every push and pull request: install, type check all packages, lint, run tests.
+- Fix the existing TS6059 rootDir error in packages/connectors.
+- Done when: a failing test or type error blocks merge into staging and production.
+
+### F1.2 Error tracking and uptime
+- Sentry in apps/web (client and server) and apps/worker, with org ID and job name as tags, no personal data in payloads.
+- An external uptime check on /api/health with an email alert.
+- Done when: a thrown error in a route and in a job both appear in Sentry within a minute.
+
+### F1.3 Encrypt connector credentials
+- Encrypt DataSource credentials (Google refresh tokens, Greenhouse and Airtable keys) with AES-256-GCM using a key from the environment; support key rotation with a key version field.
+- Migration script encrypts existing rows.
+- Done when: the database holds no readable credential, and sync still works for all three connectors.
+
+### F1.4 Production auth and secrets
+- Clerk production instance and keys; rotate all API keys and the database password; document the rotation steps in deployment.md.
+
+### F1.5 AI privacy layer
+- A `redact()` step in packages/ai that swaps names, emails and IDs for tokens before a prompt and restores them in the reply.
+- Gemini free tier disabled for any request that carries customer data.
+- Done when: logged prompts in a test run contain no names or emails from the seed data.
+
+### F1.6 Test coverage for the core paths
+- Tests for import parsing and mapping, processImport create and update by employee ID, each connector's sync with mocked APIs, and every metric in the registry against fixture data.
+- Done when: these paths have at least 70% line coverage.
+
+### F1.7 Activation tracking
+- Record sign-up, first source connected, first import completed and first dashboard viewed, per org.
+- An internal admin page showing median time to first dashboard and drop-off between steps.
+
+### F1.8 Launch housekeeping
+- Terms of service page; privacy@ email forwarding; staging merged into main; changelog updated.
+
+## Phase 2: Dashboard agent and pilots (weeks 3 to 8)
+
+Turn Ask Koora into an agent that builds and improves dashboards, and make the product good enough for paid pilots. Gate to exit: 3 paying pilot organisations.
+
+### F2.1 Agent tool layer
+- Tools the model can call, each a thin wrapper over existing validated code: `list_datasets`, `describe_fields`, `list_metrics`, `run_metric` (metric, filters, group by, date range), `create_dashboard`, `add_widget`, `update_widget`, `remove_widget`, `reorder_widgets`, `propose_metric`, `schedule_report`.
+- Tool loop in packages/ai with a step limit (default 12) and a token budget per request.
+- Done when: "Build a recruitment dashboard for the last 90 days" produces a dashboard of at least 5 relevant widgets with no manual edits.
+
+### F2.2 Change previews and undo
+- Agent changes produce a diff against DashboardLayout (widgets added, changed, removed), shown as a preview on the canvas.
+- Apply, reject, or apply some; every applied change saved as a version with author agent and the prompt that caused it.
+- Done when: any agent change can be undone in one click, including after a page reload.
+
+### F2.3 Autonomy levels
+- Per-user setting, with an org-level default and maximum set by admins:
+
+| Level | Behaviour |
+|---|---|
+| Suggest | Agent answers and lists proposed changes; user applies each one |
+| Ask first (default) | Agent prepares the full change as a preview; one click applies it |
+| Auto with undo | Agent applies changes directly and shows a log with undo |
+| Scheduled | Agent runs saved tasks on a timetable within the user's limits |
+
+- Creating metrics, deleting widgets and anything sent outside Koora always need a preview, at every level below Auto.
+
+### F2.4 Explain and improve
+- "Why did X change?" runs breakdowns by department, location and month, names the biggest contributors, and offers to pin the chart.
+- "Improve this dashboard" checks for duplicate widgets, wrong chart types, missing prior-period comparisons and empty widgets, then proposes fixes.
+
+### F2.5 Agent-proposed metrics
+- The agent can propose a new metric from available fields (formula, description, fields used), validated by the query engine and saved to the registry only after approval.
+
+### F2.6 Weekly digest
+- Replace log-only anomaly scan output with an email digest per org: top changes, short explanation, link to the chart. Users choose recipients and day.
+- WhatsApp delivery is a later option; keep the digest content channel-neutral.
+
+### F2.7 Scheduled syncs
+- Per-source sync schedule (daily or weekly) via BullMQ repeatable jobs, with last-sync status and failure alerts.
+
+### F2.8 Data quality panel
+- Per org: missing start dates, duplicate employees, unmapped values, rows that failed import, stale sources. Each with a fix or a link to the affected rows.
+
+### F2.9 Metric source drawer
+- Clicking any number shows its formula, source datasets, filters and last sync time.
+
+## Phase 3: Flexible data and connectors (months 3 to 4)
+
+Accept any people or adjacent operations data without dropping columns, and connect the systems local buyers actually use.
+
+### F3.1 Custom fields on core records
+- `attributes` JSONB on Employee, Application, PipelineRole and Offer, described by a FieldDefinition table (key, label, type, allowed values, source).
+- Unmapped import columns become custom fields instead of being dropped; the AI proposes type and label.
+- Custom fields usable as filters, group-bys and metric inputs.
+- Done when: importing a file with 5 unknown columns keeps all 5 and they appear in the metric builder.
+
+### F3.2 Custom datasets
+- A Dataset (name, columns, time column, grain) for non-person data such as clinic visits, sales or payroll totals, imported through the same pipeline.
+- AI suggests dataset name, column types, time column and join keys on import.
+- Done when: a user uploads a visits-by-clinic-by-month CSV and charts it in under 5 minutes.
+
+### F3.3 Shared dimensions and joins
+- Declare join keys (department, location, month, employee ID, manager) per dataset; value matching with an alias table (e.g. "Kiambu Rd" = "Kiambu Road").
+- The query engine supports cross-dataset ratio metrics such as visits per clinician by location.
+
+### F3.4 Metric registry v2
+- Metrics defined on any dataset: count, sum, average, distinct count, ratio, rate over period, with a plain-English description.
+- The agent reads the registry for answers and writes to it only through F2.5 approval.
+
+### F3.5 Edit a mapping after import
+- Change a source's field mapping and re-process existing rows without deleting the source.
+
+### F3.6 Team invites and roles
+- Invite by email; Owner, Admin, Member roles enforced on routes.
+- A field-level "restricted" flag (e.g. salary) visible only to Owner and Admin, enforced in the query engine and in agent tools.
+
+### F3.7 Local connectors
+- SeamlessHR and Workpay connectors (confirm API access first), then JazzHR.
+- Each follows the existing adapter interface: connect, detect columns, sync, map.
+
+### F3.8 Large uploads straight to R2
+- Signed upload URLs so files go from browser to R2; raises the 4 MB limit to at least 50 MB.
+
+### F3.9 File and account deletion
+- Delete uploaded files from R2 after processing (or after a set retention period), and self-serve org deletion that removes all data.
+
+## Phase 4: Monetise and share (months 5 to 6)
+
+Charge customers and let dashboards travel beyond Koora. Gate to exit: 10 paying organisations.
+
+### F4.1 Billing
+- Plans by headcount band with a 14-day trial; card payments plus M-Pesa (via a provider such as Paystack or Pesapal; confirm which before building).
+- Plan limits enforced: headcount, sources, agent requests per month.
+- Move Vercel to Pro before the first charge.
+
+### F4.2 Agency workspaces
+- One login manages several client orgs, switches between them, and applies a dashboard template to each.
+- Branded weekly client report (agency logo, client name) sent by email.
+
+### F4.3 Export and share
+- PDF export of a dashboard; read-only share links with expiry and optional password; restricted fields never shown in shared views.
+
+### F4.4 BambooHR connector
+- Subdomain plus API key; employees, departments, locations, job history.
+
+### F4.5 Audit log
+- Who viewed, exported, changed or deleted what, including agent actions; viewable by Owner and Admin; retained 12 months.
+
+### F4.6 Lever and Workday connectors
+- Build only when a pilot or paying customer needs them.
+
+## Phase 5: Self-hosted AI model (last, not now)
+
+Add Koora's own model only after phases 1 to 4 ship and a trigger below is met; until then, every AI feature runs through packages/ai on hosted APIs with the F1.5 privacy layer.
+
+**Triggers to start this phase (any one)**
+- A paying or signed customer requires that their data not reach third-party AI providers.
+- Hosted AI spend passes about $250 a month.
+- Provider rate limits block core features for paying customers.
+
+### F5.1 Model server
+- An open-weight model of the Qwen 3.5 27B class (or the best equivalent at the time) served with vLLM or Ollama on a dedicated GPU server, behind the existing LiteLLM gateway.
+
+### F5.2 Per-tenant routing
+- An org-level setting chooses hosted API or Koora's own model; routing happens in packages/ai with no feature code changes.
+
+### F5.3 Quality check before switching
+- A fixed evaluation set (column mapping, agent dashboard tasks, explanations) run against both models; switch a tenant only if the self-hosted model scores within an agreed margin.
+
+### F5.4 Bring your own model
+- Enterprise customers can point Koora at their own endpoint (Azure, Bedrock or on-premises).
+
+## Data model changes
+
+| Model | Change | Phase |
+|---|---|---|
+| DataSource | credentials becomes encrypted text plus keyVersion; add syncSchedule, lastSyncAt, lastSyncStatus | 1, 2 |
+| ActivationEvent (new) | orgId, event, occurredAt | 1 |
+| DashboardVersion (new) | dashboardId, layout JSON, author (user or agent), prompt, createdAt | 2 |
+| AgentRun (new) | orgId, userId, prompt, tool calls, tokens, outcome (applied, rejected, partial) | 2 |
+| UserSettings (new) | autonomyLevel; org-level default and maximum on Organisation | 2 |
+| DigestSubscription (new) | orgId, recipients, day, channel | 2 |
+| FieldDefinition (new) | orgId, entity, key, label, type, allowedValues, restricted | 3 |
+| Employee, Application, PipelineRole, Offer | add attributes JSONB | 3 |
+| Dataset, DatasetRow (new) | dataset schema, time column, join keys; rows as JSONB | 3 |
+| DimensionAlias (new) | maps value variants to one canonical value | 3 |
+| MetricDefinition | extend CustomCardDefinition to any dataset, add description, createdBy | 3 |
+| Membership | enforce Owner, Admin, Member | 3 |
+| Subscription (new) | plan, band, status, provider IDs | 4 |
+| AuditEvent (new) | actor, action, target, timestamp | 4 |
+| Organisation | aiProvider routing setting | 5 |
+
+## Out of scope
+
+- Self-hosted AI before the Phase 5 triggers are met.
+- Payroll, leave management or any feature that makes Koora a system of record.
+- Surveys and organisation health score (later roadmap).
+- Native mobile apps.
+- Storing health, religion or biometric data.
+- Users writing SQL or code.
+
+## Build order
+
+One feature ID per session, in this order:
+
+1. F1.1 CI → F1.2 Sentry → F1.3 credential encryption → F1.5 AI privacy layer → F1.6 tests → F1.4, F1.7, F1.8
+2. F2.1 agent tools → F2.2 previews and undo → F2.3 autonomy → F2.9 source drawer → F2.4 → F2.5 → F2.7 → F2.6 → F2.8
+3. F3.1 → F3.4 → F3.2 → F3.3 → F3.6 → F3.5 → F3.8 → F3.9 → F3.7
+4. F4.1 → F4.3 → F4.2 → F4.5 → F4.4 → F4.6
+5. Phase 5 only when a trigger is met
+
+## Session prompt template
+
+```
+Read docs/prd-next-phases.md and docs/koorahr-overview.md.
+Follow the Build principles section as hard rules.
+
+Task: implement <feature ID> (<name>).
+1. Before writing code, list the files you will add or change and any open questions.
+2. <feature steps and acceptance criteria>
+3. Run the full pipeline locally and show the output.
+4. Update CHANGELOG.md and docs/deployment.md where relevant.
+Stop after <feature ID> and summarise what changed and what is left.
+```
+
+## Progress
+
+| Feature | Status |
+|---|---|
+| F1.1 CI pipeline | Done (branch protection pending) |
+| F1.2 Error tracking and uptime | Next |

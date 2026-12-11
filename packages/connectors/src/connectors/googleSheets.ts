@@ -19,7 +19,7 @@ interface GoogleSheetsConnectInput {
 
 // ── OAuth2 client factory ─────────────────────────────────────────────────────
 
-function makeOAuth2Client() {
+function makeOAuth2Client(): InstanceType<typeof google.auth.OAuth2> {
   return new google.auth.OAuth2(
     process.env.GOOGLE_CLIENT_ID!,
     process.env.GOOGLE_CLIENT_SECRET!,

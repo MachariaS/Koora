@@ -225,7 +225,7 @@ export function MappingModal({ dataSourceId, onClose, onConfirmed }: Props) {
               >
                 {submitting ? 'Starting sync…' : 'Confirm & sync →'}
               </button>
-              <p className="text-xs text-neutral-500">Columns set to "Skip" won't be imported.</p>
+              <p className="text-xs text-neutral-500">Columns set to &ldquo;Skip&rdquo; won&rsquo;t be imported.</p>
             </div>
           </>
         )}

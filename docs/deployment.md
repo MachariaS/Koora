@@ -137,6 +137,20 @@ Get Heroku's URLs with `heroku config:get DATABASE_URL -a koora-worker` (and the
 
 ---
 
+## Continuous integration
+
+GitHub Actions (`.github/workflows/ci.yml`) runs on every push and pull request to `staging`, `production` and `main`:
+
+1. `pnpm install --frozen-lockfile` on Node 22
+2. `pnpm --filter @koora/db run generate`
+3. `pnpm run ci`, which is `turbo typecheck lint test`
+
+Run the same check locally before pushing with `pnpm run ci`. Vercel's build also runs ESLint, so a lint error fails the web deploy too.
+
+To make a failing check block merges, turn on branch protection for `staging` and `production` in GitHub (Settings → Branches) and require the **Type check, lint, test** check.
+
+---
+
 ## Things to know
 
 - **Heroku Postgres credentials can rotate** during Heroku maintenance. Heroku updates its own `DATABASE_URL` automatically, but **Vercel's copy does not update**. If the web app suddenly can't reach the database, copy the new URL into Vercel and redeploy.

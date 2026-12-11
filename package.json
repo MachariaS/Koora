@@ -9,7 +9,9 @@
     "lint": "turbo lint",
     "typecheck": "turbo typecheck",
     "format": "prettier --write .",
-    "test:ai": "tsx scripts/test-ai.ts"
+    "test:ai": "tsx scripts/test-ai.ts",
+    "test": "turbo test",
+    "ci": "turbo typecheck lint test"
   },
   "devDependencies": {
     "prettier": "^3.3.3",

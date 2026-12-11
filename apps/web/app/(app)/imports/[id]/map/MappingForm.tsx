@@ -172,7 +172,7 @@ export function MappingForm({ importRunId, fieldMappings }: Props) {
           {isSubmitting ? 'Starting import…' : 'Run import →'}
         </button>
         <p className="text-xs text-slate-400">
-          Columns set to "Skip" will not be imported.
+          Columns set to &ldquo;Skip&rdquo; will not be imported.
         </p>
       </div>
     </form>

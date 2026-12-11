@@ -7,6 +7,36 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ## [Unreleased]
 
 ### Added
+- CI pipeline (`.github/workflows/ci.yml`): on every push and pull request to `staging`,
+  `production` and `main`, installs with the frozen lockfile, generates the Prisma client, then
+  runs type check, lint and tests across the workspace (`pnpm run ci`).
+- `typecheck` scripts in every package and `test` scripts (Vitest) in `apps/web` and `apps/worker`;
+  the two existing test suites now actually run.
+- ESLint 9 flat config for `apps/web` (`next/core-web-vitals` + `next/typescript`), replacing the
+  unconfigured `next lint`.
+- PRD for the next build phases (`docs/prd-next-phases.md`) and the Koorahr overview
+  (`docs/koorahr-overview.md`).
+- Public privacy policy at `/privacy`.
+- Rename, download and delete data sources; home link in the app shell.
+- Production deployment: Vercel (web, `dub1`), Heroku (worker, Postgres, Redis, EU), Cloudflare R2
+  (import files). See `docs/deployment.md`.
+- Roadmap (`docs/roadmap.md`) and Koora brand assets.
+
+### Changed
+- Users land on the dashboard after sign-in.
+- Refreshed app shell and dashboard UI.
+- `/api/health` is public; the worker loads `.env` in development.
+
+### Fixed
+- TS6059 `rootDir` errors in `packages/connectors` and `packages/analytics`, plus missing Node types
+  in `packages/ai`, `packages/db` and `packages/storage`, so the whole workspace type-checks.
+- Google Sheets sync reads the first tab by its real name instead of assuming `Sheet1`.
+- Upload accept filter includes MIME types so Safari can pick CSV and Excel files.
+- Prisma query engine shipped in Vercel functions; `react-resizable` declared so its CSS resolves.
+
+## [0.2.0] — Phase 2
+
+### Added
 - Metric registry (`METRIC_FIELDS`) and `executeMetric()` in `@koora/analytics` — a
   Zod-validated, whitelisted query engine over Employee, PipelineRole, Application, and Offer.
 - "Custom Metric Card" widget type backed by `CUSTOM_CARD_PRESETS` (Active Headcount, Headcount
