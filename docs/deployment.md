@@ -157,9 +157,15 @@ unset KEY
 Then deploy web and worker, and seal the rows written before encryption existed:
 
 ```bash
-heroku run -a koora-worker -- node_modules/.bin/tsx src/scripts/encrypt-credentials.ts --dry-run
-heroku run -a koora-worker -- node_modules/.bin/tsx src/scripts/encrypt-credentials.ts
+cd apps/worker
+export DATABASE_URL="$(heroku config:get DATABASE_URL -a koora-worker)?sslmode=require"
+export CREDENTIALS_KEYS="$(heroku config:get CREDENTIALS_KEYS -a koora-worker)"
+node_modules/.bin/tsx src/scripts/encrypt-credentials.ts --dry-run
+node_modules/.bin/tsx src/scripts/encrypt-credentials.ts
+unset DATABASE_URL CREDENTIALS_KEYS
 ```
+
+This runs from your machine against the production database. (`heroku run` one-off dynos currently exit without running anything on this app; see the PRD's not-shipped log.)
 
 The script is safe to rerun; it skips rows already sealed with the current key. Until it runs, older plain rows still work.
 

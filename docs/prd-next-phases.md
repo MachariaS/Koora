@@ -277,7 +277,7 @@ Stop after <feature ID> and summarise what changed and what is left.
 |---|---|
 | F1.1 CI pipeline | Done; branch protection deferred (see below) |
 | F1.2 Error tracking and uptime | Deferred (see below) |
-| F1.3 Encrypt connector credentials | Code done; production rollout pending (see below) |
+| F1.3 Encrypt connector credentials | Done; live in production 11 Dec 2026 |
 | F1.5 AI privacy layer | Next |
 
 ## Not shipped yet: come back to these
@@ -289,6 +289,8 @@ Items skipped or left unfinished, so nothing gets lost. Remove a row when it shi
 | Branch protection on `production` | F1.1 | Would block the current direct-push workflow; needs your decision | GitHub → Settings → Branches: require the **Type check, lint, test** check on `production` (and `staging` once work goes through PRs) |
 | Sentry error tracking (web and worker) | F1.2 | Skipped on 11 Dec 2026 to move on to security work | Sentry project, DSN in Vercel and Heroku, org ID and job name tags, no personal data in payloads |
 | Uptime check on `/api/health` | F1.2 | Skipped with Sentry | External monitor (e.g. UptimeRobot or Better Stack free tier) with email alert |
-| Credential encryption rollout | F1.3 | Needs production keys set and a data migration run on the live database | Follow "Connector credential encryption" in deployment.md: set `CREDENTIALS_KEYS` on Heroku and Vercel, deploy, run `encrypt-credentials.ts --dry-run` then for real, test a sync on each connector |
-| End-to-end test of encryption against a database | F1.3 | Local Postgres and Docker weren't running | Start Docker, connect a source locally, run the script, confirm sync |
+| Live sync check after encryption | F1.3 | The only production source (Google Sheets) was already in Error, so no sync could prove it | Delete and reconnect the Google Sheet, run a sync; connect Greenhouse or Airtable once and sync |
+| End-to-end test of encryption against a local database | F1.3 | Local Postgres and Docker weren't running | Start Docker, connect a source locally, run the script, confirm sync |
+| Heroku one-off dynos do nothing | F1.3 | `heroku run` and `run:detached` go from starting to complete in milliseconds with no output, even for `echo` | Check Heroku support / container stack settings; scripts run from a laptop meanwhile |
+| Vercel Preview key covers only `staging` | F1.3 | CLI needed a branch for Preview | Add `CREDENTIALS_KEYS` for all Preview branches in the Vercel dashboard if other branches get previews |
 

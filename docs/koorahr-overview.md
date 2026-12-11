@@ -257,7 +257,7 @@ Needed before inviting customers beyond testers.
 | 7 | Terms of service page | ⏳ |
 | 8 | Namecheap auto-renew for koorahr.me | ⏳ |
 | 9 | Merge `staging` into `main` | ⏳ |
-| 10 | Encrypt stored connector credentials | Code done; production key and migration pending |
+| 10 | Encrypt stored connector credentials | ✅ |
 | 11 | Vercel Pro before the first paying customer | Later |
 
 ---
