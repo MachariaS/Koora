@@ -1,4 +1,5 @@
 import { afterAll, describe, expect, it, vi } from 'vitest';
+import type { Job } from 'bullmq';
 import type { SyncResult } from '@koora/connectors';
 
 const sync = vi.hoisted(() => ({ impl: async (): Promise<SyncResult> => ({ rowsSynced: 0, rowsFailed: 0, errors: [] }) }));
@@ -60,6 +61,28 @@ describe.skipIf(!hasTestDatabase)('connectorSync', () => {
     const { source, runs } = await stateOf(ds.id);
     expect(source.status).toBe('ERROR');
     expect(runs[0]).toMatchObject({ status: 'FAILED', errorLog: ['Greenhouse API error 500'] });
+    expect(source).toMatchObject({ lastSyncError: 'Greenhouse API error 500', syncFailureCount: 1 });
+  });
+
+  it('does not count a failure that will be retried', async () => {
+    const org = await createTestOrg(prisma, 'Sync retry');
+    orgIds.push(org.id);
+    const ds = await prisma.dataSource.create({ data: { organisationId: org.id, name: 'Sheet', kind: 'GOOGLE_SHEETS', status: 'ACTIVE' } });
+    sync.impl = async () => { throw new Error('timeout'); };
+    const job = { data: { dataSourceId: ds.id }, attemptsMade: 0, opts: { attempts: 3 } } as unknown as Job<{ dataSourceId: string }>;
+    await expect(connectorSyncProcessor(job)).rejects.toThrow('timeout');
+    const { source } = await stateOf(ds.id);
+    expect(source).toMatchObject({ lastSyncError: 'timeout', syncFailureCount: 0 });
+  });
+
+  it('clears the failure record after a successful sync', async () => {
+    const { ds, outcome } = await syncWith(async () => { throw new Error('down'); });
+    await expect(outcome).rejects.toThrow();
+    sync.impl = async () => ({ rowsSynced: 1, rowsFailed: 0, errors: [] });
+    await connectorSyncProcessor(asJob({ dataSourceId: ds.id }));
+    const { source } = await stateOf(ds.id);
+    expect(source).toMatchObject({ status: 'ACTIVE', lastSyncError: null, syncFailureCount: 0 });
+    expect(source.lastSyncAttemptAt).not.toBeNull();
   });
 
   it('throws for an unknown data source', async () => {

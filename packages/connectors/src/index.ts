@@ -12,3 +12,5 @@ export {
   currentCredentialsKeyVersion,
 } from './lib/credentials';
 export type { EncryptedCredentials } from './lib/credentials';
+export { SYNCABLE_KINDS, isSyncableKind, nextSyncTime } from './lib/schedule';
+export type { SyncFrequency, SyncSchedule } from './lib/schedule';

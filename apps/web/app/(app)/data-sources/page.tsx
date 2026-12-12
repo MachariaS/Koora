@@ -21,6 +21,13 @@ interface DataSourceRow {
   status: string;
   lastSyncedAt: string | null;
   createdAt: string;
+  syncFrequency: 'MANUAL' | 'DAILY' | 'WEEKLY';
+  syncDayOfWeek: number;
+  syncHour: number;
+  nextSyncAt: string | null;
+  lastSyncAttemptAt: string | null;
+  lastSyncError: string | null;
+  syncFailureCount: number;
   _count: { employees: number; importRuns: number };
   fieldMappings: FieldMappingSummary[];
 }
@@ -582,6 +589,104 @@ type ConnectorKind = (typeof AVAILABLE_CONNECTORS)[number]['kind'];
 
 // ── Page ──────────────────────────────────────────────────────────────────────
 
+// ── Sync schedule (F2.7) ──────────────────────────────────────────────────────
+
+const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const selectCls = 'rounded-lg border border-neutral-700 bg-neutral-950 px-2 py-1 text-xs text-neutral-200 disabled:opacity-50';
+
+function SyncSchedule({ source, onSaved }: { source: DataSourceRow; onSaved: (update: Partial<DataSourceRow>) => void }) {
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function save(update: Partial<{ frequency: DataSourceRow['syncFrequency']; dayOfWeek: number; hour: number }>) {
+    const body = {
+      frequency: source.syncFrequency,
+      dayOfWeek: source.syncDayOfWeek,
+      hour: source.syncHour,
+      ...update,
+    };
+    setSaving(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/data-sources/${source.id}/schedule`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      const data = (await res.json()) as Partial<DataSourceRow> & { error?: string };
+      if (!res.ok) throw new Error(data.error ?? 'Could not save the schedule.');
+      onSaved(data);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not save the schedule.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="basis-full space-y-2 border-t border-neutral-800 pt-3">
+      <div className="flex flex-wrap items-center gap-2 text-xs text-neutral-400">
+        <span>Sync automatically</span>
+        <select
+          aria-label="How often"
+          className={selectCls}
+          value={source.syncFrequency}
+          disabled={saving}
+          onChange={(e) => void save({ frequency: e.target.value as DataSourceRow['syncFrequency'] })}
+        >
+          <option value="MANUAL">Never (manual only)</option>
+          <option value="DAILY">Every day</option>
+          <option value="WEEKLY">Every week</option>
+        </select>
+        {source.syncFrequency === 'WEEKLY' && (
+          <select
+            aria-label="Day"
+            className={selectCls}
+            value={source.syncDayOfWeek}
+            disabled={saving}
+            onChange={(e) => void save({ dayOfWeek: Number(e.target.value) })}
+          >
+            {DAYS.map((d, i) => (
+              <option key={d} value={i}>
+                on {d}
+              </option>
+            ))}
+          </select>
+        )}
+        {source.syncFrequency !== 'MANUAL' && (
+          <select
+            aria-label="Hour (UTC)"
+            className={selectCls}
+            value={source.syncHour}
+            disabled={saving}
+            onChange={(e) => void save({ hour: Number(e.target.value) })}
+          >
+            {Array.from({ length: 24 }, (_, h) => (
+              <option key={h} value={h}>
+                at {String(h).padStart(2, '0')}:00 UTC
+              </option>
+            ))}
+          </select>
+        )}
+        {source.syncFrequency !== 'MANUAL' && source.nextSyncAt && (
+          <span className="text-neutral-500">
+            Next: {new Date(source.nextSyncAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}
+          </span>
+        )}
+        {error && <span className="text-red-400">{error}</span>}
+      </div>
+      {source.lastSyncError && (
+        <p className="rounded-lg bg-red-500/10 px-3 py-2 text-xs text-red-300 ring-1 ring-red-500/30">
+          Last sync failed
+          {source.syncFailureCount > 1 && ` (${source.syncFailureCount} times in a row)`}
+          {source.lastSyncAttemptAt && ` ${timeAgo(source.lastSyncAttemptAt)}`}: {source.lastSyncError}
+          {source.lastSyncedAt && ' Dashboards show data from the last successful sync.'}
+        </p>
+      )}
+    </div>
+  );
+}
+
 export default function DataSourcesPage() {
   const searchParams = useSearchParams();
   const [sources, setSources] = useState<DataSourceRow[]>([]);
@@ -841,6 +946,14 @@ export default function DataSourcesPage() {
                   Delete
                 </button>
               </div>
+              {['GREENHOUSE', 'GOOGLE_SHEETS', 'AIRTABLE'].includes(src.kind) && !detecting && !needsMapping && (
+                <SyncSchedule
+                  source={src}
+                  onSaved={(update) =>
+                    setSources((list) => list.map((s) => (s.id === src.id ? { ...s, ...update } : s)))
+                  }
+                />
+              )}
             </div>
           );
         })}

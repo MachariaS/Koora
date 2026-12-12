@@ -25,6 +25,13 @@ export async function GET() {
       status: true,
       lastSyncedAt: true,
       createdAt: true,
+      syncFrequency: true,
+      syncDayOfWeek: true,
+      syncHour: true,
+      nextSyncAt: true,
+      lastSyncAttemptAt: true,
+      lastSyncError: true,
+      syncFailureCount: true,
       _count: { select: { employees: true, importRuns: true } },
       fieldMappings: {
         select: { id: true, sourceField: true, canonicalField: true, confidence: true, confirmedByUser: true },

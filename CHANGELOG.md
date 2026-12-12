@@ -21,6 +21,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Privacy policy: Gemini row and AI section updated to describe the redaction.
 
 ### Added
+- Scheduled syncs (F2.7). Set a Greenhouse, Google Sheets or Airtable source to sync every day or
+  every week at a chosen hour from the data sources page. Each source shows when it syncs next
+  and, if the last sync failed, why and how many times in a row. Owners and admins get one email
+  when a source starts failing, once an email provider is configured.
 - Agent-proposed metrics (F2.5). Ask the agent to track something as a metric and it drafts the
   formula, description and fields used. The query engine checks it, and it joins your
   organisation's metric registry only when you approve it in the change preview. Undo archives it

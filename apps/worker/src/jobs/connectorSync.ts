@@ -1,9 +1,17 @@
 import type { Job } from 'bullmq';
 import { prisma, recordActivation } from '@koora/db';
 import { resolveConnector } from '../lib/resolveConnector.js';
+import { recordSyncFailure, recordSyncSuccess } from '../lib/syncAlerts.js';
 
 export interface ConnectorSyncJobData {
   dataSourceId: string;
+  /** Set when the hourly scheduler queued the sync (F2.7). */
+  scheduled?: boolean;
+}
+
+/** Whether a throw now is final: no retry left. */
+function isFinalAttempt(job: Job): boolean {
+  return (job.attemptsMade ?? 0) + 1 >= (job.opts?.attempts ?? 1);
 }
 
 export async function connectorSyncProcessor(
@@ -57,13 +65,15 @@ export async function connectorSyncProcessor(
       await recordActivation(prisma, dataSource.organisationId, 'IMPORT_COMPLETED');
     }
 
-    await prisma.dataSource.update({
-      where: { id: dataSourceId },
-      data: {
-        status: hasCriticalError ? 'ERROR' : 'ACTIVE',
-        lastSyncedAt: new Date(),
-      },
-    });
+    if (hasCriticalError) {
+      await recordSyncFailure(dataSourceId, result.errors[0]!);
+    } else {
+      await prisma.dataSource.update({
+        where: { id: dataSourceId },
+        data: { status: 'ACTIVE', lastSyncedAt: new Date() },
+      });
+      await recordSyncSuccess(dataSourceId);
+    }
 
     console.log(
       `[connectorSync] ${dataSource.kind}/${dataSourceId}: ` +
@@ -81,10 +91,15 @@ export async function connectorSyncProcessor(
       },
     });
 
-    await prisma.dataSource.update({
-      where: { id: dataSourceId },
-      data: { status: 'ERROR' },
-    });
+    if (isFinalAttempt(job)) {
+      await recordSyncFailure(dataSourceId, message);
+    } else {
+      // A retry follows; alert only if that one fails too.
+      await prisma.dataSource.update({
+        where: { id: dataSourceId },
+        data: { status: 'ERROR', lastSyncAttemptAt: new Date(), lastSyncError: message.slice(0, 1000) },
+      });
+    }
 
     throw err;
   }

@@ -27,6 +27,13 @@ enum DataSourceKind {
   CUSTOM
 }
 
+/// How often a connected source syncs on its own (F2.7).
+enum SyncFrequency {
+  MANUAL
+  DAILY
+  WEEKLY
+}
+
 enum DataSourceStatus {
   ACTIVE
   ERROR
@@ -137,6 +144,17 @@ model DataSource {
   createdAt      DateTime         @default(now())
   updatedAt      DateTime         @updatedAt
 
+  /// Scheduled syncs (F2.7). Times are UTC; dayOfWeek is 0 = Sunday … 6 = Saturday.
+  syncFrequency     SyncFrequency @default(MANUAL)
+  syncDayOfWeek     Int           @default(1)
+  syncHour          Int           @default(2)
+  nextSyncAt        DateTime?
+  lastSyncAttemptAt DateTime?
+  /// Why the last sync failed; cleared by the next successful one.
+  lastSyncError     String?
+  /// Failed syncs in a row. The alert goes out when this goes from 0 to 1.
+  syncFailureCount  Int           @default(0)
+
   organisation  Organisation   @relation(fields: [organisationId], references: [id])
   fieldMappings FieldMapping[]
   importRuns    ImportRun[]
@@ -145,6 +163,7 @@ model DataSource {
 
   @@index([organisationId])
   @@index([status])
+  @@index([syncFrequency, nextSyncAt])
 }
 
 // ── FieldMapping ──────────────────────────────────────────────────────────────
