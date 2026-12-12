@@ -1,4 +1,4 @@
-import { auth } from '@clerk/nextjs/server';
+import { auth, currentUser } from '@clerk/nextjs/server';
 import { notFound, redirect } from 'next/navigation';
 import { prisma } from '@koora/db';
 import {
@@ -37,8 +37,27 @@ export default async function ActivationAdminPage() {
   const { userId: clerkId } = await auth();
   if (!clerkId) redirect('/sign-in');
 
-  const user = await prisma.user.findUnique({ where: { clerkId }, select: { email: true } });
-  if (!isPlatformAdmin(user?.email)) notFound();
+  // Check every email Clerk has verified for this person, plus the one stored in Koora, so a
+  // stale or secondary address doesn't lock an admin out.
+  const [user, clerkUser] = await Promise.all([
+    prisma.user.findUnique({ where: { clerkId }, select: { email: true } }),
+    currentUser(),
+  ]);
+  const emails = [
+    user?.email,
+    ...(clerkUser?.emailAddresses ?? [])
+      .filter((e) => e.verification?.status === 'verified')
+      .map((e) => e.emailAddress),
+  ];
+  if (!emails.some((email) => isPlatformAdmin(email))) {
+    // Counts only, never the addresses, so the cause shows in the logs without exposing anyone.
+    const listed = (process.env.PLATFORM_ADMIN_EMAILS ?? '').split(',').filter((e) => e.trim()).length;
+    console.warn(
+      `[admin] activation page refused: ${listed} admin email(s) configured, ` +
+        `${emails.filter(Boolean).length} email(s) checked for this user`,
+    );
+    notFound();
+  }
 
   const orgs = await loadActivation(prisma);
   const summary = summariseActivation(orgs);
