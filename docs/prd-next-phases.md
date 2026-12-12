@@ -281,7 +281,7 @@ Stop after <feature ID> and summarise what changed and what is left.
 | F1.5 AI privacy layer | Done; live in production 12 Dec 2026 |
 | F1.6 Test coverage for the core paths | Done; live in production 12 Dec 2026. 142 tests across the covered paths; line coverage 98–100% |
 | F1.4 Production auth and secrets | In progress on `staging`: rotation runbook, `scripts/set-secret.sh` and the Clerk user move script are done. The Clerk production cutover on `koorahr.me` waits on the dashboard and DNS steps in deployment.md §2 |
-| F1.7 Activation tracking | Done on `staging`: `ActivationEvent` table with backfill, four steps recorded, `/admin/activation` funnel page |
+| F1.7 Activation tracking | Done; live in production 12 Dec 2026: `ActivationEvent` table with backfill, four steps recorded, `/admin/activation` funnel page |
 
 ## Not shipped yet: come back to these
 
