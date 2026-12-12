@@ -280,7 +280,7 @@ Stop after <feature ID> and summarise what changed and what is left.
 | F1.3 Encrypt connector credentials | Done; live in production 11 Dec 2026 |
 | F1.5 AI privacy layer | Done; live in production 12 Dec 2026 |
 | F1.6 Test coverage for the core paths | Done; live in production 12 Dec 2026. 142 tests across the covered paths; line coverage 98–100% |
-| F1.4 Production auth and secrets | Next |
+| F1.4 Production auth and secrets | In progress on `staging`: rotation runbook, `scripts/set-secret.sh` and the Clerk user move script are done. The Clerk production cutover on `koorahr.me` waits on the dashboard and DNS steps in deployment.md §2 |
 
 ## Not shipped yet: come back to these
 
@@ -301,3 +301,4 @@ Items skipped or left unfinished, so nothing gets lost. Remove a row when it shi
 | Tests for web routes and the other worker jobs | F1.6 | F1.6 covered the paths the PRD named (imports, connector sync, metrics); `apps/web` API routes and the `anomalyScan` and `detectColumns` worker jobs have no tests | Route tests with a mocked Clerk session against the test database; job tests in the same style as `processImport` |
 | Branch coverage not enforced | F1.6 | Only the 70% line threshold is enforced; branch coverage is reported but not gated | Add a `branches` threshold to the three `vitest.config.ts` files once the numbers settle |
 | Separate staging environment | Decision, 12 Dec 2026 | Chosen to run one production-ready environment for now. The `staging` branch's Vercel previews share production's database, Redis, storage and Clerk, and there is a single worker (`koora-worker`) | Once the final domain is in place: a staging database and Redis (free tiers such as Neon and Upstash), a second R2 bucket, the Clerk development instance and a staging worker, wired into Vercel's Preview variables |
+| Rotate API keys and the database password | F1.4 | Deferred by you on 12 Dec 2026; the runbook is ready | Follow "Rotating secrets" in deployment.md for each key, ideally after the Clerk cutover |

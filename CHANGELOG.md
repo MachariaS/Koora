@@ -43,6 +43,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   - Line coverage: worker import/sync paths 100%, connectors 98%, analytics 99%. Coverage is
     enforced at 70% when a test database is present.
 - `@koora/db/src/testing` helpers for database tests (test organisation setup and cleanup).
+- Production auth groundwork (F1.4):
+  - `scripts/set-secret.sh` sets a secret on Vercel and/or the Heroku worker from hidden input.
+  - `apps/worker/src/scripts/move-users-to-clerk-production.ts` moves users to the Clerk
+    production instance by email, keeping their organisation and data; dry run by flag, safe to
+    rerun.
+  - deployment.md: Clerk production cutover steps and a rotation table for every secret.
 - ESLint 9 flat config for `apps/web` (`next/core-web-vitals` + `next/typescript`), replacing the
   unconfigured `next lint`.
 - PRD for the next build phases (`docs/prd-next-phases.md`) and the Koorahr overview
@@ -59,6 +65,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - `/api/health` is public; the worker loads `.env` in development.
 
 ### Fixed
+- The Clerk `user.created` webhook acknowledges users that already exist instead of failing, so
+  Clerk doesn't retry it forever.
 - Dashboard "Save failed.": a dashboard that had never been saved sent `id: null`, which the
   layout API rejected, so every autosave failed and the layout was never stored. The API now
   accepts it and the canvas no longer sends it; route tests cover the case.

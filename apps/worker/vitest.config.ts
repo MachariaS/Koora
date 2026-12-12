@@ -13,6 +13,7 @@ export default defineConfig({
         'src/lib/columnSuggestion.ts',
         'src/lib/resolveConnector.ts',
         'src/lib/ai/columnMapper.ts',
+        'src/lib/clerkMigration.ts',
       ],
       reporter: ['text-summary', 'text'],
       // Without a test database the DB suites skip, so only enforce the bar when they run.

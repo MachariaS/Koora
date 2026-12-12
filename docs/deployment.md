@@ -63,10 +63,55 @@ The three Heroku items add up to $13, which the Student Pack's $13/month credit 
 Claim the free domain (e.g. `koora.app` or `koora.tech`, whichever is available). Keep DNS at the registrar for now. You'll add records for Vercel (step 5) and Clerk (step 2).
 
 ### 2. Clerk production instance
-1. Clerk Dashboard → your app → **Create production instance**.
-2. Enter your domain. Clerk shows DNS records (CNAMEs) to add at your registrar.
-3. Copy the production `pk_live_…` / `sk_live_…` keys for step 5.
-4. Social login: production Google sign-in needs your own Google OAuth client. Clerk walks you through it.
+
+Production runs on Clerk's **production** instance (`pk_live_` / `sk_live_` keys) on `koorahr.me`.
+The development instance (`pk_test_`) is for local work only: it has low limits, shows a
+"Development mode" badge and keeps users in a separate list.
+
+**Set up the instance** (Clerk Dashboard):
+1. Your app → instance switcher at the top → **Create production instance**. Choose to clone the
+   development instance's settings, so sign-in methods and appearance match.
+2. Domain: `koorahr.me`. Clerk lists DNS records (CNAMEs for `clerk.`, `accounts.` and the email
+   records). Add every one at the registrar, then wait for **Domains** to show them all verified
+   (usually minutes, up to a day).
+3. Google sign-in: production needs your own OAuth client. In Google Cloud → APIs & Services →
+   **Credentials**, create an *OAuth client ID* (Web application) and add the **Authorized
+   redirect URI** that Clerk shows under SSO connections → Google. Paste the client ID and secret
+   into Clerk there. This is separate from the client the Google Sheets connector uses.
+4. **Paths:** sign-in `/sign-in`, sign-up `/sign-up`, after sign-in and sign-up `/dashboard`, as in
+   Vercel's `NEXT_PUBLIC_CLERK_*_URL` variables.
+
+**Move existing users across** (do steps 5–8 together; between 6 and 8 the site sends signed-in
+users to an error page, so it's a two-minute window):
+
+5. Dry run, from your machine. It reports how many users it would move and changes nothing:
+
+   ```bash
+   cd apps/worker
+   export DATABASE_URL="$(heroku config:get DATABASE_URL -a koora-worker)?sslmode=require"
+   read -rsp "Clerk production secret key: " CLERK_PRODUCTION_SECRET_KEY && echo && export CLERK_PRODUCTION_SECRET_KEY
+   node_modules/.bin/tsx src/scripts/move-users-to-clerk-production.ts --dry-run
+   ```
+
+   It creates each Koora user in the production instance (by email, no password) and points their
+   row at the new Clerk ID, so they keep their organisation and data. It is safe to rerun, and any
+   user it skips is listed with the reason.
+6. Run it for real: the same command without `--dry-run`. Then `unset DATABASE_URL CLERK_PRODUCTION_SECRET_KEY`.
+7. Switch the web app's keys and redeploy (the publishable key is built into the page, so the
+   redeploy is required):
+
+   ```bash
+   scripts/set-secret.sh NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY web   # pk_live_…
+   scripts/set-secret.sh CLERK_SECRET_KEY web                    # sk_live_…
+   ```
+
+   Then Vercel → Deployments → latest production deployment → ⋯ → **Redeploy**.
+8. Check: `curl -s https://koorahr.me/sign-in | grep -o 'pk_live_' | head -1` prints `pk_live_`.
+   Sign in with the same email as before (email code or Google) and your dashboards and employees
+   are there.
+
+**Webhook (optional).** The app creates a user's row on their first visit, so the webhook isn't
+needed. If you add one (step 6 of this guide), it acknowledges users that already exist.
 
 ### 3. Heroku: worker, Postgres and Redis
 

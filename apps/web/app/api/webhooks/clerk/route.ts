@@ -36,13 +36,20 @@ export async function POST(req: Request) {
     const { id, email_addresses, first_name, last_name, primary_email_address_id } = evt.data;
     const primary = email_addresses.find((e) => e.id === primary_email_address_id);
 
-    await prisma.user.create({
-      data: {
-        clerkId: id,
-        email: primary?.email_address ?? '',
-        name: [first_name, last_name].filter(Boolean).join(' ') || null,
-      },
-    });
+    try {
+      await prisma.user.create({
+        data: {
+          clerkId: id,
+          email: primary?.email_address ?? '',
+          name: [first_name, last_name].filter(Boolean).join(' ') || null,
+        },
+      });
+    } catch (e) {
+      // P2002: the row already exists, either because the app created it on first visit or
+      // because the Clerk production move linked an existing user. Acknowledge so Clerk
+      // doesn't retry forever.
+      if ((e as { code?: string }).code !== 'P2002') throw e;
+    }
   }
 
   return new Response('OK', { status: 200 });
