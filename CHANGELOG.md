@@ -21,6 +21,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Privacy policy: Gemini row and AI section updated to describe the redaction.
 
 ### Added
+- Activation tracking (F1.7): each organisation's first sign-up, connected source, completed
+  import (file or connector sync, with at least one row) and view of a dashboard with data are
+  recorded once in `ActivationEvent`. The migration backfills the first three from existing
+  data. `/admin/activation` shows the funnel, drop-off between steps and the median time to
+  first dashboard, for emails listed in `PLATFORM_ADMIN_EMAILS`.
 - CI pipeline (`.github/workflows/ci.yml`): on every push and pull request to `staging`,
   `production` and `main`, installs with the frozen lockfile, generates the Prisma client, then
   runs type check, lint and tests across the workspace (`pnpm run ci`).

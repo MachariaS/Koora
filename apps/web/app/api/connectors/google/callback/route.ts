@@ -1,7 +1,7 @@
 import { auth } from '@clerk/nextjs/server';
 import { type NextRequest, NextResponse } from 'next/server';
 import { encryptCredentials, makeOAuth2Client } from '@koora/connectors';
-import { prisma } from '@koora/db';
+import { prisma, recordActivation } from '@koora/db';
 import { verifyOAuthState } from '@/lib/oauthState';
 import { getImportQueue, IMPORT_JOB_OPTIONS } from '@/lib/queues';
 
@@ -59,6 +59,7 @@ export async function GET(request: NextRequest) {
         ),
       },
     });
+    await recordActivation(prisma, user.organisationId, 'SOURCE_CONNECTED');
 
     // Kick off column detection right away so the mapping prompt is ready
     // by the time the user lands back on the Data Sources page.

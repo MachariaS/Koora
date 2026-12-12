@@ -1,6 +1,6 @@
 import { auth } from '@clerk/nextjs/server';
 import { redirect } from 'next/navigation';
-import { prisma } from '@koora/db';
+import { prisma, recordActivation } from '@koora/db';
 import { getHeadcountByDepartment } from '@koora/analytics';
 import { DashboardShell } from '@/components/dashboard/DashboardShell';
 import type { FilterValues } from '@/components/analytics/FilterBar';
@@ -138,6 +138,12 @@ export default async function DashboardPage({
     departments: department ? [department] : [],
     months,
   };
+
+  // Activation counts the first view of a dashboard with data behind it, not the empty state
+  // every new user lands on after sign-up.
+  if (deptBreakdown.length > 0) {
+    await recordActivation(prisma, organisationId, 'DASHBOARD_VIEWED');
+  }
 
   const departments = deptBreakdown.map((d) => d.department);
   const layoutId = savedLayout?.id ?? null;

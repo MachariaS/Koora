@@ -1,7 +1,7 @@
 import type { Job } from 'bullmq';
 import Papa from 'papaparse';
 import * as XLSX from 'xlsx';
-import { prisma } from '@koora/db';
+import { prisma, recordActivation } from '@koora/db';
 import { readImportFile } from '@koora/storage';
 import type { EmploymentType, EmployeeStatus } from '@prisma/client';
 
@@ -233,6 +233,10 @@ export async function processImportProcessor(job: Job<ProcessImportJobData>): Pr
       ...(errorLog.length > 0 && { errorLog }),
     },
   });
+
+  if (rowsProcessed > 0) {
+    await recordActivation(prisma, organisationId, 'IMPORT_COMPLETED');
+  }
 
   // Mark DataSource as active
   await prisma.dataSource.update({

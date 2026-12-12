@@ -65,6 +65,9 @@ Dana Lee,,,,,,freelance,unknown,,
     expect(source.status).toBe('ACTIVE');
     expect(source.lastSyncedAt).not.toBeNull();
 
+    const activation = await prisma.activationEvent.findMany({ where: { organisationId: dataSource.organisationId } });
+    expect(activation.map((e) => e.step)).toEqual(['IMPORT_COMPLETED']);
+
     const byName = Object.fromEntries(
       (await prisma.employee.findMany({ where: { dataSourceId: dataSource.id } })).map((e) => [e.fullName, e]),
     );
@@ -135,7 +138,7 @@ Amina Otieno,Engineering
   });
 
   it('marks the run FAILED when every row fails', async () => {
-    const { importRun } = await setup('all-bad.csv', csv(`
+    const { importRun, organisationId } = await setup('all-bad.csv', csv(`
 Name,Dept
 ,Engineering
 ,Sales
@@ -145,14 +148,17 @@ Name,Dept
     expect(await prisma.importRun.findUniqueOrThrow({ where: { id: importRun.id } })).toMatchObject({
       status: 'FAILED', rowsTotal: 2, rowsProcessed: 0, rowsFailed: 2,
     });
+    expect(await prisma.activationEvent.count({ where: { organisationId } })).toBe(0);
   });
 
   it('completes an empty file without error', async () => {
-    const { importRun } = await setup('empty.csv', csv('Name,Dept'), { Name: 'fullName' });
+    const { importRun, organisationId } = await setup('empty.csv', csv('Name,Dept'), { Name: 'fullName' });
     await run(importRun.id);
     expect(await prisma.importRun.findUniqueOrThrow({ where: { id: importRun.id } })).toMatchObject({
       status: 'COMPLETE', rowsTotal: 0, errorLog: null,
     });
+    // An import with no rows doesn't count as activation.
+    expect(await prisma.activationEvent.count({ where: { organisationId } })).toBe(0);
   });
 
   it('throws for an unknown run or a run with no file', async () => {

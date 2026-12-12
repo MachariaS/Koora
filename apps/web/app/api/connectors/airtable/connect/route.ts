@@ -1,7 +1,7 @@
 import { auth } from '@clerk/nextjs/server';
 import { NextRequest, NextResponse } from 'next/server';
 import { airtableConnector, encryptCredentials } from '@koora/connectors';
-import { prisma } from '@koora/db';
+import { prisma, recordActivation } from '@koora/db';
 import { airtableConnectSchema, parseBody } from '@/lib/validation';
 
 export async function POST(request: NextRequest) {
@@ -34,6 +34,7 @@ export async function POST(request: NextRequest) {
       credentials: encryptCredentials(result.credentials, user.organisationId),
     },
   });
+  await recordActivation(prisma, user.organisationId, 'SOURCE_CONNECTED');
 
   return NextResponse.json({ dataSourceId: dataSource.id });
 }

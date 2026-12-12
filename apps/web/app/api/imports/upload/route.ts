@@ -1,7 +1,7 @@
 import { auth } from '@clerk/nextjs/server';
 import { NextRequest, NextResponse } from 'next/server';
 import { extname } from 'path';
-import { prisma } from '@koora/db';
+import { prisma, recordActivation } from '@koora/db';
 import { saveImportFile } from '@koora/storage';
 import { getImportQueue, IMPORT_JOB_OPTIONS } from '@/lib/queues';
 
@@ -62,6 +62,7 @@ export async function POST(request: NextRequest) {
       status: 'PENDING',
     },
   });
+  await recordActivation(prisma, organisationId, 'SOURCE_CONNECTED');
 
   const importRun = await prisma.importRun.create({
     data: {

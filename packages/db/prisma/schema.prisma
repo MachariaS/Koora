@@ -91,6 +91,7 @@ model Organisation {
   pipelineRoles    PipelineRole[]
   offers           Offer[]
   dashboardLayouts DashboardLayout[]
+  activationEvents ActivationEvent[]
 }
 
 // ── User ──────────────────────────────────────────────────────────────────────
@@ -105,7 +106,7 @@ model User {
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
 
-  organisation     Organisation?    @relation(fields: [organisationId], references: [id], onDelete: SetNull)
+  organisation     Organisation?     @relation(fields: [organisationId], references: [id], onDelete: SetNull)
   dashboardLayouts DashboardLayout[]
 
   @@index([organisationId])
@@ -204,10 +205,10 @@ model Employee {
   createdAt      DateTime        @default(now())
   updatedAt      DateTime        @updatedAt
 
-  organisation  Organisation  @relation(fields: [organisationId], references: [id])
-  dataSource    DataSource?   @relation(fields: [dataSourceId], references: [id], onDelete: SetNull)
-  manager       Employee?     @relation("DirectReports", fields: [managerId], references: [id], onDelete: SetNull)
-  directReports Employee[]    @relation("DirectReports")
+  organisation  Organisation   @relation(fields: [organisationId], references: [id])
+  dataSource    DataSource?    @relation(fields: [dataSourceId], references: [id], onDelete: SetNull)
+  manager       Employee?      @relation("DirectReports", fields: [managerId], references: [id], onDelete: SetNull)
+  directReports Employee[]     @relation("DirectReports")
   managedRoles  PipelineRole[]
 
   // Prevents re-importing the same external record from the same source.
@@ -324,4 +325,26 @@ model DashboardLayout {
 
   @@index([organisationId])
   @@index([createdByUserId])
+}
+
+// ── Activation tracking (F1.7) ────────────────────────────────────────────────
+// The first time each organisation reaches a step. One row per (organisation, step):
+// later occurrences are ignored, so the timestamps are "time of first".
+
+enum ActivationStep {
+  SIGNED_UP
+  SOURCE_CONNECTED
+  IMPORT_COMPLETED
+  DASHBOARD_VIEWED
+}
+
+model ActivationEvent {
+  id             String         @id @default(cuid())
+  organisationId String
+  step           ActivationStep
+  occurredAt     DateTime       @default(now())
+
+  organisation Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+
+  @@unique([organisationId, step])
 }

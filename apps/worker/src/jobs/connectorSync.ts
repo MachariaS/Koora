@@ -1,5 +1,5 @@
 import type { Job } from 'bullmq';
-import { prisma } from '@koora/db';
+import { prisma, recordActivation } from '@koora/db';
 import { resolveConnector } from '../lib/resolveConnector.js';
 
 export interface ConnectorSyncJobData {
@@ -52,6 +52,10 @@ export async function connectorSyncProcessor(
         ...(result.errors.length > 0 && { errorLog: result.errors }),
       },
     });
+
+    if (!hasCriticalError && result.rowsSynced > 0) {
+      await recordActivation(prisma, dataSource.organisationId, 'IMPORT_COMPLETED');
+    }
 
     await prisma.dataSource.update({
       where: { id: dataSourceId },

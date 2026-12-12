@@ -13,3 +13,6 @@ export const prisma =
 if (process.env.NODE_ENV !== 'production') {
   globalForPrisma.prisma = prisma;
 }
+
+export { recordActivation } from './activation';
+export type { ActivationStep } from '@prisma/client';

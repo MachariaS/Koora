@@ -2,7 +2,7 @@ import { auth } from '@clerk/nextjs/server';
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { encryptCredentials, greenhouseConnector } from '@koora/connectors';
-import { prisma } from '@koora/db';
+import { prisma, recordActivation } from '@koora/db';
 import { parseBody } from '@/lib/validation';
 
 const connectSchema = z.object({
@@ -40,6 +40,7 @@ export async function POST(request: NextRequest) {
       credentials: encryptCredentials(result.credentials ?? {}, user.organisationId),
     },
   });
+  await recordActivation(prisma, user.organisationId, 'SOURCE_CONNECTED');
 
   return NextResponse.json({ dataSourceId: dataSource.id });
 }

@@ -1,0 +1,81 @@
+import { describe, expect, it } from 'vitest';
+import { formatDuration, isPlatformAdmin, median, summariseActivation, type OrgActivation } from '../activation';
+
+const HOUR = 3_600_000;
+const t0 = new Date('2026-12-01T00:00:00Z').getTime();
+const at = (hours: number) => new Date(t0 + hours * HOUR);
+
+function org(id: string, steps: Partial<Record<keyof OrgActivation['reached'], number>>): OrgActivation {
+  return {
+    organisationId: id,
+    name: id,
+    reached: Object.fromEntries(Object.entries(steps).map(([k, h]) => [k, at(h!)])),
+  };
+}
+
+describe('median', () => {
+  it('handles empty, odd and even lists', () => {
+    expect(median([])).toBeNull();
+    expect(median([5, 1, 3])).toBe(3);
+    expect(median([4, 1, 3, 2])).toBe(2.5);
+  });
+});
+
+describe('summariseActivation', () => {
+  it('narrows the cohort step by step and reports drop-off and medians', () => {
+    const summary = summariseActivation([
+      org('a', { SIGNED_UP: 0, SOURCE_CONNECTED: 1, IMPORT_COMPLETED: 2, DASHBOARD_VIEWED: 3 }),
+      org('b', { SIGNED_UP: 0, SOURCE_CONNECTED: 2, IMPORT_COMPLETED: 4, DASHBOARD_VIEWED: 9 }),
+      org('c', { SIGNED_UP: 0, SOURCE_CONNECTED: 5 }),
+      org('d', { SIGNED_UP: 0 }),
+      // Viewed a dashboard without the import step being recorded: not counted past step 1.
+      org('e', { SIGNED_UP: 0, DASHBOARD_VIEWED: 1 }),
+      // No sign-up time: outside the funnel.
+      org('f', { SOURCE_CONNECTED: 1 }),
+    ]);
+
+    expect(summary.organisations).toBe(5);
+    expect(summary.steps.map((s) => [s.step, s.reached, s.droppedOff])).toEqual([
+      ['SIGNED_UP', 5, 0],
+      ['SOURCE_CONNECTED', 3, 2],
+      ['IMPORT_COMPLETED', 2, 1],
+      ['DASHBOARD_VIEWED', 2, 0],
+    ]);
+    expect(summary.steps[0]!.conversion).toBeNull();
+    expect(summary.steps[1]!.conversion).toBeCloseTo(3 / 5);
+    expect(summary.steps[2]!.conversion).toBeCloseTo(2 / 3);
+    expect(summary.steps[1]!.medianMsFromSignUp).toBe(2 * HOUR);
+    expect(summary.medianMsToFirstDashboard).toBe(6 * HOUR);
+  });
+
+  it('copes with no organisations', () => {
+    const summary = summariseActivation([]);
+    expect(summary.organisations).toBe(0);
+    expect(summary.medianMsToFirstDashboard).toBeNull();
+    expect(summary.steps[1]).toMatchObject({ reached: 0, conversion: 0, droppedOff: 0 });
+  });
+});
+
+describe('isPlatformAdmin', () => {
+  const list = ' Admin@Example.com, ops@example.com ,';
+  it('matches listed emails, ignoring case and spaces', () => {
+    expect(isPlatformAdmin('admin@example.com', list)).toBe(true);
+    expect(isPlatformAdmin('OPS@example.com', list)).toBe(true);
+  });
+  it('refuses everyone else, and everyone when the list is unset', () => {
+    expect(isPlatformAdmin('someone@example.com', list)).toBe(false);
+    expect(isPlatformAdmin(null, list)).toBe(false);
+    expect(isPlatformAdmin('admin@example.com', undefined)).toBe(false);
+    expect(isPlatformAdmin('admin@example.com', '')).toBe(false);
+  });
+});
+
+describe('formatDuration', () => {
+  it('picks a readable unit', () => {
+    expect(formatDuration(null)).toBe('—');
+    expect(formatDuration(30_000)).toBe('under a minute');
+    expect(formatDuration(25 * 60_000)).toBe('25 min');
+    expect(formatDuration(5 * HOUR)).toBe('5 h');
+    expect(formatDuration(72 * HOUR)).toBe('3 days');
+  });
+});

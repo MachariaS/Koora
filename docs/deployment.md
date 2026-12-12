@@ -169,6 +169,7 @@ heroku logs --tail -a koora-worker        # look for "[worker] started"
 | `CREDENTIALS_KEYS` | Same value as Heroku (see "Connector credential encryption") |
 | `AI_PROVIDER`, `GROQ_API_KEY`, `GEMINI_API_KEY` | Production keys |
 | `GEMINI_ALLOW_CUSTOMER_DATA` | Leave unset (see "AI privacy") |
+| `PLATFORM_ADMIN_EMAILS` | Comma-separated emails allowed to open `/admin/activation`. Set it with `scripts/set-secret.sh PLATFORM_ADMIN_EMAILS web`. Unset means nobody can; anyone not listed gets a 404 |
 
 Get Heroku's URLs with `heroku config:get DATABASE_URL -a koora-worker` (and the same for `REDIS_URL`).
 

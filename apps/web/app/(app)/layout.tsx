@@ -1,7 +1,7 @@
 import { auth, currentUser } from '@clerk/nextjs/server';
 import { redirect } from 'next/navigation';
 import { Nav } from '@/components/nav';
-import { prisma } from '@koora/db';
+import { prisma, recordActivation } from '@koora/db';
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const { userId } = await auth();
@@ -54,6 +54,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         org = await prisma.organisation.findUniqueOrThrow({ where: { slug } });
       }
       await prisma.user.update({ where: { id: user.id }, data: { organisationId: org.id, role: 'OWNER' } });
+      await recordActivation(prisma, org.id, 'SIGNED_UP', org.createdAt);
     }
   }
 
