@@ -13,6 +13,7 @@
   "dependencies": {
     "@clerk/nextjs": "^7.4.2",
     "@clerk/themes": "^2.4.57",
+    "@koora/agent": "workspace:*",
     "@koora/connectors": "workspace:*",
     "@koora/db": "workspace:*",
     "@koora/storage": "workspace:*",

@@ -9,6 +9,7 @@
     "test": "vitest run --coverage"
   },
   "dependencies": {
+    "@koora/agent": "workspace:*",
     "@koora/analytics": "workspace:*",
     "@koora/connectors": "workspace:*",
     "@koora/db": "workspace:*",

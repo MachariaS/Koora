@@ -1,0 +1,421 @@
+// The agent's tools (F2.1). Each one is a thin wrapper over code Koora already
+// validates: the metric engine, the widget registry and Prisma queries scoped
+// to one organisation. Tools never see or return people: datasets are counted,
+// metrics are aggregates, and breakdowns are by department, location and the
+// like. Every argument is parsed with Zod before anything runs.
+
+import { z } from 'zod';
+import { prisma } from '@koora/db';
+import {
+  METRIC_FIELDS,
+  CUSTOM_CARD_PRESETS,
+  executeMetric,
+  metricConfigSchema,
+  metricFilterSchema,
+  type MetricConfig,
+} from '@koora/analytics';
+import type { LoopTool } from '@platform/ai';
+import { toJsonSchema } from './jsonSchema';
+import { WIDGET_REGISTRY, type LayoutConfig, type WidgetConfig, type WidgetInstance } from './widgets';
+import { defaultSize, findSlot, reflow, widgetLabel, type ChangeItem, GRID_COLUMNS } from './layout';
+
+// ── Context ──────────────────────────────────────────────────────────────────
+
+export interface ApprovedMetric {
+  key: string;
+  name: string;
+  description: string;
+  config: MetricConfig;
+}
+
+/** The state one agent run works on. Tools change `layout` and `proposals`; nothing is saved here. */
+export interface AgentContext {
+  organisationId: string;
+  layout: LayoutConfig;
+  /** Set when the agent starts a new dashboard instead of editing the current one. */
+  newDashboardName?: string;
+  /** Things that leave the canvas: metrics for the registry, emailed reports. */
+  proposals: ChangeItem[];
+  /** Metrics the organisation has approved (F2.5); loaded once per run. */
+  orgMetrics: ApprovedMetric[];
+  /** Emails of the organisation's Koora users: the only allowed report recipients. */
+  memberEmails: string[];
+  /** Makes unique ids for widgets and proposals. */
+  nextId: (prefix: string) => string;
+  /** Extra tools registered by later features (explain, audit). */
+  extraTools?: LoopTool[];
+}
+
+export function defineTool<S extends z.ZodTypeAny>(
+  name: string,
+  description: string,
+  schema: S,
+  handler: (args: z.infer<S>) => Promise<unknown>,
+): LoopTool {
+  return {
+    name,
+    description,
+    parameters: toJsonSchema(schema),
+    async execute(raw) {
+      const parsed = schema.safeParse(raw ?? {});
+      if (!parsed.success) {
+        const issue = parsed.error.issues[0];
+        throw new Error(`Invalid arguments${issue?.path.length ? ` at ${issue.path.join('.')}` : ''}: ${issue?.message ?? 'unknown'}`);
+      }
+      return handler(parsed.data);
+    },
+  };
+}
+
+// ── Widget config validation ─────────────────────────────────────────────────
+
+export const widgetConfigInputSchema = z.object({
+  title: z.string().trim().min(1).max(80).optional().describe('Display title (custom cards)'),
+  dateRange: z
+    .enum(['dashboard', '30d', '90d', '12m'])
+    .optional()
+    .describe('Fixed date range for widgets that support one; "dashboard" follows the dashboard filter'),
+  breakdownBy: z.enum(['employmentType', 'level']).optional().describe('chart-workforce-mix only'),
+  limit: z.number().int().min(1).max(50).optional().describe('table-recent-hires only: rows to show'),
+  metricKey: z.string().optional().describe('custom-card: a preset or approved metric key from list_metrics'),
+  metricConfig: metricConfigSchema.optional().describe('custom-card: a full metric definition (see describe_fields)'),
+});
+export type WidgetConfigInput = z.infer<typeof widgetConfigInputSchema>;
+
+/**
+ * Turns tool input into a WidgetConfig the canvas can render. Options the
+ * widget type does not support are dropped and reported back, so the model
+ * learns without the whole call failing.
+ */
+export async function buildWidgetConfig(
+  ctx: AgentContext,
+  widgetType: string,
+  input: WidgetConfigInput,
+): Promise<{ config: WidgetConfig; ignored: string[] }> {
+  const def = WIDGET_REGISTRY[widgetType];
+  if (!def) throw new Error(`Unknown widget type "${widgetType}". Call list_metrics for valid types.`);
+
+  const config: WidgetConfig = {};
+  const ignored: string[] = [];
+
+  if (input.dateRange) {
+    if (def.configSchema.dateRange) config.dateRange = input.dateRange;
+    else ignored.push('dateRange');
+  }
+  if (input.breakdownBy) {
+    if (widgetType === 'chart-workforce-mix') config.breakdownBy = input.breakdownBy;
+    else ignored.push('breakdownBy');
+  }
+  if (input.limit !== undefined) {
+    if (widgetType === 'table-recent-hires') config.limit = input.limit;
+    else ignored.push('limit');
+  }
+
+  if (widgetType === 'custom-card') {
+    if (input.metricConfig) {
+      const check = await executeMetric(ctx.organisationId, input.metricConfig);
+      if (check.error) throw new Error(`Metric is not valid: ${check.error}`);
+      config.metricConfig = metricConfigSchema.parse(input.metricConfig);
+      config.title = input.title ?? 'Custom metric';
+    } else if (input.metricKey) {
+      const orgMetric = ctx.orgMetrics.find((m) => m.key === input.metricKey);
+      if (orgMetric) {
+        config.metricConfig = orgMetric.config;
+        config.title = input.title ?? orgMetric.name;
+      } else if (CUSTOM_CARD_PRESETS[input.metricKey]) {
+        config.metricKey = input.metricKey;
+        if (input.title) config.title = input.title;
+      } else {
+        throw new Error(`Unknown metricKey "${input.metricKey}". Call list_metrics, or pass metricConfig.`);
+      }
+    } else {
+      throw new Error('A custom-card needs metricKey or metricConfig.');
+    }
+  } else {
+    if (input.metricKey) ignored.push('metricKey');
+    if (input.metricConfig) ignored.push('metricConfig');
+    if (input.title) config.title = input.title;
+  }
+
+  return { config, ignored };
+}
+
+function summariseWidget(w: WidgetInstance) {
+  return {
+    id: w.id,
+    widgetType: w.widgetType,
+    title: widgetLabel(w),
+    position: { x: w.x, y: w.y, w: w.w, h: w.h },
+    config: w.config,
+  };
+}
+
+function findWidget(ctx: AgentContext, widgetId: string): WidgetInstance {
+  const widget = ctx.layout.widgets.find((w) => w.id === widgetId);
+  if (!widget) throw new Error(`No widget with id "${widgetId}". Call get_dashboard for ids.`);
+  return widget;
+}
+
+const sizeSchema = {
+  w: z.number().int().min(1).max(GRID_COLUMNS).optional().describe('Width in grid columns (12 across)'),
+  h: z.number().int().min(1).max(12).optional().describe('Height in rows'),
+};
+
+const DAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'] as const;
+
+// ── Tools ────────────────────────────────────────────────────────────────────
+
+export function buildTools(ctx: AgentContext): LoopTool[] {
+  const { organisationId } = ctx;
+
+  const tools: LoopTool[] = [
+    defineTool(
+      'list_datasets',
+      'Lists the data sources connected to Koora and how many records each dataset holds. Returns counts only.',
+      z.object({}),
+      async () => {
+        const [sources, employees, roles, applications, offers] = await Promise.all([
+          prisma.dataSource.findMany({
+            where: { organisationId },
+            select: { name: true, kind: true, status: true, lastSyncedAt: true },
+            orderBy: { createdAt: 'asc' },
+          }),
+          prisma.employee.count({ where: { organisationId } }),
+          prisma.pipelineRole.count({ where: { organisationId } }),
+          prisma.application.count({ where: { pipelineRole: { organisationId } } }),
+          prisma.offer.count({ where: { organisationId } }),
+        ]);
+        return {
+          sources: sources.map((s) => ({ ...s, lastSyncedAt: s.lastSyncedAt?.toISOString() ?? null })),
+          datasets: [
+            { model: 'employee', records: employees },
+            { model: 'pipelineRole', records: roles },
+            { model: 'application', records: applications },
+            { model: 'offer', records: offers },
+          ],
+        };
+      },
+    ),
+
+    defineTool(
+      'describe_fields',
+      'Describes the fields a custom metric can measure, filter, group and date by. Use before building a metricConfig.',
+      z.object({
+        model: z.enum(['employee', 'pipelineRole', 'application', 'offer']).optional().describe('Limit to one dataset'),
+      }),
+      async ({ model }) =>
+        Object.entries(METRIC_FIELDS)
+          .filter(([, f]) => !model || f.model === model)
+          .map(([key, f]) => ({
+            key,
+            label: f.label,
+            model: f.model,
+            type: f.type,
+            aggregations: f.aggregations,
+            groupable: f.groupable,
+            filterable: f.filterable,
+            ...(f.enumValues ? { values: f.enumValues } : {}),
+          })),
+    ),
+
+    defineTool(
+      'list_metrics',
+      'Lists widget types that can be added to a dashboard, the preset metrics for custom cards, and metrics the organisation has approved.',
+      z.object({}),
+      async () => ({
+        widgetTypes: Object.values(WIDGET_REGISTRY).map((d) => ({
+          widgetType: d.id,
+          name: d.name,
+          description: d.description,
+          category: d.category,
+          supportsDateRange: Boolean(d.configSchema.dateRange),
+          defaultSize: d.defaultSize,
+        })),
+        presetMetrics: Object.entries(CUSTOM_CARD_PRESETS).map(([key, p]) => ({ metricKey: key, name: p.label })),
+        approvedMetrics: ctx.orgMetrics.map((m) => ({ metricKey: m.key, name: m.name, description: m.description })),
+      }),
+    ),
+
+    defineTool(
+      'run_metric',
+      'Computes a metric and returns its value, optional breakdown and comparison. Pass a metricKey from list_metrics, or a full metricConfig. filters, groupBy and dateWindow override the base metric.',
+      z.object({
+        metricKey: z.string().optional(),
+        metricConfig: metricConfigSchema.optional(),
+        filters: z.array(metricFilterSchema).optional(),
+        groupBy: z.string().optional().describe('A groupable field key, e.g. employee.department'),
+        dateField: z.string().optional(),
+        dateWindow: z.enum(['last_7', 'last_30', 'last_90', 'last_365', 'this_year', 'all_time']).optional(),
+      }),
+      async (args) => {
+        let base: MetricConfig | undefined = args.metricConfig;
+        if (!base && args.metricKey) {
+          base = ctx.orgMetrics.find((m) => m.key === args.metricKey)?.config ?? CUSTOM_CARD_PRESETS[args.metricKey]?.config;
+          if (!base) throw new Error(`Unknown metricKey "${args.metricKey}".`);
+        }
+        if (!base) throw new Error('Pass metricKey or metricConfig.');
+        const config: MetricConfig = {
+          ...base,
+          ...(args.filters ? { filters: [...base.filters, ...args.filters] } : {}),
+          ...(args.groupBy ? { groupBy: args.groupBy } : {}),
+          ...(args.dateField ? { dateField: args.dateField } : {}),
+          ...(args.dateWindow ? { dateWindow: args.dateWindow } : {}),
+        };
+        const result = await executeMetric(organisationId, config);
+        if (result.error) throw new Error(result.error);
+        return {
+          value: result.value,
+          formattedValue: result.formattedValue,
+          ...(result.breakdown ? { breakdown: result.breakdown.slice(0, 12) } : {}),
+          ...(result.comparison ? { comparison: result.comparison } : {}),
+        };
+      },
+    ),
+
+    defineTool(
+      'get_dashboard',
+      'Shows the dashboard being edited: every widget with its id, type, title, position and config.',
+      z.object({}),
+      async () => ({
+        name: ctx.newDashboardName ?? null,
+        widgets: ctx.layout.widgets.map(summariseWidget),
+      }),
+    ),
+
+    defineTool(
+      'create_dashboard',
+      'Starts a new, empty dashboard with this name. Later widget tools edit the new dashboard. Use only when asked for a new dashboard.',
+      z.object({ name: z.string().trim().min(1).max(60) }),
+      async ({ name }) => {
+        ctx.newDashboardName = name;
+        ctx.layout = { widgets: [] };
+        return { ok: true, name };
+      },
+    ),
+
+    defineTool(
+      'add_widget',
+      'Adds a widget to the dashboard. KPI cards go at the top, charts and tables below. Returns the new widget id.',
+      z.object({
+        widgetType: z.string().describe('A widgetType from list_metrics'),
+        config: widgetConfigInputSchema.optional(),
+        ...sizeSchema,
+      }),
+      async ({ widgetType, config: input, w, h }) => {
+        const { config, ignored } = await buildWidgetConfig(ctx, widgetType, input ?? {});
+        const size = defaultSize(widgetType);
+        const width = w ?? size.w;
+        const height = h ?? size.h;
+        const slot = findSlot(ctx.layout.widgets, width, height);
+        const widget: WidgetInstance = { id: ctx.nextId('w'), widgetType, ...slot, w: width, h: height, config };
+        ctx.layout = { widgets: [...ctx.layout.widgets, widget] };
+        return { widgetId: widget.id, title: widgetLabel(widget), ...(ignored.length ? { ignoredOptions: ignored } : {}) };
+      },
+    ),
+
+    defineTool(
+      'update_widget',
+      "Changes a widget's options or size. Options you pass replace the current ones; others are kept.",
+      z.object({ widgetId: z.string(), config: widgetConfigInputSchema.optional(), ...sizeSchema }),
+      async ({ widgetId, config: input, w, h }) => {
+        const widget = findWidget(ctx, widgetId);
+        let config = widget.config;
+        let ignored: string[] = [];
+        if (input) {
+          const merged: WidgetConfigInput = {
+            ...(widget.config as WidgetConfigInput),
+            ...input,
+            ...(input.metricConfig ? { metricKey: undefined } : {}),
+            ...(input.metricKey ? { metricConfig: undefined } : {}),
+          };
+          ({ config, ignored } = await buildWidgetConfig(ctx, widget.widgetType, merged));
+        }
+        const updated: WidgetInstance = { ...widget, config, w: w ?? widget.w, h: h ?? widget.h };
+        ctx.layout = { widgets: ctx.layout.widgets.map((x) => (x.id === widgetId ? updated : x)) };
+        return { ok: true, ...(ignored.length ? { ignoredOptions: ignored } : {}) };
+      },
+    ),
+
+    defineTool(
+      'remove_widget',
+      'Removes a widget from the dashboard. The person always reviews removals before they apply.',
+      z.object({ widgetId: z.string() }),
+      async ({ widgetId }) => {
+        findWidget(ctx, widgetId);
+        ctx.layout = { widgets: ctx.layout.widgets.filter((w) => w.id !== widgetId) };
+        return { ok: true };
+      },
+    ),
+
+    defineTool(
+      'reorder_widgets',
+      'Lays the dashboard out again in this order, left to right and top to bottom. Widgets not listed keep their order after the listed ones.',
+      z.object({ widgetIds: z.array(z.string()).min(1) }),
+      async ({ widgetIds }) => {
+        for (const id of widgetIds) findWidget(ctx, id);
+        const listed = widgetIds.map((id) => ctx.layout.widgets.find((w) => w.id === id)!);
+        const rest = ctx.layout.widgets.filter((w) => !widgetIds.includes(w.id));
+        ctx.layout = { widgets: reflow([...listed, ...rest]) };
+        return { ok: true };
+      },
+    ),
+
+    defineTool(
+      'propose_metric',
+      'Proposes a new metric for the organisation registry. It is checked by the query engine now and saved only after a person approves it. To show it, also add a custom-card with the same metricConfig.',
+      z.object({
+        name: z.string().trim().min(1).max(60),
+        description: z.string().trim().min(1).max(300).describe('What it measures, in plain words'),
+        metricConfig: metricConfigSchema,
+      }),
+      async ({ name, description, metricConfig }) => {
+        const result = await executeMetric(organisationId, metricConfig);
+        if (result.error) throw new Error(`Metric is not valid: ${result.error}`);
+        const config = metricConfigSchema.parse(metricConfig);
+        const fieldsUsed = metricFieldsUsed(config);
+        ctx.proposals.push({
+          id: ctx.nextId('metric'),
+          kind: 'propose_metric',
+          metric: { name, description, config, fieldsUsed, previewValue: result.formattedValue },
+        });
+        return { proposed: true, currentValue: result.formattedValue, fieldsUsed };
+      },
+    ),
+
+    defineTool(
+      'schedule_report',
+      'Proposes a weekly email digest of the biggest changes. Recipients must be Koora users in this organisation. The person reviews it before anything is sent.',
+      z.object({
+        day: z.enum(DAYS).describe('Day of the week to send'),
+        recipients: z.array(z.string().trim().toLowerCase()).min(1).max(20).describe('Email addresses of Koora users'),
+      }),
+      async ({ day, recipients }) => {
+        const members = new Set(ctx.memberEmails.map((e) => e.toLowerCase()));
+        const unknown = recipients.filter((r) => !members.has(r));
+        if (unknown.length) {
+          throw new Error(`${unknown.length} recipient(s) are not Koora users in this organisation. Invite them first.`);
+        }
+        ctx.proposals.push({
+          id: ctx.nextId('report'),
+          kind: 'schedule_report',
+          report: { dayOfWeek: DAYS.indexOf(day), recipients: [...new Set(recipients)] },
+        });
+        return { proposed: true };
+      },
+    ),
+  ];
+
+  return [...tools, ...(ctx.extraTools ?? [])];
+}
+
+/** Every field key a metric reads: measured, filtered, grouped and dated. */
+export function metricFieldsUsed(config: MetricConfig): string[] {
+  const keys = [
+    config.field,
+    ...config.filters.map((f) => f.field),
+    ...config.rateFilters.map((f) => f.field),
+    config.groupBy,
+    config.dateField,
+  ].filter((k): k is string => Boolean(k));
+  return [...new Set(keys)];
+}

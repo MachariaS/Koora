@@ -1,0 +1,133 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { prisma } from '@koora/db';
+import { deleteTestOrg, hasTestDatabase } from '@koora/db/src/testing';
+import { seedAnalyticsOrg, seedNoiseOrg } from '../../../analytics/src/__tests__/fixtures';
+import { buildTools, type AgentContext } from '../tools';
+import type { LayoutConfig } from '../widgets';
+
+function makeCtx(organisationId: string, layout: LayoutConfig = { widgets: [] }, memberEmails: string[] = []): AgentContext {
+  let n = 0;
+  return { organisationId, layout, proposals: [], orgMetrics: [], memberEmails, nextId: (p) => `${p}-${++n}` };
+}
+
+function tool(ctx: AgentContext, name: string) {
+  const t = buildTools(ctx).find((x) => x.name === name);
+  if (!t) throw new Error(`no tool ${name}`);
+  return (args: unknown = {}) => t.execute(args) as Promise<Record<string, unknown>>;
+}
+
+describe.skipIf(!hasTestDatabase)('agent tools', () => {
+  let orgId: string;
+  let noiseOrgId: string;
+
+  beforeAll(async () => {
+    orgId = await seedAnalyticsOrg();
+    noiseOrgId = await seedNoiseOrg();
+  });
+
+  afterAll(async () => {
+    for (const id of [orgId, noiseOrgId]) if (id) await deleteTestOrg(prisma, id);
+  });
+
+  it('list_datasets counts only the organisation’s own records', async () => {
+    const result = await tool(makeCtx(orgId), 'list_datasets')();
+    expect(result.datasets).toEqual([
+      { model: 'employee', records: 6 },
+      { model: 'pipelineRole', records: 4 },
+      { model: 'application', records: 5 },
+      { model: 'offer', records: 4 },
+    ]);
+  });
+
+  it('run_metric is scoped to the organisation and supports overrides', async () => {
+    const run = tool(makeCtx(orgId), 'run_metric');
+    expect((await run({ metricKey: 'active-headcount' })).value).toBe(4);
+    const byDept = await run({ metricKey: 'active-headcount', groupBy: 'employee.department' });
+    expect(byDept.breakdown).toEqual(
+      expect.arrayContaining([{ label: 'Engineering', value: 2 }, { label: 'Sales', value: 1 }, { label: 'Marketing', value: 1 }]),
+    );
+    const noise = await tool(makeCtx(noiseOrgId), 'run_metric')({ metricKey: 'active-headcount' });
+    expect(noise.value).not.toBe(4);
+  });
+
+  it('run_metric rejects unknown metrics and invalid configs', async () => {
+    const run = tool(makeCtx(orgId), 'run_metric');
+    await expect(run({ metricKey: 'nope' })).rejects.toThrow('Unknown metricKey');
+    await expect(run({ metricConfig: { field: 'employee.fullName', aggregation: 'count' } })).rejects.toThrow('Unknown field');
+  });
+
+  it('describe_fields and list_metrics describe structure, not people', async () => {
+    const fields = (await tool(makeCtx(orgId), 'describe_fields')({ model: 'offer' })) as unknown as Array<{ key: string }>;
+    expect(fields.map((f) => f.key)).toContain('offer.baseSalary');
+    expect(fields.every((f) => f.key.startsWith('offer.'))).toBe(true);
+    const metrics = await tool(makeCtx(orgId), 'list_metrics')();
+    expect(JSON.stringify(metrics)).not.toContain('E One');
+  });
+
+  it('adds, updates, reorders and removes widgets on the working layout', async () => {
+    const ctx = makeCtx(orgId);
+    const add = tool(ctx, 'add_widget');
+    const kpi = await add({ widgetType: 'kpi-hires', config: { dateRange: '90d' } });
+    const chart = await add({ widgetType: 'chart-pipeline-funnel', config: { dateRange: '90d' } });
+    expect(chart.ignoredOptions).toEqual(['dateRange']);
+    const card = await add({
+      widgetType: 'custom-card',
+      config: { title: 'Applications by source', metricConfig: { field: 'application.count', aggregation: 'count', groupBy: 'application.source' } },
+    });
+    expect(ctx.layout.widgets).toHaveLength(3);
+    expect(ctx.layout.widgets[0]).toMatchObject({ widgetType: 'kpi-hires', x: 0, y: 0, config: { dateRange: '90d' } });
+
+    await tool(ctx, 'update_widget')({ widgetId: kpi.widgetId, config: { dateRange: '30d' }, w: 4 });
+    expect(ctx.layout.widgets[0]).toMatchObject({ w: 4, config: { dateRange: '30d' } });
+
+    await tool(ctx, 'reorder_widgets')({ widgetIds: [card.widgetId as string] });
+    expect(ctx.layout.widgets[0]!.id).toBe(card.widgetId);
+    expect(ctx.layout.widgets[0]).toMatchObject({ x: 0, y: 0 });
+
+    await tool(ctx, 'remove_widget')({ widgetId: chart.widgetId });
+    expect(ctx.layout.widgets.map((w) => w.id)).not.toContain(chart.widgetId);
+    await expect(tool(ctx, 'remove_widget')({ widgetId: 'missing' })).rejects.toThrow('No widget');
+  });
+
+  it('rejects unknown widget types and invalid custom metrics', async () => {
+    const ctx = makeCtx(orgId);
+    const add = tool(ctx, 'add_widget');
+    await expect(add({ widgetType: 'chart-salary-by-person' })).rejects.toThrow('Unknown widget type');
+    await expect(
+      add({ widgetType: 'custom-card', config: { metricConfig: { field: 'employee.count', aggregation: 'count', groupBy: 'offer.status' } } }),
+    ).rejects.toThrow('Metric is not valid');
+    await expect(add({ widgetType: 'custom-card' })).rejects.toThrow('needs metricKey or metricConfig');
+    await expect(add({ widgetType: 'kpi-hires', w: 40 })).rejects.toThrow('Invalid arguments');
+    expect(ctx.layout.widgets).toHaveLength(0);
+  });
+
+  it('create_dashboard starts an empty layout', async () => {
+    const ctx = makeCtx(orgId, { widgets: [{ id: 'x', widgetType: 'kpi-headcount', x: 0, y: 0, w: 3, h: 2, config: {} }] });
+    await tool(ctx, 'create_dashboard')({ name: 'Recruitment' });
+    expect(ctx.newDashboardName).toBe('Recruitment');
+    expect(ctx.layout.widgets).toEqual([]);
+  });
+
+  it('propose_metric validates with the query engine and only proposes', async () => {
+    const ctx = makeCtx(orgId);
+    const result = await tool(ctx, 'propose_metric')({
+      name: 'Accepted offers',
+      description: 'Offers candidates accepted',
+      metricConfig: { field: 'offer.count', aggregation: 'count', filters: [{ field: 'offer.status', operator: 'equals', value: 'ACCEPTED' }] },
+    });
+    expect(result).toMatchObject({ proposed: true, currentValue: '2', fieldsUsed: ['offer.count', 'offer.status'] });
+    expect(ctx.proposals).toHaveLength(1);
+    await expect(
+      tool(ctx, 'propose_metric')({ name: 'Bad', description: 'x', metricConfig: { field: 'offer.baseSalary', aggregation: 'count' } }),
+    ).rejects.toThrow('not valid');
+  });
+
+  it('schedule_report only accepts the organisation’s own users', async () => {
+    const ctx = makeCtx(orgId, { widgets: [] }, ['hr@example.com']);
+    await expect(tool(ctx, 'schedule_report')({ day: 'monday', recipients: ['outsider@example.com'] })).rejects.toThrow(
+      'not Koora users',
+    );
+    await tool(ctx, 'schedule_report')({ day: 'monday', recipients: ['HR@example.com'] });
+    expect(ctx.proposals[0]).toMatchObject({ kind: 'schedule_report', report: { dayOfWeek: 1, recipients: ['hr@example.com'] } });
+  });
+});

@@ -29,6 +29,9 @@ importers:
       '@clerk/themes':
         specifier: ^2.4.57
         version: 2.4.57(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      '@koora/agent':
+        specifier: workspace:*
+        version: link:../../packages/agent
       '@koora/connectors':
         specifier: workspace:*
         version: link:../../packages/connectors
@@ -117,6 +120,9 @@ importers:
 
   apps/worker:
     dependencies:
+      '@koora/agent':
+        specifier: workspace:*
+        version: link:../../packages/agent
       '@koora/analytics':
         specifier: workspace:*
         version: link:../../packages/analytics
@@ -163,6 +169,40 @@ importers:
       tsx:
         specifier: ^4.19.1
         version: 4.21.0
+      typescript:
+        specifier: ^5.5.4
+        version: 5.9.3
+      vitest:
+        specifier: ^3
+        version: 3.2.7(@types/node@22.19.15)(jiti@1.21.7)(tsx@4.21.0)
+
+  packages/agent:
+    dependencies:
+      '@koora/analytics':
+        specifier: workspace:*
+        version: link:../analytics
+      '@koora/db':
+        specifier: workspace:*
+        version: link:../db
+      '@platform/ai':
+        specifier: workspace:*
+        version: link:../ai
+      '@prisma/client':
+        specifier: ^5.20.0
+        version: 5.22.0(prisma@5.22.0)
+      openai:
+        specifier: ^4.67.0
+        version: 4.104.0(zod@3.25.76)
+      zod:
+        specifier: ^3.23.8
+        version: 3.25.76
+    devDependencies:
+      '@types/node':
+        specifier: ^22.7.4
+        version: 22.19.15
+      '@vitest/coverage-v8':
+        specifier: ^3
+        version: 3.2.7(vitest@3.2.7(@types/node@22.19.15)(jiti@1.21.7)(tsx@4.21.0))
       typescript:
         specifier: ^5.5.4
         version: 5.9.3

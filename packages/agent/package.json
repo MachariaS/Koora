@@ -1,0 +1,31 @@
+{
+  "name": "@koora/agent",
+  "version": "0.1.0",
+  "private": true,
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "dependencies": {
+    "@koora/analytics": "workspace:*",
+    "@koora/db": "workspace:*",
+    "@platform/ai": "workspace:*",
+    "@prisma/client": "^5.20.0",
+    "openai": "^4.67.0",
+    "zod": "^3.23.8"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run --coverage"
+  },
+  "devDependencies": {
+    "@types/node": "^22.7.4",
+    "@vitest/coverage-v8": "^3",
+    "typescript": "^5.5.4",
+    "vitest": "^3"
+  },
+  "exports": {
+    ".": "./src/index.ts",
+    "./widgets": "./src/widgets.ts",
+    "./layout": "./src/layout.ts",
+    "./redactor": "./src/redactor.ts"
+  }
+}

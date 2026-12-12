@@ -21,6 +21,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Privacy policy: Gemini row and AI section updated to describe the redaction.
 
 ### Added
+- Dashboard agent tool layer (F2.1). `runToolLoop` in `packages/ai` drives tool calls with a
+  12-step limit and a token budget; on the last step the model must answer. New package
+  `@koora/agent` holds the tools (`list_datasets`, `describe_fields`, `list_metrics`,
+  `run_metric`, `get_dashboard`, `create_dashboard`, `add_widget`, `update_widget`,
+  `remove_widget`, `reorder_widgets`, `propose_metric`, `schedule_report`), each validating its
+  arguments with Zod and calling the existing metric engine, never SQL. Tool results are
+  redacted before the model sees them and arguments restored after. The agent edits a working
+  copy of the layout and returns the changes as reviewable items (added, changed, removed,
+  proposed metric, scheduled report). `POST /api/agent` streams each tool step and the result.
+  The widget registry and the redactor moved into the package; the old paths re-export them.
 - Terms of service at `/terms`, linked from the landing page and the privacy policy (F1.8).
 - Activation tracking (F1.7): each organisation's first sign-up, connected source, completed
   import (file or connector sync, with at least one row) and view of a dashboard with data are

@@ -16,6 +16,8 @@
     "baseUrl": ".",
     "paths": {
       "@/*": ["./*"],
+      "@koora/agent": ["../../packages/agent/src"],
+      "@koora/agent/*": ["../../packages/agent/src/*"],
       "@koora/analytics": ["../../packages/analytics/src"],
       "@koora/connectors": ["../../packages/connectors/src"],
       "@koora/db": ["../../packages/db/src"],

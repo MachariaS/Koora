@@ -28,3 +28,5 @@ export {
   allowsCustomerData,
 } from './providers';
 export type { ProviderConfig, ProviderName } from './providers';
+export { runToolLoop, DEFAULT_MAX_STEPS, DEFAULT_TOKEN_BUDGET } from './toolLoop';
+export type { LoopTool, ToolCallRecord, ToolLoopResult, ToolLoopStopReason, RunToolLoopParams } from './toolLoop';

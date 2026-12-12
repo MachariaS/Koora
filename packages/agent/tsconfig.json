@@ -1,0 +1,18 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "strict": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "noEmit": true,
+    "baseUrl": ".",
+    "paths": {
+      "@koora/db": ["../../packages/db/src/index"],
+      "@koora/db/*": ["../../packages/db/src/*"],
+      "@koora/analytics": ["../../packages/analytics/src/index"]
+    }
+  },
+  "include": ["src/**/*.ts"]
+}
