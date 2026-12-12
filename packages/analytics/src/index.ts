@@ -374,3 +374,4 @@ export async function getMonthlyHiresAndAttrition(
 export * from './metrics';
 export * from './insights';
 export * from './sources';
+export * from './quality';

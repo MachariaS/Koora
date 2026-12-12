@@ -21,6 +21,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Privacy policy: Gemini row and AI section updated to describe the redaction.
 
 ### Added
+- Data quality panel (F2.8). A new Data Quality page lists people with no start date, possible
+  duplicates, unmapped columns and values, rows that failed to import and sources that stopped
+  syncing. Each says what it does to your numbers and how to fix it: set a missing start date in
+  place (with undo), or follow the link to the import, mapping or source.
 - Weekly digest (F2.6). Choose a day, an hour and recipients from your organisation in Settings →
   Weekly digest, or ask the agent and approve its proposal (undo turns it back). Each digest has
   headcount against last week and the five metrics that moved most, from built-in metrics,

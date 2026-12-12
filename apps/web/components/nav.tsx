@@ -28,6 +28,11 @@ const links = [
     icon: <path d="M8 2v8M4.75 6.75L8 10l3.25-3.25M2.5 11v2.5h11V11" />,
   },
   {
+    href: '/data-quality',
+    label: 'Data Quality',
+    icon: <path d="M8 1.75l5.25 2v4c0 3.1-2.2 5.4-5.25 6.5C4.95 13.15 2.75 10.85 2.75 7.75v-4zM5.75 8l1.6 1.6L10.5 6.5" />,
+  },
+  {
     href: '/settings',
     label: 'Settings',
     icon: (
