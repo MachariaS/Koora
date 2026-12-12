@@ -115,7 +115,7 @@ export function DashboardCanvas({ widgets, onWidgetsChange, layoutId, onLayoutId
       const res = await fetch('/api/dashboard/layout', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ layoutConfig, id: layoutId }),
+        body: JSON.stringify({ layoutConfig, ...(layoutId && { id: layoutId }) }),
       });
       if (!res.ok) throw new Error('Save failed');
       const data = (await res.json()) as { layout: { id: string } };

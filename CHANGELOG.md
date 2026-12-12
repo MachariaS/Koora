@@ -59,6 +59,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - `/api/health` is public; the worker loads `.env` in development.
 
 ### Fixed
+- Dashboard "Save failed.": a dashboard that had never been saved sent `id: null`, which the
+  layout API rejected, so every autosave failed and the layout was never stored. The API now
+  accepts it and the canvas no longer sends it; route tests cover the case.
 - TS6059 `rootDir` errors in `packages/connectors` and `packages/analytics`, plus missing Node types
   in `packages/ai`, `packages/db` and `packages/storage`, so the whole workspace type-checks.
 - Google Sheets sync reads the first tab by its real name instead of assuming `Sheet1`.

@@ -52,7 +52,8 @@ export async function POST(request: NextRequest) {
 
   const parsed = await parseBody(
     request,
-    z.object({ layoutConfig: layoutConfigSchema, id: z.string().optional() }),
+    // The canvas sends `id: null` until its first save creates the layout.
+    z.object({ layoutConfig: layoutConfigSchema, id: z.string().min(1).nullish() }),
   );
   if ('error' in parsed) return parsed.error;
   const body = parsed.data;

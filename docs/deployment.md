@@ -107,6 +107,8 @@ heroku logs --tail -a koora-worker        # look for "[worker] started"
 1. **Add New Project** → import `MachariaS/Koora`.
 2. **Root Directory:** `apps/web` (Vercel detects Next.js and pnpm). `apps/web/vercel.json` pins functions to `dub1` (Dublin), the same AWS region as Heroku EU, so database calls stay fast.
 3. **Production branch:** `production`. `staging` gets preview URLs automatically.
+
+   There is one environment for now: preview builds of `staging` use the **production** database, Redis, storage and Clerk keys, and jobs they queue run on the production worker. Treat `staging` as "production code not yet promoted", not as a sandbox. A separate staging environment is logged in the PRD's not-shipped table.
 4. Environment variables:
 
 | Variable | Value |
