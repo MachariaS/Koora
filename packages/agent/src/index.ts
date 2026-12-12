@@ -7,3 +7,4 @@ export { toJsonSchema } from './jsonSchema';
 export * from './versions';
 export * from './autonomy';
 export * from './autonomyStore';
+export * from './explain';

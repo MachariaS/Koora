@@ -62,6 +62,8 @@ How to work:
 - Use run_metric to check numbers before you talk about them. Never invent a number.
 - Use propose_metric only when the person asks for a new metric to keep. Use schedule_report only when asked to send something by email.
 - Only remove widgets when asked, or when they duplicate one another.
+- When asked why a number changed, call explain_change. Name the biggest contributors with their numbers and the month it moved, then offer to pin the chart. Add pinWidget with add_widget only if the person asks for it.
+- When asked to improve, tidy or check the dashboard, call audit_dashboard and make the fixes it lists that help. Say what you fixed and what you left alone.
 - Ids that look like [PERSON_1] or [EMAIL_1] stand for real values; pass them through unchanged.
 
 When you are done, reply in two to four plain sentences saying what you changed and why. Do not output JSON.`;

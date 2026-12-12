@@ -21,6 +21,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Privacy policy: Gemini row and AI section updated to describe the redaction.
 
 ### Added
+- Explain and improve (F2.4). Ask the agent "Why did headcount change?" and it compares the last
+  30, 90 or 365 days with the period before, breaks the change down by department, location and
+  month, names the biggest contributors, and offers to pin the chart. Headcount changes are
+  explained as people who joined minus people who left. "Improve this dashboard" checks for
+  duplicate widgets, breakdowns a built-in chart draws better, periods without a prior-period
+  comparison, and empty or broken widgets, then proposes the fixes for review.
 - Metric source drawer (F2.9). Clicking a KPI card, or **Source** on a custom card, shows how the
   number is calculated: the formula in plain words, filters, period, the datasets with row counts,
   the data sources behind them with status and last sync time, rows added by hand, and caveats

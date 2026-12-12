@@ -40,9 +40,9 @@ interface Props {
 
 const AGENT_SUGGESTIONS = [
   'Build a recruitment dashboard for the last 90 days',
+  'Why did headcount change in the last 90 days?',
+  'Improve this dashboard',
   'Add a chart of hires vs attrition',
-  'Tidy this dashboard and remove duplicates',
-  'Show headcount by location for contractors',
 ];
 
 const ASK_SUGGESTIONS = [

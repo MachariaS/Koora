@@ -18,6 +18,7 @@ import type { LoopTool } from '@platform/ai';
 import { toJsonSchema } from './jsonSchema';
 import { WIDGET_REGISTRY, type LayoutConfig, type WidgetConfig, type WidgetInstance } from './widgets';
 import { defaultSize, findSlot, reflow, widgetLabel, type ChangeItem, GRID_COLUMNS } from './layout';
+import { explainTools } from './explain';
 
 // ── Context ──────────────────────────────────────────────────────────────────
 
@@ -405,7 +406,7 @@ export function buildTools(ctx: AgentContext): LoopTool[] {
     ),
   ];
 
-  return [...tools, ...(ctx.extraTools ?? [])];
+  return [...tools, ...explainTools(ctx, defineTool), ...(ctx.extraTools ?? [])];
 }
 
 /** Every field key a metric reads: measured, filtered, grouped and dated. */
