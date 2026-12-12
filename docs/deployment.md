@@ -176,6 +176,40 @@ The script is safe to rerun; it skips rows already sealed with the current key. 
 
 ---
 
+## Rotating secrets
+
+Rotate every key below when someone who had access leaves, when a key may have leaked (pasted into
+a chat, committed, shown in a screenshot), and otherwise once a year. Never paste a key into a
+chat or an issue: `scripts/set-secret.sh` reads it hidden from the terminal and sets it on Vercel
+(Production and Preview) and/or the Heroku worker.
+
+```bash
+scripts/set-secret.sh NAME            # web and worker
+scripts/set-secret.sh NAME web        # Vercel only
+scripts/set-secret.sh NAME worker     # Heroku only
+```
+
+Heroku restarts the worker on its own. **Vercel only reads the new value on the next deploy:**
+after changing anything for the web app, redeploy (Vercel → Deployments → latest production
+deployment → ⋯ → **Redeploy**, or push to `production`). Then run the smoke test (step 7).
+
+The order for each key is always: create the new one → set it → redeploy → check → revoke the old
+one. Revoking first takes the app down.
+
+| Secret | Where it's used | Create the new one | Set it |
+|---|---|---|---|
+| `DATABASE_URL` | web, worker | `heroku pg:credentials:rotate DATABASE -a koora-worker --confirm koora-worker` (revokes the old password straight away, so the web app is down until Vercel redeploys: about two minutes) | Heroku updates itself. For Vercel: `printf '%s?sslmode=require&connection_limit=3' "$(heroku config:get DATABASE_URL -a koora-worker)" \| scripts/set-secret.sh DATABASE_URL web`, then redeploy |
+| `REDIS_URL` | web, worker | `heroku redis:credentials REDIS_URL --reset -a koora-worker` | Heroku updates itself. For Vercel: `heroku config:get REDIS_URL -a koora-worker \| scripts/set-secret.sh REDIS_URL web`, then redeploy |
+| `CLERK_SECRET_KEY` | web | Clerk Dashboard → production instance → **API keys** → add a new secret key | `scripts/set-secret.sh CLERK_SECRET_KEY web`, redeploy, sign in to check, then delete the old key in Clerk |
+| `CLERK_WEBHOOK_SECRET` | web | Clerk Dashboard → **Webhooks** → endpoint → **Signing secret** → rotate | `scripts/set-secret.sh CLERK_WEBHOOK_SECRET web`, redeploy |
+| `GROQ_API_KEY` | web, worker | console.groq.com → **API Keys** → create | `scripts/set-secret.sh GROQ_API_KEY`, redeploy, ask Ask Koora a question, then delete the old key |
+| `GEMINI_API_KEY` | web, worker | aistudio.google.com → **API keys** → create | `scripts/set-secret.sh GEMINI_API_KEY`, redeploy, then delete the old key |
+| `GOOGLE_CLIENT_SECRET` | web, worker | Google Cloud → APIs & Services → **Credentials** → the OAuth client → **Add secret** | `scripts/set-secret.sh GOOGLE_CLIENT_SECRET`, redeploy, sync a Google Sheet, then disable the old secret. Connected sheets keep working: their tokens aren't tied to the client secret |
+| `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` (Cloudflare R2) | web, worker | Cloudflare → R2 → **Manage API tokens** → create a token with *Object Read & Write* on `koora-imports` | Set both: `scripts/set-secret.sh AWS_ACCESS_KEY_ID`, then `scripts/set-secret.sh AWS_SECRET_ACCESS_KEY`, redeploy, upload a small CSV, then delete the old token |
+| `CREDENTIALS_KEYS` | web, worker | See **Rotating the key** above. It keeps the old key alongside the new one and needs the re-seal script | As described there. Don't overwrite it with a single new key, or every connected source stops working |
+
+Keep a copy of each current value in a password manager, not in a file in this repository.
+
 ## AI privacy
 
 Every AI call that carries customer data (column mapping, Ask Koora, card insights) goes through
