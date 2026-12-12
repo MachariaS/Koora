@@ -234,7 +234,10 @@ export default function PrivacyPage() {
       </main>
 
       <footer className="border-t border-white/[0.06] px-6 py-8">
-        <p className="mx-auto max-w-3xl text-xs text-neutral-600">&copy; {new Date().getFullYear()} Koora</p>
+        <div className="mx-auto flex max-w-3xl items-center justify-between text-xs">
+          <p className="text-neutral-600">&copy; {new Date().getFullYear()} Koora</p>
+          <Link href="/terms" className="text-neutral-500 transition hover:text-white">Terms of Service</Link>
+        </div>
       </footer>
     </div>
   );

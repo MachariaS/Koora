@@ -21,6 +21,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Privacy policy: Gemini row and AI section updated to describe the redaction.
 
 ### Added
+- Terms of service at `/terms`, linked from the landing page and the privacy policy (F1.8).
 - Activation tracking (F1.7): each organisation's first sign-up, connected source, completed
   import (file or connector sync, with at least one row) and view of a dashboard with data are
   recorded once in `ActivationEvent`. The migration backfills the first three from existing

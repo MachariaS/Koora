@@ -383,6 +383,9 @@ export default async function LandingPage() {
             <Link href="/privacy" className="text-neutral-500 transition hover:text-white">
               Privacy
             </Link>
+            <Link href="/terms" className="text-neutral-500 transition hover:text-white">
+              Terms
+            </Link>
             <p className="text-neutral-700">&copy; {new Date().getFullYear()} Koora</p>
           </div>
         </div>

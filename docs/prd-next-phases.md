@@ -282,6 +282,7 @@ Stop after <feature ID> and summarise what changed and what is left.
 | F1.6 Test coverage for the core paths | Done; live in production 12 Dec 2026. 142 tests across the covered paths; line coverage 98–100% |
 | F1.4 Production auth and secrets | In progress on `staging`: rotation runbook, `scripts/set-secret.sh` and the Clerk user move script are done. The Clerk production cutover on `koorahr.me` waits on the dashboard and DNS steps in deployment.md §2 |
 | F1.7 Activation tracking | Done; live in production 12 Dec 2026: `ActivationEvent` table with backfill, four steps recorded, `/admin/activation` funnel page |
+| F1.8 Launch housekeeping | Terms page at `/terms`, linked from the landing page, privacy policy and sign-up; `staging` merged into `main`. privacy@ mailbox is a Namecheap Private Email step (deployment.md) |
 
 ## Not shipped yet: come back to these
 
@@ -290,6 +291,7 @@ Items skipped or left unfinished, so nothing gets lost. Remove a row when it shi
 | Item | From | Why it was left | What finishing it takes |
 |---|---|---|---|
 | Dashboard views before tracking | F1.7 | Views were never logged, so the backfill can't recover them; older organisations only count from their next dashboard visit | Nothing to build; the funnel fills in as people return |
+| Legal review of terms and privacy policy | F1.8 | Written in-house from how Koora works; no lawyer has read them, and no company entity is named | Have a Kenyan lawyer review both before the first paid pilot; add the registered company name and address |
 | Branch protection on `production` | F1.1 | Would block the current direct-push workflow; needs your decision | GitHub → Settings → Branches: require the **Type check, lint, test** check on `production` (and `staging` once work goes through PRs) |
 | Sentry error tracking (web and worker) | F1.2 | Skipped on 11 Dec 2026 to move on to security work | Sentry project, DSN in Vercel and Heroku, org ID and job name tags, no personal data in payloads |
 | Uptime check on `/api/health` | F1.2 | Skipped with Sentry | External monitor (e.g. UptimeRobot or Better Stack free tier) with email alert |

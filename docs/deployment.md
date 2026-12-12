@@ -175,6 +175,16 @@ Get Heroku's URLs with `heroku config:get DATABASE_URL -a koora-worker` (and the
 
 5. **Settings → Domains:** add your domain and create the DNS records Vercel shows at your registrar.
 
+### 5b. privacy@ mailbox
+
+The privacy policy and terms give `privacy@koorahr.me` as the contact address. Mail for
+`koorahr.me` goes to Namecheap Private Email (`mx1/mx2.privateemail.com`), so the address is set up
+there, not in code:
+
+1. Namecheap → **Private Email** → manage the `koorahr.me` subscription → open the admin panel.
+2. **Aliases** (or **Forwarding**): add `privacy` → deliver to your main mailbox.
+3. Send a test message to `privacy@koorahr.me` from another account and confirm it arrives.
+
 ### 6. Wire up callbacks
 - **Clerk webhook:** Dashboard → Webhooks → endpoint `https://<domain>/api/webhooks/clerk`, event `user.created`. Copy the signing secret into Vercel as `CLERK_WEBHOOK_SECRET`.
 - **Google OAuth:** add `https://<domain>/api/connectors/google/callback` as an authorised redirect URI. Until Google verifies the app, only test users you list can connect Sheets, and they'll see an "unverified app" warning.
