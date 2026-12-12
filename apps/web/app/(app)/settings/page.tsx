@@ -160,6 +160,8 @@ export default function SettingsPage() {
         </section>
       )}
 
+      <MetricsSection onError={setError} />
+
       <TasksSection
         enabled={autonomy.level === 'SCHEDULED'}
         tasks={tasks}
@@ -414,6 +416,95 @@ function TasksSection(props: {
             </>
           )}
         </div>
+      )}
+    </section>
+  );
+}
+
+interface OrgMetric {
+  id: string;
+  key: string;
+  name: string;
+  description: string;
+  fieldsUsed: string[];
+  archived: boolean;
+  formula: string | null;
+  filters: string[];
+  window: string | null;
+  error: string | null;
+  createdAt: string;
+}
+
+function MetricsSection(props: { onError: (message: string | null) => void }) {
+  const [metrics, setMetrics] = useState<OrgMetric[] | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const { onError } = props;
+
+  useEffect(() => {
+    send<{ metrics: OrgMetric[] }>('/api/metrics?archived=1', 'GET')
+      .then((d) => setMetrics(d.metrics))
+      .catch((err) => onError(err instanceof Error ? err.message : 'Could not load metrics.'));
+  }, [onError]);
+
+  async function setArchived(m: OrgMetric, archived: boolean) {
+    setBusy(m.id);
+    onError(null);
+    try {
+      const { metric } = await send<{ metric: OrgMetric }>(`/api/metrics/${m.id}`, 'PATCH', { archived });
+      setMetrics((list) => list?.map((x) => (x.id === m.id ? metric : x)) ?? null);
+    } catch (err) {
+      onError(err instanceof Error ? err.message : 'Could not save.');
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  return (
+    <section className="space-y-4">
+      <div>
+        <h2 className="text-lg font-semibold text-white">Metrics</h2>
+        <p className="text-sm text-neutral-400">
+          Metrics your organisation approved. Ask the agent to propose one, for example “Track engineering hires in
+          the last 90 days as a metric”; it is checked against your data and saved only when you approve it.
+        </p>
+      </div>
+      {metrics === null ? (
+        <div className="h-20 animate-pulse rounded-xl bg-neutral-900" />
+      ) : metrics.length === 0 ? (
+        <p className="rounded-xl border border-dashed border-neutral-800 p-4 text-sm text-neutral-500">
+          No approved metrics yet.
+        </p>
+      ) : (
+        metrics.map((m) => (
+          <div
+            key={m.id}
+            className={`rounded-xl border border-neutral-800 bg-neutral-900/60 p-4 ${m.archived ? 'opacity-60' : ''}`}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0 space-y-1">
+                <p className="text-sm font-medium text-neutral-100">
+                  {m.name}
+                  {m.archived && <span className="ml-2 text-xs font-normal text-neutral-500">Archived</span>}
+                </p>
+                <p className="text-xs text-neutral-400">{m.description}</p>
+                {m.formula && <p className="text-xs text-neutral-300">{m.formula}</p>}
+                {m.filters.length > 0 && <p className="text-xs text-neutral-500">Filters: {m.filters.join('; ')}</p>}
+                {m.window && <p className="text-xs text-neutral-500">Period: {m.window}</p>}
+                {m.error && <p className="text-xs text-amber-300">No longer runs: {m.error}</p>}
+                <p className="text-xs text-neutral-600">
+                  Fields: {m.fieldsUsed.join(', ')} · Approved {new Date(m.createdAt).toLocaleDateString()}
+                </p>
+              </div>
+              <button
+                onClick={() => void setArchived(m, !m.archived)}
+                disabled={busy === m.id || (m.archived && m.error !== null)}
+                className="shrink-0 rounded-lg border border-neutral-700 px-2.5 py-1 text-xs text-neutral-200 hover:border-neutral-600 disabled:opacity-50"
+              >
+                {m.archived ? 'Restore' : 'Archive'}
+              </button>
+            </div>
+          </div>
+        ))
       )}
     </section>
   );

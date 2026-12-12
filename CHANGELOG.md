@@ -21,6 +21,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Privacy policy: Gemini row and AI section updated to describe the redaction.
 
 ### Added
+- Agent-proposed metrics (F2.5). Ask the agent to track something as a metric and it drafts the
+  formula, description and fields used. The query engine checks it, and it joins your
+  organisation's metric registry only when you approve it in the change preview. Undo archives it
+  again. Approved metrics are listed in Settings with how they are worked out, and can be
+  archived or restored; the agent can reuse them on any dashboard.
 - Explain and improve (F2.4). Ask the agent "Why did headcount change?" and it compares the last
   30, 90 or 365 days with the period before, breaks the change down by department, location and
   month, names the biggest contributors, and offers to pin the chart. Headcount changes are

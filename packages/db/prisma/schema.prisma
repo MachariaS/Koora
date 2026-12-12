@@ -94,6 +94,7 @@ model Organisation {
   activationEvents  ActivationEvent[]
   dashboardVersions DashboardVersion[]
   agentTasks        AgentTask[]
+  orgMetrics        OrgMetric[]
 
   /// Autonomy a member gets until they choose their own (F2.3).
   defaultAutonomy AutonomyLevel @default(ASK_FIRST)
@@ -429,6 +430,34 @@ model AgentTask {
 
   @@index([organisationId])
   @@index([enabled, hour])
+}
+
+// ── OrgMetric (F2.5) ──────────────────────────────────────────────────────────
+// A metric the organisation approved into its registry, usually proposed by
+// the agent. `config` is a MetricConfig checked by the query engine on save.
+// Undoing the approval archives the row rather than deleting it.
+
+model OrgMetric {
+  id              String    @id @default(cuid())
+  organisationId  String
+  /// Stable handle the agent and custom cards use, e.g. "org-engineering-hires".
+  key             String
+  name            String
+  description     String
+  config          Json
+  fieldsUsed      String[]  @default([])
+  createdByUserId String?
+  /// The agent change that proposed it, so undo finds it.
+  versionId       String?
+  itemId          String?
+  archivedAt      DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  organisation Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+
+  @@unique([organisationId, key])
+  @@index([organisationId, archivedAt])
 }
 
 enum ActivationStep {

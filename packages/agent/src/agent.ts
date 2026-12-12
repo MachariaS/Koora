@@ -13,7 +13,8 @@ import {
 } from '@platform/ai';
 import type { LayoutConfig } from './widgets';
 import { diffLayouts, type ChangeItem } from './layout';
-import { buildTools, type AgentContext, type ApprovedMetric } from './tools';
+import { buildTools, type AgentContext } from './tools';
+import { loadApprovedMetrics } from './registry';
 
 export interface RunAgentParams {
   organisationId: string;
@@ -131,9 +132,4 @@ export async function runAgent(params: RunAgentParams): Promise<AgentRunResult> 
     tokensUsed: result.tokensUsed,
     stopReason: result.stopReason,
   };
-}
-
-/** Metrics the organisation approved into its registry. Filled in by F2.5. */
-export async function loadApprovedMetrics(_organisationId: string): Promise<ApprovedMetric[]> {
-  return [];
 }
