@@ -160,6 +160,8 @@ export default function SettingsPage() {
         </section>
       )}
 
+      <DigestSection onError={setError} />
+
       <MetricsSection onError={setError} />
 
       <TasksSection
@@ -505,6 +507,140 @@ function MetricsSection(props: { onError: (message: string | null) => void }) {
             </div>
           </div>
         ))
+      )}
+    </section>
+  );
+}
+
+interface DigestState {
+  enabled: boolean;
+  dayOfWeek: number;
+  hour: number;
+  recipients: string[];
+  nextSendAt: string | null;
+  lastSentAt: string | null;
+  lastStatus: string | null;
+  members: Array<{ email: string; name: string | null }>;
+}
+
+function DigestSection(props: { onError: (message: string | null) => void }) {
+  const [digest, setDigest] = useState<DigestState | null>(null);
+  const [draft, setDraft] = useState<Pick<DigestState, 'enabled' | 'dayOfWeek' | 'hour' | 'recipients'> | null>(null);
+  const [busy, setBusy] = useState(false);
+  const { onError } = props;
+
+  const load = useCallback(
+    (d: DigestState) => {
+      setDigest(d);
+      setDraft({ enabled: d.enabled, dayOfWeek: d.dayOfWeek, hour: d.hour, recipients: d.recipients });
+    },
+    [],
+  );
+
+  useEffect(() => {
+    send<{ digest: DigestState }>('/api/settings/digest', 'GET')
+      .then((d) => load(d.digest))
+      .catch((err) => onError(err instanceof Error ? err.message : 'Could not load the digest settings.'));
+  }, [load, onError]);
+
+  async function save() {
+    if (!draft) return;
+    setBusy(true);
+    onError(null);
+    try {
+      load((await send<{ digest: DigestState }>('/api/settings/digest', 'PUT', draft)).digest);
+    } catch (err) {
+      onError(err instanceof Error ? err.message : 'Could not save.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const toggle = (email: string) =>
+    setDraft((d) =>
+      d && { ...d, recipients: d.recipients.includes(email) ? d.recipients.filter((r) => r !== email) : [...d.recipients, email] },
+    );
+
+  const dirty =
+    digest !== null &&
+    draft !== null &&
+    (draft.enabled !== digest.enabled ||
+      draft.dayOfWeek !== digest.dayOfWeek ||
+      draft.hour !== digest.hour ||
+      [...draft.recipients].sort().join() !== [...digest.recipients].sort().join());
+
+  return (
+    <section className="space-y-4">
+      <div>
+        <h2 className="text-lg font-semibold text-white">Weekly digest</h2>
+        <p className="text-sm text-neutral-400">
+          An email with headcount and the metrics that moved most, each with a short explanation and a link to its
+          chart. It names no one. You can also ask the agent, for example “Email me a weekly digest on Mondays”.
+        </p>
+      </div>
+      {digest === null || draft === null ? (
+        <div className="h-20 animate-pulse rounded-xl bg-neutral-900" />
+      ) : (
+        <div className="space-y-4 rounded-xl border border-neutral-800 bg-neutral-900/60 p-4">
+          <label className="flex items-center gap-2 text-sm text-neutral-200">
+            <input
+              type="checkbox"
+              checked={draft.enabled}
+              onChange={(e) => setDraft({ ...draft, enabled: e.target.checked })}
+            />
+            Send the weekly digest
+          </label>
+          <div className="flex flex-wrap gap-2 text-sm">
+            <select
+              aria-label="Day"
+              className="rounded-lg border border-neutral-700 bg-neutral-900 px-2 py-1.5 text-neutral-100"
+              value={draft.dayOfWeek}
+              onChange={(e) => setDraft({ ...draft, dayOfWeek: Number(e.target.value) })}
+            >
+              {DAYS.map((d, i) => (
+                <option key={d} value={i}>
+                  {d}
+                </option>
+              ))}
+            </select>
+            <select
+              aria-label="Hour (UTC)"
+              className="rounded-lg border border-neutral-700 bg-neutral-900 px-2 py-1.5 text-neutral-100"
+              value={draft.hour}
+              onChange={(e) => setDraft({ ...draft, hour: Number(e.target.value) })}
+            >
+              {Array.from({ length: 24 }, (_, h) => (
+                <option key={h} value={h}>
+                  {String(h).padStart(2, '0')}:00 UTC
+                </option>
+              ))}
+            </select>
+          </div>
+          <fieldset className="space-y-1">
+            <legend className="mb-1 text-xs text-neutral-500">Recipients (Koora users in your organisation)</legend>
+            {digest.members.map((m) => (
+              <label key={m.email} className="flex items-center gap-2 text-sm text-neutral-300">
+                <input type="checkbox" checked={draft.recipients.includes(m.email.toLowerCase())} onChange={() => toggle(m.email.toLowerCase())} />
+                {m.name ? `${m.name} (${m.email})` : m.email}
+              </label>
+            ))}
+          </fieldset>
+          <div className="flex items-center justify-between gap-3">
+            <p className="text-xs text-neutral-500">
+              {digest.enabled && digest.nextSendAt
+                ? `Next: ${new Date(digest.nextSendAt).toLocaleString()}`
+                : 'Off'}
+              {digest.lastStatus && ` · Last: ${digest.lastStatus}`}
+            </p>
+            <button
+              onClick={() => void save()}
+              disabled={busy || !dirty || (draft.enabled && draft.recipients.length === 0)}
+              className="shrink-0 rounded-lg border border-neutral-700 px-2.5 py-1 text-xs text-neutral-200 hover:border-neutral-600 disabled:opacity-50"
+            >
+              Save
+            </button>
+          </div>
+        </div>
       )}
     </section>
   );

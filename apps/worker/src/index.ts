@@ -4,7 +4,7 @@ import { parseImportProcessor } from './jobs/parseImport.js';
 import { processImportProcessor } from './jobs/processImport.js';
 import { connectorSyncProcessor } from './jobs/connectorSync.js';
 import { detectColumnsProcessor } from './jobs/detectColumns.js';
-import { anomalyScanProcessor } from './jobs/anomalyScan.js';
+import { weeklyDigestProcessor } from './jobs/weeklyDigest.js';
 import { agentTasksProcessor } from './jobs/agentTasks.js';
 import { scheduledSyncsProcessor } from './jobs/scheduledSyncs.js';
 import { createDeadLetterQueue, handleJobFailure } from './lib/deadLetter.js';
@@ -34,7 +34,10 @@ const worker = new Worker(
       case 'detect-columns':
         return detectColumnsProcessor(job);
       case 'anomaly-scan':
-        return anomalyScanProcessor(job);
+        // Replaced by the weekly digest (F2.6); an old repeat may fire once more.
+        return { skipped: 'replaced by weekly-digest' };
+      case 'weekly-digest':
+        return weeklyDigestProcessor(job);
       case 'agent-tasks':
         return agentTasksProcessor(job);
       case 'scheduled-syncs':
@@ -64,12 +67,16 @@ async function bootstrap() {
   console.log(`[worker] redis: ${redisUrl.replace(/\/\/[^@]*@/, '//***@')}`);
   await importQueue.add('ping', { source: 'bootstrap' });
 
-  // Weekly "Insights this week" anomaly scan — every Monday at 06:00.
-  await importQueue.add(
-    'anomaly-scan',
-    {},
-    { repeat: { pattern: '0 6 * * 1' }, jobId: 'weekly-anomaly-scan' },
-  );
+  // The log-only anomaly scan was replaced by the weekly digest (F2.6).
+  try {
+    await importQueue.removeRepeatable('anomaly-scan', { pattern: '0 6 * * 1' }, 'weekly-anomaly-scan');
+  } catch (err) {
+    console.warn('[worker] could not remove the old anomaly-scan repeat', err);
+  }
+
+  // Weekly digests (F2.6): each organisation picks its day and hour, so check
+  // every hour, a few minutes past, after the hourly syncs have been queued.
+  await importQueue.add('weekly-digest', {}, { repeat: { pattern: '10 * * * *' }, jobId: 'hourly-weekly-digest' });
 
   // Scheduled agent tasks (F2.3) — a few minutes past every hour.
   await importQueue.add('agent-tasks', {}, { repeat: { pattern: '5 * * * *' }, jobId: 'hourly-agent-tasks' });

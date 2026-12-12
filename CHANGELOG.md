@@ -21,6 +21,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Privacy policy: Gemini row and AI section updated to describe the redaction.
 
 ### Added
+- Weekly digest (F2.6). Choose a day, an hour and recipients from your organisation in Settings →
+  Weekly digest, or ask the agent and approve its proposal (undo turns it back). Each digest has
+  headcount against last week and the five metrics that moved most, from built-in metrics,
+  approved metrics and your dashboards' custom cards, each with a short explanation of where the
+  change came from and a link to its chart. It names no one. Sent by email once a provider is
+  configured. It replaces the weekly anomaly scan, which only wrote to the log.
 - Scheduled syncs (F2.7). Set a Greenhouse, Google Sheets or Airtable source to sync every day or
   every week at a chosen hour from the data sources page. Each source shows when it syncs next
   and, if the last sync failed, why and how many times in a row. Owners and admins get one email

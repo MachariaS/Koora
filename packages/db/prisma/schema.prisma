@@ -102,6 +102,7 @@ model Organisation {
   dashboardVersions DashboardVersion[]
   agentTasks        AgentTask[]
   orgMetrics        OrgMetric[]
+  digestSettings    DigestSettings?
 
   /// Autonomy a member gets until they choose their own (F2.3).
   defaultAutonomy AutonomyLevel @default(ASK_FIRST)
@@ -477,6 +478,35 @@ model OrgMetric {
 
   @@unique([organisationId, key])
   @@index([organisationId, archivedAt])
+}
+
+// ── DigestSettings (F2.6) ─────────────────────────────────────────────────────
+// The weekly digest of the biggest changes: who gets it and when. Off until
+// someone turns it on, in Settings or by approving the agent's schedule_report.
+
+model DigestSettings {
+  id              String    @id @default(cuid())
+  organisationId  String    @unique
+  enabled         Boolean   @default(false)
+  /// 0 = Sunday … 6 = Saturday.
+  dayOfWeek       Int       @default(1)
+  /// Hour of day in UTC, 0–23.
+  hour            Int       @default(6)
+  /// Emails of the organisation's Koora users.
+  recipients      String[]  @default([])
+  nextSendAt      DateTime?
+  lastSentAt      DateTime?
+  lastStatus      String?
+  updatedByUserId String?
+  /// The agent change that last set these, and the settings before it, for undo.
+  versionId       String?
+  previous        Json?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  organisation Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+
+  @@index([enabled, nextSendAt])
 }
 
 enum ActivationStep {

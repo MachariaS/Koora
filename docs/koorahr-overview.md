@@ -152,7 +152,8 @@ docs/           Architecture, deployment, roadmap, this overview
 | `detectColumns` | Connector connected | Reads a connected source's columns and sample rows |
 | `processImport` | User confirms the mapping | Creates or updates employee records |
 | `connectorSync` | User clicks Sync | Pulls fresh data from Greenhouse, Google Sheets or Airtable |
-| `anomalyScan` | Every Monday 06:00 | Looks for unusual changes in metrics |
+| `scheduledSyncs` | Every hour | Queues connector syncs that are due |
+| `weeklyDigest` | Every hour | Emails each organisation's weekly digest when its day and hour come round |
 
 ---
 
@@ -268,7 +269,6 @@ Detail and reasoning are in [roadmap.md](roadmap.md).
 
 ### Now: stability
 - Sentry error tracking and GitHub Actions CI.
-- Send anomaly-scan insights by email or Slack instead of only the log.
 
 ### Next: core product
 | Feature | Why |
