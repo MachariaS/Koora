@@ -11,11 +11,25 @@ interface Props {
   cardId?: string;
   /** Dashboard layout this card belongs to. */
   layoutId?: string | null;
+  /** Opens the source drawer; omitted in edit mode. */
+  onShowSource?: () => void;
 }
 
 const TEAL_GRADIENT = ['#14B8A6', '#0D9488', '#0F766E', '#115E59', '#134E4A'];
 
-export function CustomCardWidget({ title, data, loading = false, cardId, layoutId }: Props) {
+function SourceButton({ onClick }: { onClick: () => void }) {
+  return (
+    <button
+      onClick={onClick}
+      title="See how this number is calculated"
+      className="shrink-0 rounded-full border border-neutral-700 px-2 py-0.5 text-[10px] font-medium text-neutral-400 transition hover:border-teal-500 hover:text-teal-400"
+    >
+      Source
+    </button>
+  );
+}
+
+export function CustomCardWidget({ title, data, loading = false, cardId, layoutId, onShowSource }: Props) {
   const [explanation, setExplanation] = useState<string | null>(null);
   const [explaining, setExplaining] = useState(false);
   const [explainError, setExplainError] = useState<string | null>(null);
@@ -52,7 +66,10 @@ export function CustomCardWidget({ title, data, loading = false, cardId, layoutI
   if (!data || data.error) {
     return (
       <div className="flex h-full flex-col">
-        <p className="text-sm font-medium text-neutral-400">{title}</p>
+        <div className="flex items-start justify-between gap-2">
+          <p className="text-sm font-medium text-neutral-400">{title}</p>
+          {onShowSource && <SourceButton onClick={onShowSource} />}
+        </div>
         <p className="mt-3 text-sm text-neutral-500">{data?.error ?? 'No data available.'}</p>
       </div>
     );
@@ -67,15 +84,18 @@ export function CustomCardWidget({ title, data, loading = false, cardId, layoutI
     <div className="flex h-full flex-col overflow-y-auto">
       <div className="flex items-start justify-between gap-2">
         <p className="text-sm font-medium text-neutral-400">{title}</p>
-        {cardId && (
-          <button
-            onClick={() => void handleExplain()}
-            disabled={explaining}
-            className="shrink-0 rounded-full border border-neutral-700 px-2 py-0.5 text-[10px] font-medium text-neutral-400 transition hover:border-teal-500 hover:text-teal-400 disabled:opacity-50"
-          >
-            {explaining ? 'Thinking…' : 'Explain this'}
-          </button>
-        )}
+        <div className="flex shrink-0 items-center gap-1">
+          {onShowSource && <SourceButton onClick={onShowSource} />}
+          {cardId && (
+            <button
+              onClick={() => void handleExplain()}
+              disabled={explaining}
+              className="shrink-0 rounded-full border border-neutral-700 px-2 py-0.5 text-[10px] font-medium text-neutral-400 transition hover:border-teal-500 hover:text-teal-400 disabled:opacity-50"
+            >
+              {explaining ? 'Thinking…' : 'Explain this'}
+            </button>
+          )}
+        </div>
       </div>
       <p className="mt-3 text-4xl font-bold tracking-tight text-white">{data.formattedValue}</p>
 

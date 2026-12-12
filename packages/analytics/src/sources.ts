@@ -1,0 +1,350 @@
+import { z } from 'zod';
+import { prisma } from '@koora/db';
+import {
+  CUSTOM_CARD_PRESETS,
+  METRIC_FIELDS,
+  resolveMetricWindow,
+  validateMetricConfig,
+  type MetricConfig,
+  type MetricFilter,
+  type MetricModel,
+} from './metrics';
+
+// ── Metric source description ────────────────────────────────────────────────
+// "Show the source of every number": for any KPI or custom card, describe how
+// the number is calculated (formula, filters, date window) and where its rows
+// came from (datasets, data sources, last sync). Counts only, never people.
+
+export const BUILTIN_SOURCE_METRICS = ['headcount', 'hires', 'attrition', 'timeToFill', 'offerAcceptance'] as const;
+export type BuiltinSourceMetric = (typeof BUILTIN_SOURCE_METRICS)[number];
+
+export const metricSourceRequestSchema = z.union([
+  z.object({
+    kind: z.literal('builtin'),
+    metric: z.enum(BUILTIN_SOURCE_METRICS),
+    from: z.coerce.date().optional(),
+    to: z.coerce.date().optional(),
+    department: z.string().min(1).max(200).optional(),
+  }),
+  z.object({
+    kind: z.literal('custom'),
+    config: z.unknown().optional(),
+    metricKey: z.string().max(100).optional(),
+    title: z.string().max(200).optional(),
+  }),
+]);
+export type MetricSourceRequest = z.infer<typeof metricSourceRequestSchema>;
+
+export interface SourceDataset {
+  model: MetricModel;
+  label: string;
+  /** Rows of this dataset in the organisation, before the metric's filters. */
+  rows: number;
+}
+
+export interface SourceSystem {
+  id: string;
+  name: string;
+  kind: string;
+  status: string;
+  lastSyncedAt: string | null;
+  /** Rows this source contributed to the datasets above. */
+  rows: number;
+}
+
+export interface MetricSource {
+  title: string;
+  formula: string;
+  /** Short facts about the calculation, e.g. Aggregation: Average. */
+  details: Array<{ label: string; value: string }>;
+  filters: string[];
+  window: string | null;
+  notes: string[];
+  datasets: SourceDataset[];
+  sources: SourceSystem[];
+  /** Rows entered by hand or from before sources were tracked. */
+  unlinkedRows: number;
+  lastSyncedAt: string | null;
+}
+
+export class MetricSourceError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'MetricSourceError';
+  }
+}
+
+const DATASET_LABELS: Record<MetricModel, string> = {
+  employee: 'Employees',
+  pipelineRole: 'Open roles',
+  application: 'Applications',
+  offer: 'Offers',
+};
+
+const DATE_WINDOW_LABELS: Record<string, string> = {
+  last_7: 'Last 7 days',
+  last_30: 'Last 30 days',
+  last_90: 'Last 90 days',
+  last_365: 'Last 365 days',
+  this_year: 'This year so far',
+  all_time: 'All time',
+};
+
+const OPERATOR_LABELS: Record<string, string> = {
+  equals: 'is',
+  not_equals: 'is not',
+  in: 'is one of',
+  not_in: 'is none of',
+  contains: 'contains',
+  greater_than: 'is after',
+  less_than: 'is before',
+  between: 'is between',
+  is_null: 'is empty',
+  is_not_null: 'is set',
+};
+
+const AGG_LABELS: Record<string, string> = {
+  count: 'Count',
+  sum: 'Sum',
+  average: 'Average',
+  min: 'Minimum',
+  max: 'Maximum',
+  rate: 'Rate',
+};
+
+function day(d: Date): string {
+  return d.toISOString().slice(0, 10);
+}
+
+function humanValue(v: unknown): string {
+  if (Array.isArray(v)) return v.map(humanValue).join(', ');
+  if (typeof v === 'string') return v.replace(/_/g, ' ').toLowerCase().replace(/^\w/, (c) => c.toUpperCase());
+  return String(v);
+}
+
+/** One filter as a sentence fragment, e.g. "Department is Engineering". */
+export function describeFilter(filter: MetricFilter): string {
+  const field = METRIC_FIELDS[filter.field];
+  const label = field?.label ?? filter.field;
+  const op = OPERATOR_LABELS[filter.operator] ?? filter.operator;
+  if (filter.operator === 'is_null' || filter.operator === 'is_not_null') return `${label} ${op}`;
+  if (filter.operator === 'between' && Array.isArray(filter.value)) {
+    return `${label} is between ${humanValue(filter.value[0])} and ${humanValue(filter.value[1])}`;
+  }
+  const value = field?.type === 'string' ? String(filter.value) : humanValue(filter.value);
+  return `${label} ${op} ${value}`;
+}
+
+/** Plain-language formula for a custom metric config. Pure, so it is tested without a database. */
+export function describeMetricConfig(config: MetricConfig): Pick<MetricSource, 'formula' | 'details' | 'filters' | 'window' | 'notes'> {
+  const field = METRIC_FIELDS[config.field];
+  const rows = DATASET_LABELS[field.model].toLowerCase();
+  const filters = config.filters.map(describeFilter);
+  const scope = filters.length ? ` matching the filters` : '';
+
+  let formula: string;
+  switch (config.aggregation) {
+    case 'count':
+      formula = `Number of ${rows}${scope}.`;
+      break;
+    case 'rate': {
+      const num = config.rateFilters.map(describeFilter).join(' and ') || 'all rows';
+      formula = `${DATASET_LABELS[field.model]} where ${num}, divided by all ${rows}${scope}, × 100.`;
+      break;
+    }
+    default:
+      formula = `${AGG_LABELS[config.aggregation]} of ${field.label.toLowerCase()} across ${rows}${scope}.`;
+  }
+
+  const details: MetricSource['details'] = [
+    { label: 'Aggregation', value: AGG_LABELS[config.aggregation] },
+    { label: 'Field', value: field.label },
+  ];
+  if (config.groupBy) details.push({ label: 'Broken down by', value: METRIC_FIELDS[config.groupBy]?.label ?? config.groupBy });
+  if (config.dateField) details.push({ label: 'Date field', value: METRIC_FIELDS[config.dateField]?.label ?? config.dateField });
+  if (config.comparison?.type === 'previous_period') details.push({ label: 'Compared with', value: 'The previous period of the same length' });
+  if (config.comparison?.type === 'target') details.push({ label: 'Compared with', value: `Target of ${config.comparison.target}` });
+
+  const range = resolveMetricWindow(config);
+  let window: string | null = null;
+  if (range) {
+    const label = config.dateWindow && config.dateWindow !== 'custom' ? `${DATE_WINDOW_LABELS[config.dateWindow]}: ` : '';
+    window = `${label}${day(range.start)} to ${day(range.end)}`;
+  } else if (config.dateField) {
+    window = 'All time';
+  }
+
+  const notes: string[] = [];
+  if (config.aggregation !== 'rate' && filters.length === 0) notes.push('No filters: every row in the dataset counts.');
+  return { formula, details, filters, window, notes };
+}
+
+interface BuiltinDescription {
+  title: string;
+  formula: string;
+  details: MetricSource['details'];
+  filters: string[];
+  window: string | null;
+  notes: string[];
+  models: MetricModel[];
+}
+
+function describeBuiltin(metric: BuiltinSourceMetric, from: Date, to: Date, department?: string): BuiltinDescription {
+  const deptFilter = department ? [`Department is ${department}`] : [];
+  const period = `${day(from)} to ${day(to)}`;
+  const ignoresDept = department ? [`The department filter (${department}) does not apply to this metric.`] : [];
+  switch (metric) {
+    case 'headcount':
+      return {
+        title: 'Total Headcount',
+        formula: 'Number of employees whose start date is on or before today and who have no end date, or an end date after today.',
+        details: [{ label: 'Aggregation', value: 'Count' }, { label: 'Field', value: 'Employees' }],
+        filters: deptFilter,
+        window: `As of ${day(new Date())}`,
+        notes: ['Employees without a start date are not counted.'],
+        models: ['employee'],
+      };
+    case 'hires':
+      return {
+        title: 'Hires',
+        formula: 'Number of employees whose start date falls within the period.',
+        details: [{ label: 'Aggregation', value: 'Count' }, { label: 'Date field', value: 'Start date' }],
+        filters: deptFilter,
+        window: period,
+        notes: [],
+        models: ['employee'],
+      };
+    case 'attrition':
+      return {
+        title: 'Attrition Rate',
+        formula: 'Employees whose end date falls within the period, divided by the average of headcount at the start and at the end of the period, × 100.',
+        details: [{ label: 'Aggregation', value: 'Rate' }, { label: 'Date field', value: 'End date' }],
+        filters: deptFilter,
+        window: period,
+        notes: ['Shows 0 when there was no headcount at either end of the period.'],
+        models: ['employee'],
+      };
+    case 'timeToFill':
+      return {
+        title: 'Avg Time to Fill',
+        formula: 'Average number of whole days from a role opening to it being filled.',
+        details: [{ label: 'Aggregation', value: 'Average' }, { label: 'Field', value: 'Days from opened to filled' }],
+        filters: ['Role status is Filled', 'Role opened date is set'],
+        window: `Roles filled in the last 90 days: ${day(new Date(Date.now() - 90 * 86_400_000))} to ${day(new Date())}`,
+        notes: ['This metric always uses the last 90 days, whatever the dashboard dates.', ...ignoresDept],
+        models: ['pipelineRole'],
+      };
+    case 'offerAcceptance':
+      return {
+        title: 'Offer Acceptance',
+        formula: 'Offers accepted, divided by all offers extended in the period, × 100.',
+        details: [{ label: 'Aggregation', value: 'Rate' }, { label: 'Date field', value: 'Offer extended date' }],
+        filters: [],
+        window: period,
+        notes: ['Shows 0 when no offers were extended in the period.', ...ignoresDept],
+        models: ['offer'],
+      };
+  }
+}
+
+async function datasetRows(organisationId: string, model: MetricModel): Promise<number> {
+  switch (model) {
+    case 'employee':
+      return prisma.employee.count({ where: { organisationId } });
+    case 'pipelineRole':
+      return prisma.pipelineRole.count({ where: { organisationId } });
+    case 'application':
+      return prisma.application.count({ where: { pipelineRole: { organisationId } } });
+    case 'offer':
+      return prisma.offer.count({ where: { organisationId } });
+  }
+}
+
+/**
+ * Which data sources fed these datasets. Employees and roles carry their
+ * source directly; applications and offers arrive with their roles, so they
+ * are traced to the roles' sources.
+ */
+async function sourceRows(organisationId: string, models: MetricModel[]): Promise<{ bySource: Map<string, number>; unlinked: number }> {
+  const bySource = new Map<string, number>();
+  let unlinked = 0;
+  const add = (groups: Array<{ dataSourceId: string | null; _count: { _all: number } }>) => {
+    for (const g of groups) {
+      if (g.dataSourceId) bySource.set(g.dataSourceId, (bySource.get(g.dataSourceId) ?? 0) + g._count._all);
+      else unlinked += g._count._all;
+    }
+  };
+  if (models.includes('employee')) {
+    const groups = await prisma.employee.groupBy({ by: ['dataSourceId'], where: { organisationId }, _count: { _all: true } });
+    add(groups);
+  }
+  if (models.some((m) => m !== 'employee')) {
+    const groups = await prisma.pipelineRole.groupBy({ by: ['dataSourceId'], where: { organisationId }, _count: { _all: true } });
+    add(groups);
+  }
+  return { bySource, unlinked };
+}
+
+/** Describes where a dashboard number comes from, scoped to one organisation. */
+export async function describeMetricSource(organisationId: string, request: MetricSourceRequest): Promise<MetricSource> {
+  let described: BuiltinDescription;
+
+  if (request.kind === 'builtin') {
+    const to = request.to ?? new Date();
+    const from = request.from ?? new Date(to.getTime() - 90 * 86_400_000);
+    described = describeBuiltin(request.metric, from, to, request.department);
+  } else {
+    let raw = request.config;
+    let title = request.title;
+    if (raw === undefined) {
+      const preset = CUSTOM_CARD_PRESETS[request.metricKey ?? 'active-headcount'];
+      if (!preset) throw new MetricSourceError(`Unknown metricKey: ${request.metricKey}`);
+      raw = preset.config;
+      title ??= preset.label;
+    }
+    const checked = validateMetricConfig(raw);
+    if (!checked.ok) throw new MetricSourceError(checked.error);
+    described = {
+      title: title ?? 'Custom metric',
+      ...describeMetricConfig(checked.config),
+      models: [checked.field.model],
+    };
+  }
+
+  const models = described.models;
+  const [counts, rows] = await Promise.all([
+    Promise.all(models.map((m) => datasetRows(organisationId, m))),
+    sourceRows(organisationId, models),
+  ]);
+
+  const dataSources = rows.bySource.size
+    ? await prisma.dataSource.findMany({
+        where: { organisationId, id: { in: [...rows.bySource.keys()] } },
+        select: { id: true, name: true, kind: true, status: true, lastSyncedAt: true },
+        orderBy: { name: 'asc' },
+      })
+    : [];
+
+  const sources: SourceSystem[] = dataSources.map((s) => ({
+    id: s.id,
+    name: s.name,
+    kind: s.kind,
+    status: s.status,
+    lastSyncedAt: s.lastSyncedAt?.toISOString() ?? null,
+    rows: rows.bySource.get(s.id) ?? 0,
+  }));
+  const lastSyncedAt = sources.reduce<string | null>((max, s) => (s.lastSyncedAt && (!max || s.lastSyncedAt > max) ? s.lastSyncedAt : max), null);
+
+  return {
+    title: described.title,
+    formula: described.formula,
+    details: described.details,
+    filters: described.filters,
+    window: described.window,
+    notes: described.notes,
+    datasets: models.map((model, i) => ({ model, label: DATASET_LABELS[model], rows: counts[i] })),
+    sources,
+    unlinkedRows: rows.unlinked,
+    lastSyncedAt,
+  };
+}

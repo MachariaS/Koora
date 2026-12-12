@@ -21,6 +21,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Privacy policy: Gemini row and AI section updated to describe the redaction.
 
 ### Added
+- Metric source drawer (F2.9). Clicking a KPI card, or **Source** on a custom card, shows how the
+  number is calculated: the formula in plain words, filters, period, the datasets with row counts,
+  the data sources behind them with status and last sync time, rows added by hand, and caveats
+  such as a department filter the metric ignores. Served by `GET /api/analytics/source`, scoped to
+  the caller's organisation. Custom configs are checked by the same `validateMetricConfig` the
+  query engine uses.
 - Agent autonomy levels (F2.3). **Settings** lets each person pick Suggest, Ask first (the
   default), Auto with undo or Scheduled; owners and admins set the organisation default and the
   maximum anyone may choose. At Suggest the agent's changes are shown as a suggestion with no apply

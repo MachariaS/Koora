@@ -428,7 +428,18 @@ async function runMetricQuery(
 
 // ── executeMetric ────────────────────────────────────────────────────────────
 
-export async function executeMetric(organisationId: string, rawConfig: unknown): Promise<MetricResult> {
+export type MetricValidation =
+  | { ok: true; config: MetricConfig; field: MetricField }
+  | { ok: false; error: string };
+
+/**
+ * Parses a raw config and checks it against the field registry. Every field,
+ * filter, groupBy and date field must resolve to the registry and the same
+ * model. This is the only gate between a stored or AI-proposed config and a
+ * Prisma query.
+ */
+export function validateMetricConfig(rawConfig: unknown): MetricValidation {
+  const errorResult = (error: string): MetricValidation => ({ ok: false, error });
   const parsed = metricConfigSchema.safeParse(rawConfig);
   if (!parsed.success) {
     return errorResult(parsed.error.issues[0]?.message ?? 'Invalid metric configuration.');
@@ -491,6 +502,19 @@ export async function executeMetric(organisationId: string, rawConfig: unknown):
       }
     }
   }
+
+  return { ok: true, config, field };
+}
+
+/** Resolves a config's date window to concrete dates, or null when it has none. */
+export function resolveMetricWindow(config: MetricConfig): { start: Date; end: Date } | null {
+  return config.dateField ? getPeriodRange(config) : null;
+}
+
+export async function executeMetric(organisationId: string, rawConfig: unknown): Promise<MetricResult> {
+  const checked = validateMetricConfig(rawConfig);
+  if (!checked.ok) return errorResult(checked.error);
+  const { config, field } = checked;
 
   switch (field.model) {
     case 'employee':

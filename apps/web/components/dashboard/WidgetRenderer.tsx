@@ -10,6 +10,7 @@ import { WorkforceMixChart } from '@/components/analytics/WorkforceMixChart';
 import { PipelineFunnelChart } from '@/components/analytics/PipelineFunnelChart';
 import { HiresVsAttritionChart } from '@/components/analytics/HiresVsAttritionChart';
 import { CustomCardWidget } from '@/components/dashboard/CustomCardWidget';
+import { MetricSourceDrawer } from '@/components/dashboard/MetricSourceDrawer';
 import type { TrendPoint } from '@/components/analytics/HeadcountTrendChart';
 import type { DeptPoint } from '@/components/analytics/DepartmentBreakdownChart';
 import type { BreakdownPoint } from '@/components/analytics/LocationBreakdownChart';
@@ -92,6 +93,16 @@ function buildAnalyticsUrl(widgetType: string, config: WidgetConfig, filters: Fi
   }
 
   return `/api/analytics?${new URLSearchParams(params).toString()}`;
+}
+
+/** The /api/analytics/source URL for a KPI or custom card: same dates and filters as its number. */
+function buildSourceUrl(widgetType: string, config: WidgetConfig, filters: FilterValues, title: string): string {
+  const analyticsUrl = buildAnalyticsUrl(widgetType, config, filters);
+  const params = new URLSearchParams(analyticsUrl.split('?')[1] ?? '');
+  for (const key of ['metric', 'months', 'limit', 'breakdownBy']) params.delete(key);
+  params.set('widgetType', widgetType);
+  if (widgetType === 'custom-card') params.set('title', title);
+  return `/api/analytics/source?${params.toString()}`;
 }
 
 // ── Widget-specific renderers ─────────────────────────────────────────────────
@@ -223,6 +234,7 @@ interface Props {
 export function WidgetRenderer({ widget, filters, editMode, layoutId, onConfigure, onRemove }: Props) {
   const [data, setData] = useState<unknown>(null);
   const [loading, setLoading] = useState(true);
+  const [sourceUrl, setSourceUrl] = useState<string | null>(null);
 
   const { widgetType, config } = widget;
 
@@ -243,6 +255,12 @@ export function WidgetRenderer({ widget, filters, editMode, layoutId, onConfigur
   const def = WIDGET_REGISTRY[widgetType];
   // KPI and custom cards carry their own title; charts and tables get a header.
   const showHeader = !isKpi && !isCustom;
+  const customTitle =
+    config.title ??
+    WIDGET_REGISTRY['custom-card'].configSchema.metricKey?.options?.find(
+      (o) => o.value === (config.metricKey ?? 'active-headcount'),
+    )?.label ??
+    'Custom Metric';
 
   const controls = editMode && (
     <div className="flex items-center gap-0.5">
@@ -314,7 +332,18 @@ export function WidgetRenderer({ widget, filters, editMode, layoutId, onConfigur
       {/* Widget content */}
       <div className={`min-h-0 flex-1 ${isKpi ? '' : isCustom ? 'overflow-hidden p-5' : 'overflow-hidden px-5 pb-4 pt-3'}`}>
         {isKpi ? (
-          <KpiWidget widgetType={widgetType} data={data as number} loading={loading} />
+          editMode ? (
+            <KpiWidget widgetType={widgetType} data={data as number} loading={loading} />
+          ) : (
+            <button
+              type="button"
+              onClick={() => setSourceUrl(buildSourceUrl(widgetType, config, filters, ''))}
+              className="block h-full w-full text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-teal-500/60"
+              title="See how this number is calculated"
+            >
+              <KpiWidget widgetType={widgetType} data={data as number} loading={loading} />
+            </button>
+          )
         ) : widgetType === 'chart-headcount-trend' ? (
           <HeadcountTrendChart data={(data as TrendPoint[] | null) ?? []} loading={loading} />
         ) : widgetType === 'chart-department-breakdown' ? (
@@ -337,17 +366,12 @@ export function WidgetRenderer({ widget, filters, editMode, layoutId, onConfigur
           <OpenRolesTable data={(data as OpenRole[] | null) ?? []} loading={loading} />
         ) : widgetType === 'custom-card' ? (
           <CustomCardWidget
-            title={
-              config.title ??
-              WIDGET_REGISTRY['custom-card'].configSchema.metricKey?.options?.find(
-                (o) => o.value === (config.metricKey ?? 'active-headcount'),
-              )?.label ??
-              'Custom Metric'
-            }
+            title={customTitle}
             data={data as MetricResult | null}
             loading={loading}
             cardId={widget.id}
             layoutId={layoutId}
+            onShowSource={editMode ? undefined : () => setSourceUrl(buildSourceUrl(widgetType, config, filters, customTitle))}
           />
         ) : (
           <div className="flex h-full items-center justify-center text-sm text-neutral-600">
@@ -355,6 +379,7 @@ export function WidgetRenderer({ widget, filters, editMode, layoutId, onConfigur
           </div>
         )}
       </div>
+      <MetricSourceDrawer url={sourceUrl} onClose={() => setSourceUrl(null)} />
     </div>
   );
 }
