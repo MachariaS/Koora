@@ -284,6 +284,7 @@ Stop after <feature ID> and summarise what changed and what is left.
 | F1.7 Activation tracking | Done; live in production 12 Dec 2026: `ActivationEvent` table with backfill, four steps recorded, `/admin/activation` funnel page |
 | F1.8 Launch housekeeping | Live in production 12 Dec 2026. Terms page at `/terms`, linked from the landing page, privacy policy and sign-up; `staging` merged into `main`. privacy@ mailbox is a Namecheap Private Email step (deployment.md) |
 | F2.1 Agent tool layer | Done on `staging`: tool loop in `packages/ai`, new `packages/agent` (12 tools, layout diff), `POST /api/agent`. The recruitment prompt is proven with a scripted model; the live-model eval waits on a working Groq key (see below) |
+| F2.2 Previews and undo | Done on `staging`: `DashboardVersion` table (migration `20261213090000_dashboard_versions`), proposals previewed on the canvas with New / Changed / Removed badges, apply all, apply selected or reject, change history with undo that works after a reload and keeps later edits |
 
 ## Not shipped yet: come back to these
 

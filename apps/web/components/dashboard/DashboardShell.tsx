@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { DashboardCanvas } from './DashboardCanvas';
 import { AICopilot } from './AICopilot';
@@ -10,6 +10,17 @@ import { FilterBar } from '@/components/analytics/FilterBar';
 import type { WidgetInstance, LayoutConfig } from '@/lib/widgets/registry';
 import { makeDefaultLayout, newWidgetId, WIDGET_REGISTRY } from '@/lib/widgets/registry';
 import type { FilterValues } from '@/components/analytics/FilterBar';
+import { buildPreview } from '@koora/agent/layout';
+import { ChangePreview } from './ChangePreview';
+import { VersionHistory } from './VersionHistory';
+import {
+  applyChanges,
+  rejectChanges,
+  undoChanges,
+  type AgentRunResult,
+  type ApplyResponse,
+  type VersionView,
+} from './agentApi';
 
 interface Props {
   initialLayout: LayoutConfig | null;
@@ -44,6 +55,108 @@ export function DashboardShell({
   );
   const [currentLayoutId, setCurrentLayoutId] = useState<string | null>(layoutId);
 
+  // ── Agent changes (F2.2) ───────────────────────────────────────────────────
+  const [proposal, setProposal] = useState<{ version: VersionView; message: string } | null>(null);
+  const [selected, setSelected] = useState<string[]>([]);
+  const [changeBusy, setChangeBusy] = useState(false);
+  const [changeError, setChangeError] = useState<string | null>(null);
+  const [lastApplied, setLastApplied] = useState<VersionView | null>(null);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [historyKey, setHistoryKey] = useState(0);
+
+  const preview = useMemo(() => {
+    if (!proposal) return null;
+    const base = proposal.version.newDashboardName ? { widgets: [] } : { widgets };
+    return buildPreview(base, proposal.version.items, selected);
+  }, [proposal, selected, widgets]);
+
+  const openLayout = useCallback(
+    (id: string) => {
+      const params = new URLSearchParams(window.location.search);
+      params.set('layout', id);
+      router.push(`/dashboard?${params.toString()}`);
+    },
+    [router],
+  );
+
+  const showProposal = useCallback((version: VersionView, message: string) => {
+    if (version.pendingItemIds.length === 0) {
+      setProposal(null);
+      return;
+    }
+    setProposal({ version, message });
+    // Everything starts selected; the person unticks what they don't want.
+    setSelected(version.pendingItemIds);
+    setChangeError(null);
+  }, []);
+
+  const handleApplied = useCallback(
+    (res: ApplyResponse, message: string) => {
+      setLastApplied(res.version);
+      setHistoryKey((k) => k + 1);
+      showProposal(res.version, message);
+      if (res.created && res.version.newDashboardName) {
+        openLayout(res.layout.id);
+        return;
+      }
+      setWidgets(res.layout.layoutConfig.widgets);
+      setCurrentLayoutId(res.layout.id);
+      if (res.created) router.refresh();
+    },
+    [openLayout, router, showProposal],
+  );
+
+  const handleAgentResult = useCallback(
+    (result: AgentRunResult) => {
+      if (result.autoApplied) handleApplied(result.autoApplied, result.message);
+      else showProposal(result.version, result.message);
+      if (result.version.pendingItemIds.length > 0) setCopilotOpen(false);
+    },
+    [handleApplied, showProposal],
+  );
+
+  const handleApply = useCallback(
+    async (itemIds?: string[]) => {
+      if (!proposal) return;
+      setChangeBusy(true);
+      setChangeError(null);
+      try {
+        const res = await applyChanges(proposal.version.id, { itemIds, layoutId: currentLayoutId, widgets });
+        handleApplied(res, proposal.message);
+      } catch (err) {
+        setChangeError(err instanceof Error ? err.message : 'Could not apply the changes.');
+      } finally {
+        setChangeBusy(false);
+      }
+    },
+    [proposal, currentLayoutId, widgets, handleApplied],
+  );
+
+  const handleReject = useCallback(async () => {
+    if (!proposal) return;
+    setChangeBusy(true);
+    try {
+      await rejectChanges(proposal.version.id);
+      setProposal(null);
+    } catch (err) {
+      setChangeError(err instanceof Error ? err.message : 'Could not reject the changes.');
+    } finally {
+      setChangeBusy(false);
+    }
+  }, [proposal]);
+
+  const handleUndo = useCallback(
+    async (version: VersionView) => {
+      const res = await undoChanges(version.id, { layoutId: currentLayoutId, widgets });
+      setLastApplied(null);
+      setHistoryKey((k) => k + 1);
+      if (proposal?.version.id === version.id) setProposal(null);
+      if (res.layout.id === currentLayoutId) setWidgets(res.layout.layoutConfig.widgets);
+      else openLayout(res.layout.id);
+    },
+    [currentLayoutId, widgets, proposal, openLayout],
+  );
+
   const handleFiltersApply = useCallback(
     async (values: FilterValues) => {
       setFilters(values);
@@ -64,7 +177,7 @@ export function DashboardShell({
     setWidgets((prev) => [...prev, { ...widget, y: maxY }]);
   }, [widgets]);
 
-  const isEmpty = widgets.length === 0;
+  const isEmpty = widgets.length === 0 && !preview;
   const currentName = layouts.find((l) => l.id === currentLayoutId)?.name ?? 'My Dashboard';
 
   const filterBar = (
@@ -80,6 +193,13 @@ export function DashboardShell({
           Updated {new Date(updatedAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}
         </p>
       </div>
+      <div className="flex items-center gap-2">
+      <button
+        onClick={() => setHistoryOpen(true)}
+        className="rounded-xl border border-neutral-800 px-3 py-2 text-sm font-medium text-neutral-300 transition hover:border-neutral-700 hover:text-white"
+      >
+        History
+      </button>
       <button
         onClick={() => setCopilotOpen(true)}
         className="group flex items-center gap-2 rounded-xl border border-teal-500/30 bg-gradient-to-b from-teal-500/15 to-teal-500/5 px-4 py-2 text-sm font-medium text-teal-300 shadow-[0_0_24px_-8px_rgba(45,212,191,0.5)] transition hover:border-teal-400/50 hover:text-teal-200"
@@ -90,6 +210,7 @@ export function DashboardShell({
         </svg>
         Ask Koora
       </button>
+      </div>
     </div>
   );
 
@@ -99,6 +220,50 @@ export function DashboardShell({
       onClose={() => setCopilotOpen(false)}
       organisationId={organisationId}
       onAddWidget={handleCopilotAddWidget}
+      layoutId={currentLayoutId}
+      widgets={widgets}
+      onAgentResult={handleAgentResult}
+    />
+  );
+
+  const changeBar = proposal ? (
+    <ChangePreview
+      version={proposal.version}
+      message={proposal.message}
+      selected={selected}
+      onToggle={(id) => setSelected((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]))}
+      onApply={(ids) => void handleApply(ids)}
+      onReject={() => void handleReject()}
+      busy={changeBusy}
+      error={changeError}
+    />
+  ) : lastApplied && lastApplied.status !== 'UNDONE' ? (
+    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-neutral-800 bg-neutral-900/60 px-4 py-2 text-sm">
+      <span className="text-neutral-300">
+        Applied {lastApplied.appliedItemIds.length} change{lastApplied.appliedItemIds.length === 1 ? '' : 's'} from “
+        {lastApplied.prompt}”.
+      </span>
+      <span className="flex items-center gap-3">
+        <button
+          onClick={() => void handleUndo(lastApplied).catch((err: Error) => setChangeError(err.message))}
+          className="text-xs font-semibold text-teal-400 hover:text-teal-300"
+        >
+          Undo
+        </button>
+        <button onClick={() => setLastApplied(null)} className="text-xs text-neutral-500 hover:text-neutral-300">
+          Dismiss
+        </button>
+      </span>
+    </div>
+  ) : null;
+
+  const history = (
+    <VersionHistory
+      open={historyOpen}
+      onClose={() => setHistoryOpen(false)}
+      layoutId={currentLayoutId}
+      refreshKey={historyKey}
+      onUndo={handleUndo}
     />
   );
 
@@ -108,6 +273,7 @@ export function DashboardShell({
 
       <div className="min-w-0 flex-1 space-y-6">
         {header}
+        {changeBar}
 
         {isEmpty ? (
           <>
@@ -169,10 +335,12 @@ export function DashboardShell({
             onLayoutIdChange={setCurrentLayoutId}
             filters={filters}
             toolbar={filterBar}
+            preview={preview}
           />
         )}
 
         {copilot}
+        {history}
       </div>
     </div>
   );

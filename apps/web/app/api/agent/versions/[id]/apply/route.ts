@@ -1,0 +1,31 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { z } from 'zod';
+import { applyVersion } from '@koora/agent';
+import { parseBody, widgetInstanceSchema } from '@/lib/validation';
+import { requireOrgUser, versionErrorResponse } from '@/lib/agent/session';
+
+const applySchema = z.object({
+  /** Items to apply; every pending item when omitted. */
+  itemIds: z.array(z.string().min(1)).min(1).max(100).optional(),
+  layoutId: z.string().min(1).nullish(),
+  widgets: z.array(widgetInstanceSchema).max(60).optional(),
+});
+
+export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const user = await requireOrgUser();
+  if (user instanceof NextResponse) return user;
+  const parsed = await parseBody(request, applySchema);
+  if ('error' in parsed) return parsed.error;
+  const { id } = await params;
+  try {
+    const result = await applyVersion({
+      organisationId: user.organisationId,
+      userId: user.id,
+      versionId: id,
+      ...parsed.data,
+    });
+    return NextResponse.json(result);
+  } catch (err) {
+    return versionErrorResponse(err);
+  }
+}

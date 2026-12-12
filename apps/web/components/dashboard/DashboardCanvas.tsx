@@ -11,6 +11,7 @@ import { CustomCardBuilder } from './CustomCardBuilder';
 import type { WidgetInstance, WidgetConfig, LayoutConfig } from '@/lib/widgets/registry';
 import { WIDGET_REGISTRY, newWidgetId } from '@/lib/widgets/registry';
 import type { FilterValues } from '@/components/analytics/FilterBar';
+import type { PreviewBadge } from '@koora/agent/layout';
 
 interface Props {
   widgets: WidgetInstance[];
@@ -20,10 +21,32 @@ interface Props {
   filters: FilterValues;
   /** Rendered at the left of the canvas toolbar (e.g. the filter bar). */
   toolbar?: ReactNode;
+  /** An agent change being previewed: shown read-only, never saved. */
+  preview?: { widgets: WidgetInstance[]; badges: Record<string, PreviewBadge> } | null;
+  /** Rendered at the right of the toolbar, before the edit button. */
+  actions?: ReactNode;
 }
 
-export function DashboardCanvas({ widgets, onWidgetsChange, layoutId, onLayoutIdChange, filters, toolbar }: Props) {
-  const [editMode, setEditMode] = useState(false);
+const BADGE_STYLE: Record<PreviewBadge, { ring: string; chip: string; label: string }> = {
+  added: { ring: 'ring-2 ring-emerald-500/70', chip: 'bg-emerald-500 text-emerald-950', label: 'New' },
+  changed: { ring: 'ring-2 ring-amber-400/70', chip: 'bg-amber-400 text-amber-950', label: 'Changed' },
+  removed: { ring: 'ring-2 ring-red-500/70 opacity-50 grayscale', chip: 'bg-red-500 text-white', label: 'Removed' },
+};
+
+export function DashboardCanvas({
+  widgets: savedWidgets,
+  onWidgetsChange,
+  layoutId,
+  onLayoutIdChange,
+  filters,
+  toolbar,
+  preview,
+  actions,
+}: Props) {
+  const [editModeState, setEditMode] = useState(false);
+  const previewing = Boolean(preview);
+  const editMode = editModeState && !previewing;
+  const widgets = preview?.widgets ?? savedWidgets;
   const [pickerOpen, setPickerOpen] = useState(false);
   const [configTarget, setConfigTarget] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -64,6 +87,7 @@ export function DashboardCanvas({ widgets, onWidgetsChange, layoutId, onLayoutId
 
   const handleLayoutChange = useCallback(
     (newLayout: Layout) => {
+      if (previewing) return;
       const updated = widgets.map((w) => {
         const item = newLayout.find((l) => l.i === w.id);
         if (!item) return w;
@@ -71,7 +95,7 @@ export function DashboardCanvas({ widgets, onWidgetsChange, layoutId, onLayoutId
       });
       onWidgetsChange(updated);
     },
-    [widgets, onWidgetsChange],
+    [widgets, onWidgetsChange, previewing],
   );
 
   const handleAddWidget = useCallback(
@@ -110,7 +134,7 @@ export function DashboardCanvas({ widgets, onWidgetsChange, layoutId, onLayoutId
   const saveLayout = useCallback(async () => {
     setSaving(true);
     setSaveMsg('Saving…');
-    const layoutConfig: LayoutConfig = { widgets };
+    const layoutConfig: LayoutConfig = { widgets: savedWidgets };
     try {
       const res = await fetch('/api/dashboard/layout', {
         method: 'POST',
@@ -129,7 +153,7 @@ export function DashboardCanvas({ widgets, onWidgetsChange, layoutId, onLayoutId
     } finally {
       setSaving(false);
     }
-  }, [widgets, layoutId, onLayoutIdChange]);
+  }, [savedWidgets, layoutId, onLayoutIdChange]);
 
   // Autosave drafts shortly after any layout change (including picking a
   // starter template from the empty state), so navigating away never loses
@@ -138,7 +162,7 @@ export function DashboardCanvas({ widgets, onWidgetsChange, layoutId, onLayoutId
     const timeout = setTimeout(() => { void saveLayout(); }, 1500);
     return () => clearTimeout(timeout);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [widgets]);
+  }, [savedWidgets]);
 
   const configWidget = configTarget ? widgets.find((w) => w.id === configTarget) : null;
 
@@ -163,6 +187,7 @@ export function DashboardCanvas({ widgets, onWidgetsChange, layoutId, onLayoutId
               {saveMsg}
             </span>
           )}
+          {actions}
           {editMode && (
             <>
               <button
@@ -183,7 +208,7 @@ export function DashboardCanvas({ widgets, onWidgetsChange, layoutId, onLayoutId
               </button>
             </>
           )}
-          <button
+          {!previewing && <button
             onClick={() => { setEditMode((e) => !e); if (pickerOpen) setPickerOpen(false); }}
             aria-pressed={editMode}
             className={[
@@ -199,7 +224,7 @@ export function DashboardCanvas({ widgets, onWidgetsChange, layoutId, onLayoutId
               <svg className="h-3.5 w-3.5" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round"><rect x="2" y="2" width="5" height="5" rx="1" /><rect x="9" y="2" width="5" height="5" rx="1" /><rect x="2" y="9" width="5" height="5" rx="1" /><rect x="9" y="9" width="5" height="5" rx="1" /></svg>
             )}
             {editMode ? 'Done' : 'Edit layout'}
-          </button>
+          </button>}
         </div>
       </div>
 
@@ -251,8 +276,17 @@ export function DashboardCanvas({ widgets, onWidgetsChange, layoutId, onLayoutId
             resizeConfig={{ enabled: editMode, handles: ['se'] }}
             onLayoutChange={handleLayoutChange}
           >
-            {widgets.map((widget) => (
-              <div key={widget.id}>
+            {widgets.map((widget) => {
+              const badge = preview?.badges[widget.id];
+              return (
+              <div key={widget.id} className={badge ? `relative rounded-2xl ${BADGE_STYLE[badge].ring}` : undefined}>
+                {badge && (
+                  <span
+                    className={`pointer-events-none absolute -top-2 left-3 z-10 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide ${BADGE_STYLE[badge].chip}`}
+                  >
+                    {BADGE_STYLE[badge].label}
+                  </span>
+                )}
                 <WidgetRenderer
                   widget={widget}
                   filters={filters}
@@ -262,7 +296,8 @@ export function DashboardCanvas({ widgets, onWidgetsChange, layoutId, onLayoutId
                   onRemove={() => handleRemoveWidget(widget.id)}
                 />
               </div>
-            ))}
+              );
+            })}
           </GridLayout>
         )
       )}

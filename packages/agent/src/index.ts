@@ -4,3 +4,4 @@ export * from './tools';
 export * from './agent';
 export { createOrgRedactor } from './redactor';
 export { toJsonSchema } from './jsonSchema';
+export * from './versions';

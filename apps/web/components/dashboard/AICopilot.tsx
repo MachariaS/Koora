@@ -4,6 +4,8 @@ import { useEffect, useRef, useState } from 'react';
 import { WIDGET_REGISTRY, newWidgetId } from '@/lib/widgets/registry';
 import type { WidgetInstance, WidgetConfig } from '@/lib/widgets/registry';
 import type { MetricConfig, MetricResult } from '@koora/analytics';
+import { summariseItems } from '@koora/agent/layout';
+import { runAgentRequest, stepLabel, type AgentRunResult } from './agentApi';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -18,16 +20,30 @@ interface Message {
   content: string;
   pending?: boolean;
   suggestion?: MetricSuggestion;
+  /** Agent mode: what the agent is doing, one line per tool call. */
+  steps?: string[];
 }
+
+type Mode = 'agent' | 'ask' | 'build';
 
 interface Props {
   open: boolean;
   onClose: () => void;
   organisationId: string;
   onAddWidget: (widget: WidgetInstance) => void;
+  layoutId: string | null;
+  widgets: WidgetInstance[];
+  onAgentResult: (result: AgentRunResult) => void;
 }
 
 // ── Suggested prompts ─────────────────────────────────────────────────────────
+
+const AGENT_SUGGESTIONS = [
+  'Build a recruitment dashboard for the last 90 days',
+  'Add a chart of hires vs attrition',
+  'Tidy this dashboard and remove duplicates',
+  'Show headcount by location for contractors',
+];
 
 const ASK_SUGGESTIONS = [
   'What is our current headcount?',
@@ -45,11 +61,11 @@ const BUILD_SUGGESTIONS = [
 
 // ── Component ─────────────────────────────────────────────────────────────────
 
-export function AICopilot({ open, onClose, organisationId, onAddWidget }: Props) {
+export function AICopilot({ open, onClose, organisationId, onAddWidget, layoutId, widgets, onAgentResult }: Props) {
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState('');
   const [streaming, setStreaming] = useState(false);
-  const [mode, setMode] = useState<'ask' | 'build'>('ask');
+  const [mode, setMode] = useState<Mode>('agent');
   const bottomRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
@@ -151,6 +167,63 @@ export function AICopilot({ open, onClose, organisationId, onAddWidget }: Props)
     }
   }
 
+  async function sendAgent(text: string) {
+    if (!text.trim() || streaming) return;
+    const history = messages
+      .filter((m) => !m.pending && m.content)
+      .map(({ role, content }) => ({ role, content }));
+    setMessages((prev) => [
+      ...prev,
+      { role: 'user', content: text },
+      { role: 'assistant', content: '', pending: true, steps: [] },
+    ]);
+    setInput('');
+    setStreaming(true);
+
+    const update = (patch: Partial<Message>) =>
+      setMessages((prev) => {
+        const copy = [...prev];
+        copy[copy.length - 1] = { ...copy[copy.length - 1]!, ...patch };
+        return copy;
+      });
+
+    const steps: string[] = [];
+    try {
+      const result = await runAgentRequest(
+        { prompt: text, layoutId, widgets, history },
+        (tool, ok) => {
+          steps.push(`${stepLabel(tool)}${ok ? '' : ' (retrying)'}`);
+          update({ steps: [...steps] });
+        },
+      );
+      const { version } = result;
+      const applied = result.autoApplied?.version.appliedItemIds.length ?? 0;
+      const pending = version.pendingItemIds.length;
+      const note = [
+        applied > 0 && `Applied ${applied} change${applied === 1 ? '' : 's'}; undo from the bar above the dashboard or History.`,
+        pending > 0 && `${summariseItems(version.items.filter((i) => version.pendingItemIds.includes(i.id)))}: review the preview on the dashboard.`,
+      ]
+        .filter(Boolean)
+        .join(' ');
+      update({ content: [result.message, note].filter(Boolean).join('\n\n'), pending: false, steps });
+      onAgentResult(result);
+    } catch (err) {
+      update({
+        content: err instanceof Error ? err.message : 'Sorry, something went wrong. Please try again.',
+        pending: false,
+        steps,
+      });
+    } finally {
+      setStreaming(false);
+    }
+  }
+
+  function submit(text: string) {
+    if (mode === 'agent') void sendAgent(text);
+    else if (mode === 'build') void sendSuggest(text);
+    else void send(text);
+  }
+
   async function sendSuggest(text: string) {
     if (!text.trim() || streaming) return;
     const userMsg: Message = { role: 'user', content: text };
@@ -214,8 +287,7 @@ export function AICopilot({ open, onClose, organisationId, onAddWidget }: Props)
   function handleKeyDown(e: React.KeyboardEvent) {
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
-      if (mode === 'build') void sendSuggest(input);
-      else void send(input);
+      submit(input);
     }
   }
 
@@ -249,7 +321,7 @@ export function AICopilot({ open, onClose, organisationId, onAddWidget }: Props)
 
         {/* Mode toggle */}
         <div className="flex gap-1 border-b border-neutral-800 px-4 py-2">
-          {(['ask', 'build'] as const).map((m) => (
+          {(['agent', 'ask', 'build'] as const).map((m) => (
             <button
               key={m}
               onClick={() => setMode(m)}
@@ -260,7 +332,7 @@ export function AICopilot({ open, onClose, organisationId, onAddWidget }: Props)
                   : 'text-neutral-500 hover:text-neutral-300',
               ].join(' ')}
             >
-              {m === 'ask' ? 'Ask' : 'Build a metric'}
+              {m === 'agent' ? 'Agent' : m === 'ask' ? 'Ask' : 'Build a metric'}
             </button>
           ))}
         </div>
@@ -270,15 +342,17 @@ export function AICopilot({ open, onClose, organisationId, onAddWidget }: Props)
           {messages.length === 0 && (
             <div className="space-y-4">
               <p className="text-sm text-neutral-500">
-                {mode === 'ask'
-                  ? "Ask a question about your organisation's people data, or request a chart."
-                  : 'Describe a number you want to track — I\'ll configure a card you can add to your dashboard.'}
+                {mode === 'agent'
+                  ? 'Tell the agent what to build or change. You review every change on the dashboard before it is kept.'
+                  : mode === 'ask'
+                    ? "Ask a question about your organisation's people data, or request a chart."
+                    : 'Describe a number you want to track — I\'ll configure a card you can add to your dashboard.'}
               </p>
               <div className="space-y-2">
-                {(mode === 'ask' ? ASK_SUGGESTIONS : BUILD_SUGGESTIONS).map((s) => (
+                {(mode === 'agent' ? AGENT_SUGGESTIONS : mode === 'ask' ? ASK_SUGGESTIONS : BUILD_SUGGESTIONS).map((s) => (
                   <button
                     key={s}
-                    onClick={() => void (mode === 'ask' ? send(s) : sendSuggest(s))}
+                    onClick={() => submit(s)}
                     className="block w-full rounded-xl border border-neutral-800 px-3 py-2.5 text-left text-sm text-neutral-400 transition hover:border-neutral-700 hover:text-neutral-200"
                   >
                     {s}
@@ -298,7 +372,19 @@ export function AICopilot({ open, onClose, organisationId, onAddWidget }: Props)
                     : 'bg-neutral-800 text-neutral-200',
                 ].join(' ')}
               >
-                {msg.content || (msg.pending && (
+                {msg.steps && msg.steps.length > 0 && (
+                  <ul className="mb-2 space-y-0.5 text-xs text-neutral-400">
+                    {msg.steps.map((step, n) => (
+                      <li key={n} className="flex items-center gap-1.5">
+                        <span className="h-1 w-1 rounded-full bg-teal-500" />
+                        {step}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {msg.content ? (
+                  <span className="whitespace-pre-line">{msg.content}</span>
+                ) : (msg.pending && (
                   <span className="flex gap-1">
                     <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-neutral-500 [animation-delay:0ms]" />
                     <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-neutral-500 [animation-delay:150ms]" />
@@ -336,13 +422,13 @@ export function AICopilot({ open, onClose, organisationId, onAddWidget }: Props)
               value={input}
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={handleKeyDown}
-              placeholder={mode === 'ask' ? 'Ask a question…' : 'Describe a metric…'}
+              placeholder={mode === 'agent' ? 'What should I build or change?' : mode === 'ask' ? 'Ask a question…' : 'Describe a metric…'}
               rows={1}
               className="flex-1 resize-none bg-transparent text-sm text-white placeholder-neutral-500 focus:outline-none"
               style={{ maxHeight: '120px' }}
             />
             <button
-              onClick={() => void (mode === 'build' ? sendSuggest(input) : send(input))}
+              onClick={() => submit(input)}
               disabled={!input.trim() || streaming}
               className="mb-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-teal-600 text-white transition hover:bg-teal-500 disabled:opacity-40"
             >

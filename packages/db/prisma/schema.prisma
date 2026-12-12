@@ -92,6 +92,7 @@ model Organisation {
   offers           Offer[]
   dashboardLayouts DashboardLayout[]
   activationEvents ActivationEvent[]
+  dashboardVersions DashboardVersion[]
 }
 
 // ── User ──────────────────────────────────────────────────────────────────────
@@ -322,9 +323,55 @@ model DashboardLayout {
 
   organisation Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
   createdBy    User         @relation(fields: [createdByUserId], references: [id])
+  versions     DashboardVersion[]
 
   @@index([organisationId])
   @@index([createdByUserId])
+}
+
+// ── DashboardVersion (F2.2) ───────────────────────────────────────────────────
+// One agent request's changes to a dashboard: proposed, then applied in whole
+// or in part, rejected or undone. `items` holds every reviewable change with
+// the widget before and after, so undo works after a reload or later edits.
+
+enum ChangeAuthor {
+  USER
+  AGENT
+}
+
+enum VersionStatus {
+  PROPOSED
+  APPLIED
+  PARTIAL
+  REJECTED
+  UNDONE
+}
+
+model DashboardVersion {
+  id               String        @id @default(cuid())
+  organisationId   String
+  /// Null until the change is applied to a dashboard that had not been saved yet.
+  layoutId         String?
+  authorType       ChangeAuthor  @default(AGENT)
+  /// The person who asked (agent changes) or made the change.
+  userId           String?
+  prompt           String
+  summary          String
+  items            Json
+  appliedItemIds   String[]      @default([])
+  /// Set when the agent asked for a new dashboard; applying creates it.
+  newDashboardName String?
+  status           VersionStatus @default(PROPOSED)
+  createdAt        DateTime      @default(now())
+  appliedAt        DateTime?
+  /// Set when no more items can be applied (rejected, or the rest dismissed).
+  closedAt         DateTime?
+  undoneAt         DateTime?
+
+  organisation Organisation     @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  layout       DashboardLayout? @relation(fields: [layoutId], references: [id], onDelete: Cascade)
+
+  @@index([organisationId, layoutId, createdAt])
 }
 
 // ── Activation tracking (F1.7) ────────────────────────────────────────────────

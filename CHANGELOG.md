@@ -21,6 +21,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Privacy policy: Gemini row and AI section updated to describe the redaction.
 
 ### Added
+- Agent previews and undo (F2.2). Each agent request is stored as a `DashboardVersion` with the
+  prompt, the agent as author and every change with the widget before and after. The dashboard
+  previews the changes in place (New, Changed and Removed badges) with a bar to apply all, apply
+  the ticked ones, or reject. **History** lists applied changes with one-click **Undo**, which
+  reverses only those changes against the dashboard as it is now, so it works after a reload and
+  keeps later edits. A request that names a new dashboard creates it on apply. Ask Koora gains an
+  **Agent** mode that shows each step as the agent works. Routes: `POST /api/agent`,
+  `GET /api/agent/versions`, `POST /api/agent/versions/:id/{apply,reject,undo}`, all checked
+  against the caller's organisation.
 - Dashboard agent tool layer (F2.1). `runToolLoop` in `packages/ai` drives tool calls with a
   12-step limit and a token budget; on the last step the model must answer. New package
   `@koora/agent` holds the tools (`list_datasets`, `describe_fields`, `list_metrics`,

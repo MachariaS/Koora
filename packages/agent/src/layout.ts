@@ -213,3 +213,27 @@ export function summariseItems(items: ChangeItem[]): string {
   ].filter(Boolean);
   return parts.length ? parts.join(', ') : 'No changes';
 }
+
+// ── Preview ──────────────────────────────────────────────────────────────────
+
+export type PreviewBadge = 'added' | 'changed' | 'removed';
+
+/**
+ * The canvas as it would look with the selected items applied. Widgets the
+ * change would remove stay visible, marked, so the person can see what goes.
+ */
+export function buildPreview(
+  layout: LayoutConfig,
+  items: ChangeItem[],
+  selectedIds: readonly string[],
+): { widgets: WidgetInstance[]; badges: Record<string, PreviewBadge> } {
+  const chosen = items.filter((i): i is LayoutChangeItem => isLayoutItem(i) && selectedIds.includes(i.id));
+  const { widgets } = applyLayoutItems(layout, chosen.filter((i) => i.kind !== 'remove'));
+  const badges: Record<string, PreviewBadge> = {};
+  for (const item of chosen) {
+    if (item.kind === 'add') badges[item.widget.id] = 'added';
+    else if (item.kind === 'update') badges[item.after.id] = 'changed';
+    else if (widgets.some((w) => w.id === item.widget.id)) badges[item.widget.id] = 'removed';
+  }
+  return { widgets, badges };
+}

@@ -1,10 +1,10 @@
-import { auth } from '@clerk/nextjs/server';
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { prisma } from '@koora/db';
-import { runAgent, createOrgRedactor, type AgentRunResult } from '@koora/agent';
+import { runAgent, createOrgRedactor, proposeVersion, type VersionView } from '@koora/agent';
 import { getAIClient, parseAIError, AIRateLimitError } from '@platform/ai';
 import { layoutConfigSchema, parseBody, widgetInstanceSchema } from '@/lib/validation';
+import { requireOrgUser } from '@/lib/agent/session';
 
 // The tool loop makes up to 12 model calls.
 export const maxDuration = 60;
@@ -28,24 +28,18 @@ type AgentEvent =
   | { type: 'done' };
 
 /** What the browser needs; tool arguments and results stay on the server. */
-export type PublicResult = Omit<AgentRunResult, 'calls'> & { toolCalls: number };
-
-function toPublic(result: AgentRunResult): PublicResult {
-  const { calls, ...rest } = result;
-  return { ...rest, toolCalls: calls.length };
+export interface PublicResult {
+  message: string;
+  /** The stored proposal to preview, apply or reject. */
+  version: VersionView;
+  steps: number;
+  toolCalls: number;
+  stopReason: string;
 }
 
 export async function POST(request: NextRequest) {
-  const { userId: clerkId } = await auth();
-  if (!clerkId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-
-  const user = await prisma.user.findUnique({
-    where: { clerkId },
-    select: { id: true, organisationId: true },
-  });
-  if (!user?.organisationId) {
-    return NextResponse.json({ error: 'No organisation linked.' }, { status: 400 });
-  }
+  const user = await requireOrgUser();
+  if (user instanceof NextResponse) return user;
   const organisationId = user.organisationId;
 
   const parsed = await parseBody(request, agentRequestSchema);
@@ -90,7 +84,25 @@ export async function POST(request: NextRequest) {
           redactor,
           onToolCall: (call) => send({ type: 'step', tool: call.name, ok: !call.error }),
         });
-        send({ type: 'result', result: toPublic(result) });
+        const version = await proposeVersion({
+          organisationId,
+          userId: user.id,
+          layoutId: body.layoutId ?? null,
+          prompt: body.prompt,
+          message: result.message,
+          items: result.items,
+          newDashboardName: result.newDashboardName,
+        });
+        send({
+          type: 'result',
+          result: {
+            message: result.message,
+            version,
+            steps: result.steps,
+            toolCalls: result.calls.length,
+            stopReason: result.stopReason,
+          },
+        });
       } catch (err) {
         const aiError = parseAIError(err, provider.name);
         console.error('[agent] run failed:', aiError.message);

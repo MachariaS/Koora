@@ -152,6 +152,8 @@ export default async function DashboardPage({
   return (
     <main>
       <DashboardShell
+        // Remount per dashboard: the shell seeds its state from these props.
+        key={layoutId ?? 'new'}
         initialLayout={initialLayout}
         layoutId={layoutId}
         initialFilters={initialFilters}

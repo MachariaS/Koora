@@ -1,19 +1,22 @@
 import { NextRequest } from 'next/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { db, runAgent } = vi.hoisted(() => ({
+const { db, runAgent, proposeVersion } = vi.hoisted(() => ({
   db: {
     user: { findUnique: vi.fn() },
     dashboardLayout: { findUnique: vi.fn() },
   },
   runAgent: vi.fn(),
+  proposeVersion: vi.fn(),
 }));
 
 vi.mock('@clerk/nextjs/server', () => ({ auth: async () => ({ userId: 'clerk_1' }) }));
 vi.mock('@koora/db', () => ({ prisma: db }));
 vi.mock('@koora/agent', () => ({
   runAgent,
+  proposeVersion,
   createOrgRedactor: async () => ({}),
+  VersionError: class extends Error {},
 }));
 vi.mock('@platform/ai', () => ({
   getAIClient: () => ({ client: {}, provider: { name: 'groq', defaultModel: 'm' } }),
@@ -45,7 +48,8 @@ const widget = { id: 'w1', widgetType: 'kpi-headcount', x: 0, y: 0, w: 3, h: 2, 
 
 beforeEach(() => {
   vi.clearAllMocks();
-  db.user.findUnique.mockResolvedValue({ id: 'u1', organisationId: 'org1' });
+  db.user.findUnique.mockResolvedValue({ id: 'u1', organisationId: 'org1', role: 'MEMBER' });
+  proposeVersion.mockImplementation(async (p) => ({ id: 'v1', status: 'PROPOSED', items: p.items }));
   runAgent.mockImplementation(async (params) => {
     params.onToolCall({ name: 'add_widget', args: {}, result: {} });
     return {
@@ -73,10 +77,16 @@ describe('POST /api/agent', () => {
     expect(res.headers.get('Content-Type')).toBe('text/event-stream');
     const evs = await events(res);
     expect(evs.map((e) => e.type)).toEqual(['step', 'result', 'done']);
-    expect(evs[1].result.items).toHaveLength(1);
+    expect(evs[1].result.version.id).toBe('v1');
+    expect(evs[1].result.version.items).toHaveLength(1);
     expect(evs[1].result.toolCalls).toBe(1);
     expect(evs[1].result.calls).toBeUndefined();
     expect(runAgent.mock.calls[0][0].organisationId).toBe('org1');
+    expect(proposeVersion.mock.calls[0][0]).toMatchObject({
+      organisationId: 'org1',
+      userId: 'u1',
+      prompt: 'Build a recruitment dashboard',
+    });
   });
 
   it("refuses another organisation's layout", async () => {

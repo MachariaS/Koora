@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   applyLayoutItems,
+  buildPreview,
   describeItem,
   diffLayouts,
   findSlot,
@@ -124,5 +125,26 @@ describe('toJsonSchema', () => {
       },
       required: ['name', 'day'],
     });
+  });
+});
+
+describe('buildPreview', () => {
+  const a = { id: 'a', widgetType: 'kpi-headcount', x: 0, y: 0, w: 3, h: 2, config: {} };
+  const b = { id: 'b', widgetType: 'kpi-attrition', x: 3, y: 0, w: 3, h: 2, config: {} };
+  const c = { id: 'c', widgetType: 'kpi-hires', x: 6, y: 0, w: 3, h: 2, config: {} };
+  const items = diffLayouts({ widgets: [a, b] }, { widgets: [{ ...a, config: { title: 'People' } }, c] });
+
+  it('marks added, changed and removed widgets for the selected items', () => {
+    const { widgets, badges } = buildPreview({ widgets: [a, b] }, items, items.map((i) => i.id));
+    expect(widgets.map((w) => w.id)).toEqual(['a', 'b', 'c']);
+    expect(widgets[0]!.config).toEqual({ title: 'People' });
+    expect(badges).toEqual({ a: 'changed', b: 'removed', c: 'added' });
+  });
+
+  it('leaves unselected items out', () => {
+    const { widgets, badges } = buildPreview({ widgets: [a, b] }, items, ['add:c']);
+    expect(widgets.map((w) => w.id)).toEqual(['a', 'b', 'c']);
+    expect(widgets[0]!.config).toEqual({});
+    expect(badges).toEqual({ c: 'added' });
   });
 });
