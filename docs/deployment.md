@@ -195,9 +195,35 @@ GitHub Actions (`.github/workflows/ci.yml`) runs on every push and pull request 
 
 1. `pnpm install --frozen-lockfile` on Node 22
 2. `pnpm --filter @koora/db run generate`
-3. `pnpm run ci`, which is `turbo typecheck lint test`
+3. `prisma db push` into a throwaway Postgres 16 service container (`koora_test`)
+4. `pnpm run ci`, which is `turbo typecheck lint test`, with `TEST_DATABASE_URL` pointing at that container
 
 Run the same check locally before pushing with `pnpm run ci`. Vercel's build also runs ESLint, so a lint error fails the web deploy too.
+
+### Running the tests
+
+The import jobs, connector syncs and metrics are tested against a real Postgres, because their
+counts and group-bys can't be faked meaningfully. Those suites read `TEST_DATABASE_URL`; without
+it they are skipped locally, and in CI (`CI` set) a missing URL fails the run so they can't be
+skipped quietly. Never point `TEST_DATABASE_URL` at a database you care about: tests create and
+delete their own organisations in it.
+
+```bash
+# Once: a throwaway Postgres on port 5433 (separate from the docker-compose one on 5432)
+docker run -d --name koora-test-db -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=koora_test \
+  -p 5433:5432 postgres:16-alpine
+export TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5433/koora_test
+DATABASE_URL=$TEST_DATABASE_URL pnpm --filter @koora/db exec prisma db push --skip-generate
+
+pnpm run ci                                  # everything, as CI runs it
+pnpm --filter worker test                    # one package
+```
+
+After a schema change, run the `prisma db push` line again. `test` runs Vitest with coverage in
+`apps/worker`, `packages/connectors` and `packages/analytics`; with a test database each fails
+below 70% line coverage on the paths it covers. Connector tests stub the Greenhouse and Airtable
+HTTP APIs and the `googleapis` client, and generate a throwaway `CREDENTIALS_KEYS` if none is set,
+so no real accounts or keys are needed.
 
 To make a failing check block merges, turn on branch protection for `staging` and `production` in GitHub (Settings → Branches) and require the **Type check, lint, test** check.
 

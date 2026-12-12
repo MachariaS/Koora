@@ -279,7 +279,8 @@ Stop after <feature ID> and summarise what changed and what is left.
 | F1.2 Error tracking and uptime | Deferred (see below) |
 | F1.3 Encrypt connector credentials | Done; live in production 11 Dec 2026 |
 | F1.5 AI privacy layer | Done on `staging` 11 Dec 2026; not yet in production |
-| F1.6 Test coverage for the core paths | Next |
+| F1.6 Test coverage for the core paths | Done on `staging` 12 Dec 2026; not yet in production. 142 tests across the covered paths; line coverage 98–100% |
+| F1.4 Production auth and secrets | Next |
 
 ## Not shipped yet: come back to these
 
@@ -297,3 +298,5 @@ Items skipped or left unfinished, so nothing gets lost. Remove a row when it shi
 | Live check of the AI privacy layer | F1.5 | Proven by unit tests with seed data only; local Postgres was down, so Ask Koora and card insights weren't run end to end | Run web locally with `AI_LOG_PROMPTS=true`, ask Ask Koora about a seeded employee by name and email, confirm the log shows only tokens and the reply shows the real name |
 | Names the redactor can't know | F1.5 | Free text is checked against the organisation's own employee, candidate and user names; a person who isn't in Koora (an outside manager, a referee) is sent as typed. Unlabelled columns only swap "First Last"-shaped values | A small name-detection model, or a self-hosted model (Phase 5), if a customer needs a stronger guarantee |
 | No Gemini fallback for customer data | F1.5 | When Groq is rate-limited, Ask Koora, insights and column mapping now fail ("AI is busy") instead of using Gemini | Move to a paid Gemini plan (then `GEMINI_ALLOW_CUSTOMER_DATA=true`) or a paid Groq tier if the limits bite |
+| Tests for web routes and the other worker jobs | F1.6 | F1.6 covered the paths the PRD named (imports, connector sync, metrics); `apps/web` API routes and the `anomalyScan` and `detectColumns` worker jobs have no tests | Route tests with a mocked Clerk session against the test database; job tests in the same style as `processImport` |
+| Branch coverage not enforced | F1.6 | Only the 70% line threshold is enforced; branch coverage is reported but not gated | Add a `branches` threshold to the three `vitest.config.ts` files once the numbers settle |

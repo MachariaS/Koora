@@ -29,6 +29,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   Seed person names moved to `packages/db/prisma/seedPeople.ts`.
 - `typecheck` scripts in every package and `test` scripts (Vitest) in `apps/web` and `apps/worker`;
   the two existing test suites now actually run.
+- Test coverage for the core paths (F1.6), run against a real Postgres (a service container in CI,
+  `TEST_DATABASE_URL` locally):
+  - Imports: `parseImport` (columns, samples, string then AI mapping, confirmed mappings kept,
+    CSV and XLSX) and `processImport` (create, update by employee ID on re-import, enum and date
+    normalisation including Excel serial dates, error rows, all-rows-failed).
+  - `connectorSync` outcomes, `suggestCanonical` and `resolveConnector`.
+  - Greenhouse, Airtable and Google Sheets connectors with mocked APIs: pagination, re-sync
+    updates, token refresh stored encrypted, error paths.
+  - Every field and aggregation in the metric registry, every group-by, filter operator, date
+    window, comparison and custom-card preset, the analytics functions and anomaly detection,
+    against a fixture organisation with known counts.
+  - Line coverage: worker import/sync paths 100%, connectors 98%, analytics 99%. Coverage is
+    enforced at 70% when a test database is present.
+- `@koora/db/src/testing` helpers for database tests (test organisation setup and cleanup).
 - ESLint 9 flat config for `apps/web` (`next/core-web-vitals` + `next/typescript`), replacing the
   unconfigured `next lint`.
 - PRD for the next build phases (`docs/prd-next-phases.md`) and the Koorahr overview

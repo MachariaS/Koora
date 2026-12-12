@@ -1,0 +1,45 @@
+// Helpers for tests that run against a real Postgres database.
+//
+// Not exported from the package index: import it as '@koora/db/src/testing'
+// from test files only. Point TEST_DATABASE_URL at a throwaway database
+// (see docs/deployment.md, "Running the tests"); each test package's vitest
+// setup copies it into DATABASE_URL before the Prisma client is created.
+
+import { randomUUID } from 'node:crypto';
+import type { PrismaClient } from '@prisma/client';
+
+/** True when a test database is configured. DB-backed suites skip without one. */
+export const hasTestDatabase = Boolean(process.env.TEST_DATABASE_URL);
+
+/**
+ * Call from a vitest setup file. Routes the shared Prisma client to the test
+ * database, and refuses to let CI quietly skip the database suites.
+ */
+export function useTestDatabase(): void {
+  const url = process.env.TEST_DATABASE_URL;
+  if (url) {
+    process.env.DATABASE_URL = url;
+    return;
+  }
+  if (process.env.CI) {
+    throw new Error('TEST_DATABASE_URL must be set in CI so the database tests run.');
+  }
+}
+
+/** Creates an organisation with a unique slug. Every fixture hangs off it. */
+export async function createTestOrg(prisma: PrismaClient, name = 'Test Org') {
+  return prisma.organisation.create({
+    data: { name, slug: `test-${randomUUID()}` },
+  });
+}
+
+/** Deletes an organisation and everything created under it. */
+export async function deleteTestOrg(prisma: PrismaClient, organisationId: string): Promise<void> {
+  await prisma.offer.deleteMany({ where: { organisationId } });
+  await prisma.application.deleteMany({ where: { pipelineRole: { organisationId } } });
+  await prisma.pipelineRole.deleteMany({ where: { organisationId } });
+  await prisma.employee.deleteMany({ where: { organisationId } });
+  // FieldMappings and ImportRuns cascade with their DataSource.
+  await prisma.dataSource.deleteMany({ where: { organisationId } });
+  await prisma.organisation.delete({ where: { id: organisationId } });
+}

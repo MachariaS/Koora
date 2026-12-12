@@ -20,6 +20,14 @@
         "^typecheck"
       ]
     },
-    "test": {}
+    "test": {
+      "env": [
+        "TEST_DATABASE_URL"
+      ],
+      "passThroughEnv": [
+        "CI",
+        "CREDENTIALS_KEYS"
+      ]
+    }
   }
 }

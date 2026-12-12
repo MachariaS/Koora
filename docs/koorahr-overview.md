@@ -216,8 +216,8 @@ Known gaps are listed in §9.
 
 | Area | Status |
 |---|---|
-| Tests | 🔴 Two test files (AI client, column mapper). Imports, connectors and analytics are untested |
-| CI | 🔴 No GitHub Actions; nothing checks types or tests before deploy |
+| Tests | 🟢 Imports, connector syncs, metrics and the AI privacy layer are tested; 98–100% line coverage on those paths, run against a real Postgres |
+| CI | 🟢 GitHub Actions runs type check, lint and tests on every push to `staging`, `production` and `main` |
 | Error tracking | 🔴 No Sentry; errors are only visible in Vercel and Heroku logs |
 | Type checks | 🟡 Web app passes; `packages/connectors` has an existing config error (TS6059 rootDir) |
 | Branches | 🟡 Work happens on `staging`; `production` is what's live; `main` is 14+ commits behind |

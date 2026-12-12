@@ -30,3 +30,4 @@ pnpm-debug.log*
 # Local design references
 Inspirations/
 .vercel
+coverage/
