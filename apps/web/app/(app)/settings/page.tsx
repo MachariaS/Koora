@@ -1,0 +1,420 @@
+'use client';
+
+import { useCallback, useEffect, useState } from 'react';
+import { AUTONOMY_INFO, AUTONOMY_LEVELS, autonomyRank, type AutonomyLevel } from '@koora/agent/autonomy';
+
+interface AutonomyState {
+  level: AutonomyLevel;
+  userLevel: AutonomyLevel | null;
+  orgDefault: AutonomyLevel;
+  orgMax: AutonomyLevel;
+  canManageOrg: boolean;
+}
+
+interface Task {
+  id: string;
+  layoutId: string;
+  layoutName: string;
+  prompt: string;
+  cadence: 'DAILY' | 'WEEKLY';
+  dayOfWeek: number;
+  hour: number;
+  enabled: boolean;
+  lastRunAt: string | null;
+  lastStatus: string | null;
+}
+
+interface LayoutOption {
+  id: string;
+  name: string;
+}
+
+const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+
+async function send<T>(url: string, method: string, body?: unknown): Promise<T> {
+  const res = await fetch(url, {
+    method,
+    headers: { 'Content-Type': 'application/json' },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error((data as { error?: string }).error ?? 'Something went wrong.');
+  return data as T;
+}
+
+function when(task: Pick<Task, 'cadence' | 'dayOfWeek' | 'hour'>): string {
+  const time = `${String(task.hour).padStart(2, '0')}:00 UTC`;
+  return task.cadence === 'DAILY' ? `Every day at ${time}` : `Every ${DAYS[task.dayOfWeek]} at ${time}`;
+}
+
+export default function SettingsPage() {
+  const [autonomy, setAutonomy] = useState<AutonomyState | null>(null);
+  const [tasks, setTasks] = useState<Task[]>([]);
+  const [layouts, setLayouts] = useState<LayoutOption[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  const load = useCallback(async () => {
+    try {
+      const [a, t, l] = await Promise.all([
+        send<AutonomyState>('/api/settings/autonomy', 'GET'),
+        send<{ tasks: Task[] }>('/api/agent/tasks', 'GET'),
+        send<{ layouts: LayoutOption[] }>('/api/dashboard/layouts', 'GET'),
+      ]);
+      setAutonomy(a);
+      setTasks(t.tasks);
+      setLayouts(l.layouts);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not load settings.');
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  async function saveAutonomy(update: Partial<Pick<AutonomyState, 'userLevel' | 'orgDefault' | 'orgMax'>>) {
+    setSaving(true);
+    setError(null);
+    try {
+      setAutonomy(await send<AutonomyState>('/api/settings/autonomy', 'PATCH', update));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not save.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  if (!autonomy) {
+    return (
+      <main className="space-y-6">
+        <h1 className="text-2xl font-bold text-white">Settings</h1>
+        {error ? (
+          <p className="text-sm text-red-400">{error}</p>
+        ) : (
+          <div className="h-40 animate-pulse rounded-2xl bg-neutral-900" />
+        )}
+      </main>
+    );
+  }
+
+  const allowed = AUTONOMY_LEVELS.filter((l) => autonomyRank(l) <= autonomyRank(autonomy.orgMax));
+
+  return (
+    <main className="max-w-3xl space-y-10">
+      <div>
+        <h1 className="text-2xl font-bold text-white">Settings</h1>
+        <p className="mt-1 text-sm text-neutral-400">How much the dashboard agent may do on your behalf.</p>
+      </div>
+      {error && (
+        <p className="rounded-xl bg-red-500/10 px-4 py-2 text-sm text-red-300 ring-1 ring-red-500/30">{error}</p>
+      )}
+
+      <section className="space-y-4">
+        <h2 className="text-lg font-semibold text-white">Agent autonomy</h2>
+        <div className="space-y-2">
+          <LevelOption
+            checked={autonomy.userLevel === null}
+            disabled={saving}
+            onSelect={() => void saveAutonomy({ userLevel: null })}
+            label={`Organisation default (${AUTONOMY_INFO[autonomy.orgDefault].label})`}
+            description="Follow whatever your organisation sets."
+          />
+          {allowed.map((l) => (
+            <LevelOption
+              key={l}
+              checked={autonomy.userLevel === l}
+              disabled={saving}
+              onSelect={() => void saveAutonomy({ userLevel: l })}
+              label={AUTONOMY_INFO[l].label}
+              description={AUTONOMY_INFO[l].description}
+            />
+          ))}
+        </div>
+        <p className="text-xs text-neutral-500">
+          New metrics, removed widgets and anything sent outside Koora always wait for your review, whatever the level.
+          {autonomy.orgMax !== 'SCHEDULED' &&
+            ` Your organisation allows up to ${AUTONOMY_INFO[autonomy.orgMax].label}.`}
+        </p>
+      </section>
+
+      {autonomy.canManageOrg && (
+        <section className="space-y-4">
+          <h2 className="text-lg font-semibold text-white">Organisation</h2>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <LevelSelect
+              label="Default for members"
+              value={autonomy.orgDefault}
+              options={allowed}
+              disabled={saving}
+              onChange={(v) => void saveAutonomy({ orgDefault: v })}
+            />
+            <LevelSelect
+              label="Maximum anyone may choose"
+              value={autonomy.orgMax}
+              options={[...AUTONOMY_LEVELS]}
+              disabled={saving}
+              onChange={(v) => void saveAutonomy({ orgMax: v })}
+            />
+          </div>
+        </section>
+      )}
+
+      <TasksSection
+        enabled={autonomy.level === 'SCHEDULED'}
+        tasks={tasks}
+        layouts={layouts}
+        onChange={setTasks}
+        onError={setError}
+      />
+    </main>
+  );
+}
+
+function LevelOption(props: {
+  checked: boolean;
+  disabled: boolean;
+  onSelect: () => void;
+  label: string;
+  description: string;
+}) {
+  return (
+    <label
+      className={`flex cursor-pointer gap-3 rounded-xl border px-4 py-3 ${
+        props.checked
+          ? 'border-teal-500/60 bg-teal-500/5'
+          : 'border-neutral-800 bg-neutral-900/60 hover:border-neutral-700'
+      }`}
+    >
+      <input
+        type="radio"
+        name="autonomy"
+        className="mt-1 accent-teal-500"
+        checked={props.checked}
+        disabled={props.disabled}
+        onChange={props.onSelect}
+      />
+      <span>
+        <span className="block text-sm font-medium text-neutral-100">{props.label}</span>
+        <span className="block text-xs text-neutral-400">{props.description}</span>
+      </span>
+    </label>
+  );
+}
+
+function LevelSelect(props: {
+  label: string;
+  value: AutonomyLevel;
+  options: AutonomyLevel[];
+  disabled: boolean;
+  onChange: (v: AutonomyLevel) => void;
+}) {
+  return (
+    <label className="block space-y-1.5">
+      <span className="text-xs font-medium text-neutral-400">{props.label}</span>
+      <select
+        className="w-full rounded-lg border border-neutral-700 bg-neutral-900 px-3 py-2 text-sm text-neutral-100"
+        value={props.value}
+        disabled={props.disabled}
+        onChange={(e) => props.onChange(e.target.value as AutonomyLevel)}
+      >
+        {props.options.map((l) => (
+          <option key={l} value={l}>
+            {AUTONOMY_INFO[l].label}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+function TasksSection(props: {
+  enabled: boolean;
+  tasks: Task[];
+  layouts: LayoutOption[];
+  onChange: (tasks: Task[]) => void;
+  onError: (message: string | null) => void;
+}) {
+  const [draft, setDraft] = useState({
+    layoutId: '',
+    prompt: '',
+    cadence: 'WEEKLY' as Task['cadence'],
+    dayOfWeek: 1,
+    hour: 6,
+  });
+  const [busy, setBusy] = useState(false);
+  const layoutId = draft.layoutId || props.layouts[0]?.id || '';
+
+  async function run(fn: () => Promise<Task[]>) {
+    setBusy(true);
+    props.onError(null);
+    try {
+      props.onChange(await fn());
+    } catch (err) {
+      props.onError(err instanceof Error ? err.message : 'Could not save the task.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const add = () =>
+    run(async () => {
+      const { task } = await send<{ task: Task }>('/api/agent/tasks', 'POST', {
+        ...draft,
+        layoutId,
+      });
+      setDraft((d) => ({ ...d, prompt: '' }));
+      return [...props.tasks, task];
+    });
+
+  const toggle = (t: Task) =>
+    run(async () => {
+      const { task } = await send<{ task: Task }>(`/api/agent/tasks/${t.id}`, 'PATCH', { enabled: !t.enabled });
+      return props.tasks.map((x) => (x.id === t.id ? task : x));
+    });
+
+  const remove = (t: Task) =>
+    run(async () => {
+      await send(`/api/agent/tasks/${t.id}`, 'DELETE');
+      return props.tasks.filter((x) => x.id !== t.id);
+    });
+
+  return (
+    <section className="space-y-4">
+      <div>
+        <h2 className="text-lg font-semibold text-white">Scheduled tasks</h2>
+        <p className="text-sm text-neutral-400">
+          Prompts the agent runs for you on a schedule. Safe changes are applied with undo; the rest wait in the
+          dashboard’s change history.
+        </p>
+      </div>
+
+      {!props.enabled && (
+        <p className="rounded-xl border border-dashed border-neutral-800 p-4 text-sm text-neutral-500">
+          Choose the Scheduled level above to run tasks.
+          {props.tasks.length > 0 && ' Your existing tasks are paused until then.'}
+        </p>
+      )}
+
+      {props.tasks.map((t) => (
+        <div key={t.id} className="rounded-xl border border-neutral-800 bg-neutral-900/60 p-4">
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <p className="text-sm text-neutral-100">“{t.prompt}”</p>
+              <p className="mt-1 text-xs text-neutral-500">
+                {t.layoutName} · {when(t)}
+                {!t.enabled && ' · Paused'}
+              </p>
+              {t.lastRunAt && (
+                <p className="mt-1 text-xs text-neutral-500">
+                  Last run{' '}
+                  {new Date(t.lastRunAt).toLocaleString(undefined, {
+                    dateStyle: 'medium',
+                    timeStyle: 'short',
+                  })}
+                  : {t.lastStatus}
+                </p>
+              )}
+            </div>
+            <div className="flex shrink-0 gap-2">
+              <button
+                onClick={() => void toggle(t)}
+                disabled={busy}
+                className="rounded-lg border border-neutral-700 px-2.5 py-1 text-xs text-neutral-200 hover:border-neutral-600 disabled:opacity-50"
+              >
+                {t.enabled ? 'Pause' : 'Resume'}
+              </button>
+              <button
+                onClick={() => void remove(t)}
+                disabled={busy}
+                className="rounded-lg border border-neutral-700 px-2.5 py-1 text-xs text-red-300 hover:border-red-500/50 disabled:opacity-50"
+              >
+                Delete
+              </button>
+            </div>
+          </div>
+        </div>
+      ))}
+
+      {props.enabled && (
+        <div className="space-y-3 rounded-xl border border-neutral-800 p-4">
+          {props.layouts.length === 0 ? (
+            <p className="text-sm text-neutral-500">Save a dashboard first, then schedule tasks for it.</p>
+          ) : (
+            <>
+              <textarea
+                className="w-full rounded-lg border border-neutral-700 bg-neutral-900 px-3 py-2 text-sm text-neutral-100 placeholder:text-neutral-600"
+                rows={2}
+                maxLength={1000}
+                placeholder="e.g. Check this dashboard for empty widgets and missing comparisons"
+                value={draft.prompt}
+                onChange={(e) => setDraft({ ...draft, prompt: e.target.value })}
+              />
+              <div className="flex flex-wrap items-center gap-2 text-sm">
+                <select
+                  aria-label="Dashboard"
+                  className="rounded-lg border border-neutral-700 bg-neutral-900 px-2 py-1.5 text-neutral-100"
+                  value={layoutId}
+                  onChange={(e) => setDraft({ ...draft, layoutId: e.target.value })}
+                >
+                  {props.layouts.map((l) => (
+                    <option key={l.id} value={l.id}>
+                      {l.name}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  aria-label="How often"
+                  className="rounded-lg border border-neutral-700 bg-neutral-900 px-2 py-1.5 text-neutral-100"
+                  value={draft.cadence}
+                  onChange={(e) =>
+                    setDraft({
+                      ...draft,
+                      cadence: e.target.value as Task['cadence'],
+                    })
+                  }
+                >
+                  <option value="WEEKLY">Weekly</option>
+                  <option value="DAILY">Daily</option>
+                </select>
+                {draft.cadence === 'WEEKLY' && (
+                  <select
+                    aria-label="Day"
+                    className="rounded-lg border border-neutral-700 bg-neutral-900 px-2 py-1.5 text-neutral-100"
+                    value={draft.dayOfWeek}
+                    onChange={(e) => setDraft({ ...draft, dayOfWeek: Number(e.target.value) })}
+                  >
+                    {DAYS.map((d, i) => (
+                      <option key={d} value={i}>
+                        {d}
+                      </option>
+                    ))}
+                  </select>
+                )}
+                <select
+                  aria-label="Hour (UTC)"
+                  className="rounded-lg border border-neutral-700 bg-neutral-900 px-2 py-1.5 text-neutral-100"
+                  value={draft.hour}
+                  onChange={(e) => setDraft({ ...draft, hour: Number(e.target.value) })}
+                >
+                  {Array.from({ length: 24 }, (_, h) => (
+                    <option key={h} value={h}>
+                      {String(h).padStart(2, '0')}:00 UTC
+                    </option>
+                  ))}
+                </select>
+                <button
+                  onClick={() => void add()}
+                  disabled={busy || !draft.prompt.trim() || !layoutId}
+                  className="ml-auto rounded-lg bg-teal-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-teal-500 disabled:opacity-50"
+                >
+                  Add task
+                </button>
+              </div>
+            </>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}

@@ -1,7 +1,17 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { prisma } from '@koora/db';
-import { runAgent, createOrgRedactor, proposeVersion, type VersionView } from '@koora/agent';
+import {
+  applyVersion,
+  autoApplyIds,
+  createOrgRedactor,
+  getAutonomy,
+  proposeVersion,
+  runAgent,
+  type ApplyResult,
+  type AutonomyLevel,
+  type VersionView,
+} from '@koora/agent';
 import { getAIClient, parseAIError, AIRateLimitError } from '@platform/ai';
 import { layoutConfigSchema, parseBody, widgetInstanceSchema } from '@/lib/validation';
 import { requireOrgUser } from '@/lib/agent/session';
@@ -16,7 +26,12 @@ const agentRequestSchema = z.object({
   /** The canvas's current widgets, which may be ahead of the last autosave. */
   widgets: z.array(widgetInstanceSchema).max(60).optional(),
   history: z
-    .array(z.object({ role: z.enum(['user', 'assistant']), content: z.string().max(5000) }))
+    .array(
+      z.object({
+        role: z.enum(['user', 'assistant']),
+        content: z.string().max(5000),
+      }),
+    )
     .max(20)
     .optional(),
 });
@@ -32,6 +47,10 @@ export interface PublicResult {
   message: string;
   /** The stored proposal to preview, apply or reject. */
   version: VersionView;
+  /** The person's autonomy level; at Suggest the preview has no apply buttons. */
+  autonomy: AutonomyLevel;
+  /** Safe changes applied straight away at Auto with undo and above. */
+  autoApplied?: ApplyResult;
   steps: number;
   toolCalls: number;
   stopReason: string;
@@ -63,14 +82,14 @@ export async function POST(request: NextRequest) {
     }
   }
 
+  const { level: autonomy } = await getAutonomy(organisationId, user.id);
   const redactor = await createOrgRedactor(organisationId);
   const { client, provider } = getAIClient({ containsCustomerData: true });
 
   const encoder = new TextEncoder();
   const readable = new ReadableStream({
     async start(controller) {
-      const send = (event: AgentEvent) =>
-        controller.enqueue(encoder.encode(`data: ${JSON.stringify(event)}\n\n`));
+      const send = (event: AgentEvent) => controller.enqueue(encoder.encode(`data: ${JSON.stringify(event)}\n\n`));
       try {
         const result = await runAgent({
           organisationId,
@@ -93,11 +112,24 @@ export async function POST(request: NextRequest) {
           items: result.items,
           newDashboardName: result.newDashboardName,
         });
+        const autoIds = autoApplyIds(autonomy, result.items).filter((id) => version.pendingItemIds.includes(id));
+        const autoApplied = autoIds.length
+          ? await applyVersion({
+              organisationId,
+              userId: user.id,
+              versionId: version.id,
+              itemIds: autoIds,
+              layoutId: body.layoutId ?? null,
+              widgets,
+            })
+          : undefined;
         send({
           type: 'result',
           result: {
             message: result.message,
-            version,
+            version: autoApplied?.version ?? version,
+            autonomy,
+            ...(autoApplied && { autoApplied }),
             steps: result.steps,
             toolCalls: result.calls.length,
             stopReason: result.stopReason,

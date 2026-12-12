@@ -32,11 +32,7 @@ interface Props {
   layouts: SidebarLayout[];
 }
 
-const STARTER_WIDGETS = [
-  'kpi-headcount',
-  'chart-headcount-trend',
-  'chart-department-breakdown',
-] as const;
+const STARTER_WIDGETS = ['kpi-headcount', 'chart-headcount-trend', 'chart-department-breakdown'] as const;
 
 export function DashboardShell({
   initialLayout,
@@ -50,13 +46,15 @@ export function DashboardShell({
   const router = useRouter();
   const [filters, setFilters] = useState<FilterValues>(initialFilters);
   const [copilotOpen, setCopilotOpen] = useState(false);
-  const [widgets, setWidgets] = useState<WidgetInstance[]>(
-    initialLayout?.widgets ?? [],
-  );
+  const [widgets, setWidgets] = useState<WidgetInstance[]>(initialLayout?.widgets ?? []);
   const [currentLayoutId, setCurrentLayoutId] = useState<string | null>(layoutId);
 
   // ── Agent changes (F2.2) ───────────────────────────────────────────────────
-  const [proposal, setProposal] = useState<{ version: VersionView; message: string } | null>(null);
+  const [proposal, setProposal] = useState<{
+    version: VersionView;
+    message: string;
+    readOnly?: boolean;
+  } | null>(null);
   const [selected, setSelected] = useState<string[]>([]);
   const [changeBusy, setChangeBusy] = useState(false);
   const [changeError, setChangeError] = useState<string | null>(null);
@@ -79,12 +77,12 @@ export function DashboardShell({
     [router],
   );
 
-  const showProposal = useCallback((version: VersionView, message: string) => {
+  const showProposal = useCallback((version: VersionView, message: string, readOnly = false) => {
     if (version.pendingItemIds.length === 0) {
       setProposal(null);
       return;
     }
-    setProposal({ version, message });
+    setProposal({ version, message, readOnly });
     // Everything starts selected; the person unticks what they don't want.
     setSelected(version.pendingItemIds);
     setChangeError(null);
@@ -109,7 +107,7 @@ export function DashboardShell({
   const handleAgentResult = useCallback(
     (result: AgentRunResult) => {
       if (result.autoApplied) handleApplied(result.autoApplied, result.message);
-      else showProposal(result.version, result.message);
+      else showProposal(result.version, result.message, result.autonomy === 'SUGGEST');
       if (result.version.pendingItemIds.length > 0) setCopilotOpen(false);
     },
     [handleApplied, showProposal],
@@ -121,7 +119,11 @@ export function DashboardShell({
       setChangeBusy(true);
       setChangeError(null);
       try {
-        const res = await applyChanges(proposal.version.id, { itemIds, layoutId: currentLayoutId, widgets });
+        const res = await applyChanges(proposal.version.id, {
+          itemIds,
+          layoutId: currentLayoutId,
+          widgets,
+        });
         handleApplied(res, proposal.message);
       } catch (err) {
         setChangeError(err instanceof Error ? err.message : 'Could not apply the changes.');
@@ -147,7 +149,10 @@ export function DashboardShell({
 
   const handleUndo = useCallback(
     async (version: VersionView) => {
-      const res = await undoChanges(version.id, { layoutId: currentLayoutId, widgets });
+      const res = await undoChanges(version.id, {
+        layoutId: currentLayoutId,
+        widgets,
+      });
       setLastApplied(null);
       setHistoryKey((k) => k + 1);
       if (proposal?.version.id === version.id) setProposal(null);
@@ -171,18 +176,19 @@ export function DashboardShell({
     [router],
   );
 
-  const handleCopilotAddWidget = useCallback((widget: WidgetInstance) => {
-    // Place at bottom of current layout
-    const maxY = widgets.reduce((m, w) => Math.max(m, w.y + w.h), 0);
-    setWidgets((prev) => [...prev, { ...widget, y: maxY }]);
-  }, [widgets]);
+  const handleCopilotAddWidget = useCallback(
+    (widget: WidgetInstance) => {
+      // Place at bottom of current layout
+      const maxY = widgets.reduce((m, w) => Math.max(m, w.y + w.h), 0);
+      setWidgets((prev) => [...prev, { ...widget, y: maxY }]);
+    },
+    [widgets],
+  );
 
   const isEmpty = widgets.length === 0 && !preview;
   const currentName = layouts.find((l) => l.id === currentLayoutId)?.name ?? 'My Dashboard';
 
-  const filterBar = (
-    <FilterBar departments={departments} initial={filters} onApply={handleFiltersApply} />
-  );
+  const filterBar = <FilterBar departments={departments} initial={filters} onApply={handleFiltersApply} />;
 
   const header = (
     <div className="flex flex-wrap items-end justify-between gap-4">
@@ -190,26 +196,37 @@ export function DashboardShell({
         <p className="text-xs font-medium uppercase tracking-[0.14em] text-teal-400/80">People analytics</p>
         <h1 className="mt-1 truncate text-2xl font-semibold tracking-tight text-white">{currentName}</h1>
         <p className="mt-1 text-xs text-neutral-500">
-          Updated {new Date(updatedAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}
+          Updated{' '}
+          {new Date(updatedAt).toLocaleString(undefined, {
+            dateStyle: 'medium',
+            timeStyle: 'short',
+          })}
         </p>
       </div>
       <div className="flex items-center gap-2">
-      <button
-        onClick={() => setHistoryOpen(true)}
-        className="rounded-xl border border-neutral-800 px-3 py-2 text-sm font-medium text-neutral-300 transition hover:border-neutral-700 hover:text-white"
-      >
-        History
-      </button>
-      <button
-        onClick={() => setCopilotOpen(true)}
-        className="group flex items-center gap-2 rounded-xl border border-teal-500/30 bg-gradient-to-b from-teal-500/15 to-teal-500/5 px-4 py-2 text-sm font-medium text-teal-300 shadow-[0_0_24px_-8px_rgba(45,212,191,0.5)] transition hover:border-teal-400/50 hover:text-teal-200"
-      >
-        <svg className="h-4 w-4" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round">
-          <path d="M8 1.75l1.4 3.6 3.6 1.4-3.6 1.4L8 11.75l-1.4-3.6-3.6-1.4 3.6-1.4z" />
-          <path d="M12.75 11l.6 1.4 1.4.6-1.4.6-.6 1.4-.6-1.4-1.4-.6 1.4-.6z" />
-        </svg>
-        Ask Koora
-      </button>
+        <button
+          onClick={() => setHistoryOpen(true)}
+          className="rounded-xl border border-neutral-800 px-3 py-2 text-sm font-medium text-neutral-300 transition hover:border-neutral-700 hover:text-white"
+        >
+          History
+        </button>
+        <button
+          onClick={() => setCopilotOpen(true)}
+          className="group flex items-center gap-2 rounded-xl border border-teal-500/30 bg-gradient-to-b from-teal-500/15 to-teal-500/5 px-4 py-2 text-sm font-medium text-teal-300 shadow-[0_0_24px_-8px_rgba(45,212,191,0.5)] transition hover:border-teal-400/50 hover:text-teal-200"
+        >
+          <svg
+            className="h-4 w-4"
+            viewBox="0 0 16 16"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.5"
+            strokeLinejoin="round"
+          >
+            <path d="M8 1.75l1.4 3.6 3.6 1.4-3.6 1.4L8 11.75l-1.4-3.6-3.6-1.4 3.6-1.4z" />
+            <path d="M12.75 11l.6 1.4 1.4.6-1.4.6-.6 1.4-.6-1.4-1.4-.6 1.4-.6z" />
+          </svg>
+          Ask Koora
+        </button>
       </div>
     </div>
   );
@@ -236,12 +253,13 @@ export function DashboardShell({
       onReject={() => void handleReject()}
       busy={changeBusy}
       error={changeError}
+      readOnly={proposal.readOnly}
     />
   ) : lastApplied && lastApplied.status !== 'UNDONE' ? (
     <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-neutral-800 bg-neutral-900/60 px-4 py-2 text-sm">
       <span className="text-neutral-300">
-        Applied {lastApplied.appliedItemIds.length} change{lastApplied.appliedItemIds.length === 1 ? '' : 's'} from “
-        {lastApplied.prompt}”.
+        Applied {lastApplied.appliedItemIds.length} change
+        {lastApplied.appliedItemIds.length === 1 ? '' : 's'} from “{lastApplied.prompt}”.
       </span>
       <span className="flex items-center gap-3">
         <button
@@ -264,6 +282,10 @@ export function DashboardShell({
       layoutId={currentLayoutId}
       refreshKey={historyKey}
       onUndo={handleUndo}
+      onReview={(v) => {
+        setHistoryOpen(false);
+        showProposal(v, v.summary);
+      }}
     />
   );
 
@@ -280,9 +302,18 @@ export function DashboardShell({
             {filterBar}
             <div className="flex flex-col items-center gap-6 rounded-2xl border border-dashed border-neutral-800 bg-neutral-900/30 px-6 py-16 text-center">
               <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-teal-500/10 text-teal-400 ring-1 ring-teal-500/20">
-                <svg className="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round">
-                  <rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="7" rx="1.5" />
-                  <rect x="3" y="14" width="7" height="7" rx="1.5" /><path d="M17.5 14v7M14 17.5h7" strokeLinecap="round" />
+                <svg
+                  className="h-6 w-6"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.5"
+                  strokeLinejoin="round"
+                >
+                  <rect x="3" y="3" width="7" height="7" rx="1.5" />
+                  <rect x="14" y="3" width="7" height="7" rx="1.5" />
+                  <rect x="3" y="14" width="7" height="7" rx="1.5" />
+                  <path d="M17.5 14v7M14 17.5h7" strokeLinecap="round" />
                 </svg>
               </div>
               <div>
@@ -307,20 +338,25 @@ export function DashboardShell({
                     <button
                       key={wt}
                       onClick={() => {
-                        setWidgets([{
-                          id: newWidgetId(),
-                          widgetType: wt,
-                          x: 0, y: 0,
-                          w: def.defaultSize.w,
-                          h: def.defaultSize.h,
-                          config: {},
-                        }]);
+                        setWidgets([
+                          {
+                            id: newWidgetId(),
+                            widgetType: wt,
+                            x: 0,
+                            y: 0,
+                            w: def.defaultSize.w,
+                            h: def.defaultSize.h,
+                            config: {},
+                          },
+                        ]);
                       }}
                       className="group flex flex-col items-start gap-1 rounded-xl border border-neutral-800 bg-neutral-900 p-4 text-left transition hover:border-teal-500/40"
                     >
                       <span className="text-sm font-medium text-white">{def.name}</span>
                       <span className="text-xs leading-relaxed text-neutral-500">{def.description}</span>
-                      <span className="mt-2 text-xs font-medium text-teal-500 group-hover:text-teal-400">Add widget →</span>
+                      <span className="mt-2 text-xs font-medium text-teal-500 group-hover:text-teal-400">
+                        Add widget →
+                      </span>
                     </button>
                   );
                 })}

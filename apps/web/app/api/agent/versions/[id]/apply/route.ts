@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
-import { applyVersion } from '@koora/agent';
+import { applyVersion, canApplyAtLevel, getAutonomy } from '@koora/agent';
 import { parseBody, widgetInstanceSchema } from '@/lib/validation';
 import { requireOrgUser, versionErrorResponse } from '@/lib/agent/session';
 
@@ -18,6 +18,15 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   if ('error' in parsed) return parsed.error;
   const { id } = await params;
   try {
+    const { level } = await getAutonomy(user.organisationId, user.id);
+    if (!canApplyAtLevel(level)) {
+      return NextResponse.json(
+        {
+          error: 'Your autonomy level is Suggest, so make these changes yourself.',
+        },
+        { status: 403 },
+      );
+    }
     const result = await applyVersion({
       organisationId: user.organisationId,
       userId: user.id,

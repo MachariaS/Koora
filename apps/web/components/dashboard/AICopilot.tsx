@@ -78,7 +78,9 @@ export function AICopilot({ open, onClose, organisationId, onAddWidget, layoutId
   }, [messages]);
 
   useEffect(() => {
-    function handler(e: KeyboardEvent) { if (e.key === 'Escape') onClose(); }
+    function handler(e: KeyboardEvent) {
+      if (e.key === 'Escape') onClose();
+    }
     if (open) window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
   }, [open, onClose]);
@@ -86,12 +88,14 @@ export function AICopilot({ open, onClose, organisationId, onAddWidget, layoutId
   async function send(text: string) {
     if (!text.trim() || streaming) return;
     const userMsg: Message = { role: 'user', content: text };
-    const placeholder: Message = { role: 'assistant', content: '', pending: true };
+    const placeholder: Message = {
+      role: 'assistant',
+      content: '',
+      pending: true,
+    };
 
     // Capture history before adding the new exchange
-    const historySnapshot = messages
-      .filter((m) => !m.pending)
-      .map(({ role, content }) => ({ role, content }));
+    const historySnapshot = messages.filter((m) => !m.pending).map(({ role, content }) => ({ role, content }));
 
     setMessages((prev) => [...prev, userMsg, placeholder]);
     setInput('');
@@ -101,7 +105,10 @@ export function AICopilot({ open, onClose, organisationId, onAddWidget, layoutId
       const res = await fetch('/api/copilot', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ message: text, conversationHistory: historySnapshot }),
+        body: JSON.stringify({
+          message: text,
+          conversationHistory: historySnapshot,
+        }),
       });
 
       if (!res.ok || !res.body) throw new Error('Request failed');
@@ -119,13 +126,24 @@ export function AICopilot({ open, onClose, organisationId, onAddWidget, layoutId
           if (!line.startsWith('data: ')) continue;
           const raw = line.slice(6).trim();
           try {
-            const evt = JSON.parse(raw) as { type: string; content?: string; action?: string; widgetType?: string; config?: WidgetConfig; message?: string };
+            const evt = JSON.parse(raw) as {
+              type: string;
+              content?: string;
+              action?: string;
+              widgetType?: string;
+              config?: WidgetConfig;
+              message?: string;
+            };
 
             if (evt.type === 'chunk' && evt.content) {
               fullText += evt.content;
               setMessages((prev) => {
                 const copy = [...prev];
-                copy[copy.length - 1] = { role: 'assistant', content: fullText, pending: true };
+                copy[copy.length - 1] = {
+                  role: 'assistant',
+                  content: fullText,
+                  pending: true,
+                };
                 return copy;
               });
             } else if (evt.type === 'action' && evt.action === 'add_widget' && evt.widgetType) {
@@ -134,15 +152,19 @@ export function AICopilot({ open, onClose, organisationId, onAddWidget, layoutId
                 onAddWidget({
                   id: newWidgetId(),
                   widgetType: evt.widgetType,
-                  x: 0, y: 999,
-                  w: def.defaultSize.w, h: def.defaultSize.h,
+                  x: 0,
+                  y: 999,
+                  w: def.defaultSize.w,
+                  h: def.defaultSize.h,
                   config: evt.config ?? {},
                 });
               }
             } else if (evt.type === 'error') {
               fullText = evt.message ?? 'Something went wrong.';
             }
-          } catch { /* ignore partial / non-JSON lines */ }
+          } catch {
+            /* ignore partial / non-JSON lines */
+          }
         }
       }
 
@@ -156,9 +178,10 @@ export function AICopilot({ open, onClose, organisationId, onAddWidget, layoutId
         const copy = [...prev];
         copy[copy.length - 1] = {
           role: 'assistant',
-          content: err instanceof Error && err.message !== 'Request failed'
-            ? `Sorry — ${err.message}`
-            : 'Sorry, something went wrong. Please try again.',
+          content:
+            err instanceof Error && err.message !== 'Request failed'
+              ? `Sorry — ${err.message}`
+              : 'Sorry, something went wrong. Please try again.',
         };
         return copy;
       });
@@ -169,9 +192,7 @@ export function AICopilot({ open, onClose, organisationId, onAddWidget, layoutId
 
   async function sendAgent(text: string) {
     if (!text.trim() || streaming) return;
-    const history = messages
-      .filter((m) => !m.pending && m.content)
-      .map(({ role, content }) => ({ role, content }));
+    const history = messages.filter((m) => !m.pending && m.content).map(({ role, content }) => ({ role, content }));
     setMessages((prev) => [
       ...prev,
       { role: 'user', content: text },
@@ -189,23 +210,28 @@ export function AICopilot({ open, onClose, organisationId, onAddWidget, layoutId
 
     const steps: string[] = [];
     try {
-      const result = await runAgentRequest(
-        { prompt: text, layoutId, widgets, history },
-        (tool, ok) => {
-          steps.push(`${stepLabel(tool)}${ok ? '' : ' (retrying)'}`);
-          update({ steps: [...steps] });
-        },
-      );
+      const result = await runAgentRequest({ prompt: text, layoutId, widgets, history }, (tool, ok) => {
+        steps.push(`${stepLabel(tool)}${ok ? '' : ' (retrying)'}`);
+        update({ steps: [...steps] });
+      });
       const { version } = result;
       const applied = result.autoApplied?.version.appliedItemIds.length ?? 0;
       const pending = version.pendingItemIds.length;
       const note = [
-        applied > 0 && `Applied ${applied} change${applied === 1 ? '' : 's'}; undo from the bar above the dashboard or History.`,
-        pending > 0 && `${summariseItems(version.items.filter((i) => version.pendingItemIds.includes(i.id)))}: review the preview on the dashboard.`,
+        applied > 0 &&
+          `Applied ${applied} change${applied === 1 ? '' : 's'}; undo from the bar above the dashboard or History.`,
+        pending > 0 &&
+          (result.autonomy === 'SUGGEST'
+            ? `${summariseItems(version.items.filter((i) => version.pendingItemIds.includes(i.id)))}: shown on the dashboard as a suggestion for you to make.`
+            : `${summariseItems(version.items.filter((i) => version.pendingItemIds.includes(i.id)))}: review the preview on the dashboard.`),
       ]
         .filter(Boolean)
         .join(' ');
-      update({ content: [result.message, note].filter(Boolean).join('\n\n'), pending: false, steps });
+      update({
+        content: [result.message, note].filter(Boolean).join('\n\n'),
+        pending: false,
+        steps,
+      });
       onAgentResult(result);
     } catch (err) {
       update({
@@ -227,7 +253,11 @@ export function AICopilot({ open, onClose, organisationId, onAddWidget, layoutId
   async function sendSuggest(text: string) {
     if (!text.trim() || streaming) return;
     const userMsg: Message = { role: 'user', content: text };
-    const placeholder: Message = { role: 'assistant', content: '', pending: true };
+    const placeholder: Message = {
+      role: 'assistant',
+      content: '',
+      pending: true,
+    };
 
     setMessages((prev) => [...prev, userMsg, placeholder]);
     setInput('');
@@ -257,7 +287,11 @@ export function AICopilot({ open, onClose, organisationId, onAddWidget, layoutId
           copy[copy.length - 1] = {
             role: 'assistant',
             content: `Here's a card for "${data.title ?? text}":`,
-            suggestion: { metricConfig: data.metricConfig, title: data.title, preview: data.preview },
+            suggestion: {
+              metricConfig: data.metricConfig,
+              title: data.title,
+              preview: data.preview,
+            },
           };
         }
         return copy;
@@ -265,7 +299,10 @@ export function AICopilot({ open, onClose, organisationId, onAddWidget, layoutId
     } catch {
       setMessages((prev) => {
         const copy = [...prev];
-        copy[copy.length - 1] = { role: 'assistant', content: 'Sorry, something went wrong. Please try again.' };
+        copy[copy.length - 1] = {
+          role: 'assistant',
+          content: 'Sorry, something went wrong. Please try again.',
+        };
         return copy;
       });
     } finally {
@@ -278,9 +315,14 @@ export function AICopilot({ open, onClose, organisationId, onAddWidget, layoutId
     onAddWidget({
       id: newWidgetId(),
       widgetType: 'custom-card',
-      x: 0, y: 999,
-      w: def.defaultSize.w, h: def.defaultSize.h,
-      config: { metricConfig: suggestion.metricConfig, title: suggestion.title },
+      x: 0,
+      y: 999,
+      w: def.defaultSize.w,
+      h: def.defaultSize.h,
+      config: {
+        metricConfig: suggestion.metricConfig,
+        title: suggestion.title,
+      },
     });
   }
 
@@ -313,7 +355,14 @@ export function AICopilot({ open, onClose, organisationId, onAddWidget, layoutId
             <p className="text-xs text-neutral-500">Ask anything about your people data</p>
           </div>
           <button onClick={onClose} className="text-neutral-400 hover:text-neutral-200">
-            <svg className="h-4 w-4" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
+            <svg
+              className="h-4 w-4"
+              viewBox="0 0 12 12"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.5"
+              strokeLinecap="round"
+            >
               <path d="M2 2l8 8M10 2L2 10" />
             </svg>
           </button>
@@ -327,9 +376,7 @@ export function AICopilot({ open, onClose, organisationId, onAddWidget, layoutId
               onClick={() => setMode(m)}
               className={[
                 'rounded-lg px-3 py-1 text-xs font-medium transition',
-                mode === m
-                  ? 'bg-teal-600 text-white'
-                  : 'text-neutral-500 hover:text-neutral-300',
+                mode === m ? 'bg-teal-600 text-white' : 'text-neutral-500 hover:text-neutral-300',
               ].join(' ')}
             >
               {m === 'agent' ? 'Agent' : m === 'ask' ? 'Ask' : 'Build a metric'}
@@ -346,18 +393,20 @@ export function AICopilot({ open, onClose, organisationId, onAddWidget, layoutId
                   ? 'Tell the agent what to build or change. You review every change on the dashboard before it is kept.'
                   : mode === 'ask'
                     ? "Ask a question about your organisation's people data, or request a chart."
-                    : 'Describe a number you want to track — I\'ll configure a card you can add to your dashboard.'}
+                    : "Describe a number you want to track — I'll configure a card you can add to your dashboard."}
               </p>
               <div className="space-y-2">
-                {(mode === 'agent' ? AGENT_SUGGESTIONS : mode === 'ask' ? ASK_SUGGESTIONS : BUILD_SUGGESTIONS).map((s) => (
-                  <button
-                    key={s}
-                    onClick={() => submit(s)}
-                    className="block w-full rounded-xl border border-neutral-800 px-3 py-2.5 text-left text-sm text-neutral-400 transition hover:border-neutral-700 hover:text-neutral-200"
-                  >
-                    {s}
-                  </button>
-                ))}
+                {(mode === 'agent' ? AGENT_SUGGESTIONS : mode === 'ask' ? ASK_SUGGESTIONS : BUILD_SUGGESTIONS).map(
+                  (s) => (
+                    <button
+                      key={s}
+                      onClick={() => submit(s)}
+                      className="block w-full rounded-xl border border-neutral-800 px-3 py-2.5 text-left text-sm text-neutral-400 transition hover:border-neutral-700 hover:text-neutral-200"
+                    >
+                      {s}
+                    </button>
+                  ),
+                )}
               </div>
             </div>
           )}
@@ -367,9 +416,7 @@ export function AICopilot({ open, onClose, organisationId, onAddWidget, layoutId
               <div
                 className={[
                   'max-w-[85%] rounded-2xl px-4 py-3 text-sm leading-relaxed',
-                  msg.role === 'user'
-                    ? 'bg-teal-600 text-white'
-                    : 'bg-neutral-800 text-neutral-200',
+                  msg.role === 'user' ? 'bg-teal-600 text-white' : 'bg-neutral-800 text-neutral-200',
                 ].join(' ')}
               >
                 {msg.steps && msg.steps.length > 0 && (
@@ -384,19 +431,19 @@ export function AICopilot({ open, onClose, organisationId, onAddWidget, layoutId
                 )}
                 {msg.content ? (
                   <span className="whitespace-pre-line">{msg.content}</span>
-                ) : (msg.pending && (
-                  <span className="flex gap-1">
-                    <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-neutral-500 [animation-delay:0ms]" />
-                    <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-neutral-500 [animation-delay:150ms]" />
-                    <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-neutral-500 [animation-delay:300ms]" />
-                  </span>
-                ))}
+                ) : (
+                  msg.pending && (
+                    <span className="flex gap-1">
+                      <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-neutral-500 [animation-delay:0ms]" />
+                      <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-neutral-500 [animation-delay:150ms]" />
+                      <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-neutral-500 [animation-delay:300ms]" />
+                    </span>
+                  )
+                )}
 
                 {msg.suggestion && (
                   <div className="mt-3 rounded-xl border border-neutral-700 bg-neutral-900 p-3">
-                    <p className="text-xs font-medium text-neutral-400">
-                      {msg.suggestion.title ?? 'Custom Metric'}
-                    </p>
+                    <p className="text-xs font-medium text-neutral-400">{msg.suggestion.title ?? 'Custom Metric'}</p>
                     <p className="mt-1 text-2xl font-bold tracking-tight text-white">
                       {msg.suggestion.preview.formattedValue}
                     </p>
@@ -422,7 +469,13 @@ export function AICopilot({ open, onClose, organisationId, onAddWidget, layoutId
               value={input}
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={handleKeyDown}
-              placeholder={mode === 'agent' ? 'What should I build or change?' : mode === 'ask' ? 'Ask a question…' : 'Describe a metric…'}
+              placeholder={
+                mode === 'agent'
+                  ? 'What should I build or change?'
+                  : mode === 'ask'
+                    ? 'Ask a question…'
+                    : 'Describe a metric…'
+              }
               rows={1}
               className="flex-1 resize-none bg-transparent text-sm text-white placeholder-neutral-500 focus:outline-none"
               style={{ maxHeight: '120px' }}
@@ -432,7 +485,15 @@ export function AICopilot({ open, onClose, organisationId, onAddWidget, layoutId
               disabled={!input.trim() || streaming}
               className="mb-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-teal-600 text-white transition hover:bg-teal-500 disabled:opacity-40"
             >
-              <svg className="h-3.5 w-3.5" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+              <svg
+                className="h-3.5 w-3.5"
+                viewBox="0 0 12 12"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.5"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
                 <path d="M6 10V2M2 6l4-4 4 4" />
               </svg>
             </button>

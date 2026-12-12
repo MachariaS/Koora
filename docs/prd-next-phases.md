@@ -285,6 +285,7 @@ Stop after <feature ID> and summarise what changed and what is left.
 | F1.8 Launch housekeeping | Live in production 12 Dec 2026. Terms page at `/terms`, linked from the landing page, privacy policy and sign-up; `staging` merged into `main`. privacy@ mailbox is a Namecheap Private Email step (deployment.md) |
 | F2.1 Agent tool layer | Done on `staging`: tool loop in `packages/ai`, new `packages/agent` (12 tools, layout diff), `POST /api/agent`. The recruitment prompt is proven with a scripted model; the live-model eval waits on a working Groq key (see below) |
 | F2.2 Previews and undo | Done on `staging`: `DashboardVersion` table (migration `20261213090000_dashboard_versions`), proposals previewed on the canvas with New / Changed / Removed badges, apply all, apply selected or reject, change history with undo that works after a reload and keeps later edits |
+| F2.3 Autonomy levels | Done on `staging`: per-person level with org default and maximum (migration `20261213120000_autonomy`), auto-apply of safe changes at Auto with undo, Suggest is read-only, scheduled tasks run hourly by the worker with proposals in History; removals, metrics and outbound reports always previewed |
 
 ## Not shipped yet: come back to these
 

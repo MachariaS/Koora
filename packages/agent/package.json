@@ -26,6 +26,7 @@
     ".": "./src/index.ts",
     "./widgets": "./src/widgets.ts",
     "./layout": "./src/layout.ts",
-    "./redactor": "./src/redactor.ts"
+    "./redactor": "./src/redactor.ts",
+    "./autonomy": "./src/autonomy.ts"
   }
 }

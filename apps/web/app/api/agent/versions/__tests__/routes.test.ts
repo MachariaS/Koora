@@ -3,18 +3,30 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { db, agent, VersionError } = vi.hoisted(() => {
   class VersionError extends Error {
-    constructor(message: string, readonly status = 400) {
+    constructor(
+      message: string,
+      readonly status = 400,
+    ) {
       super(message);
     }
   }
   return {
     db: { user: { findUnique: vi.fn() } },
-    agent: { applyVersion: vi.fn(), rejectVersion: vi.fn(), undoVersion: vi.fn(), listVersions: vi.fn() },
+    agent: {
+      applyVersion: vi.fn(),
+      rejectVersion: vi.fn(),
+      undoVersion: vi.fn(),
+      listVersions: vi.fn(),
+      getAutonomy: vi.fn(),
+      canApplyAtLevel: (level: string) => level !== 'SUGGEST',
+    },
     VersionError,
   };
 });
 
-vi.mock('@clerk/nextjs/server', () => ({ auth: async () => ({ userId: 'clerk_1' }) }));
+vi.mock('@clerk/nextjs/server', () => ({
+  auth: async () => ({ userId: 'clerk_1' }),
+}));
 vi.mock('@koora/db', () => ({ prisma: db }));
 vi.mock('@koora/agent', () => ({ ...agent, VersionError }));
 
@@ -33,13 +45,35 @@ const req = (url: string, body?: unknown) =>
 
 beforeEach(() => {
   vi.clearAllMocks();
-  db.user.findUnique.mockResolvedValue({ id: 'u1', organisationId: 'org1', role: 'MEMBER' });
+  db.user.findUnique.mockResolvedValue({
+    id: 'u1',
+    organisationId: 'org1',
+    role: 'MEMBER',
+  });
+  agent.getAutonomy.mockResolvedValue({ level: 'ASK_FIRST' });
 });
 
 describe('agent version routes', () => {
+  it('refuses to apply at the Suggest level', async () => {
+    agent.getAutonomy.mockResolvedValue({ level: 'SUGGEST' });
+    const res = await apply(req('/api/agent/versions/v1/apply', {}), params);
+    expect(res.status).toBe(403);
+    expect(agent.applyVersion).not.toHaveBeenCalled();
+  });
+
   it('applies the chosen items for the caller’s organisation', async () => {
-    agent.applyVersion.mockResolvedValue({ version: { id: 'v1' }, layout: { id: 'l1' }, created: false });
-    const res = await apply(req('/api/agent/versions/v1/apply', { itemIds: ['add:a'], layoutId: 'l1' }), params);
+    agent.applyVersion.mockResolvedValue({
+      version: { id: 'v1' },
+      layout: { id: 'l1' },
+      created: false,
+    });
+    const res = await apply(
+      req('/api/agent/versions/v1/apply', {
+        itemIds: ['add:a'],
+        layoutId: 'l1',
+      }),
+      params,
+    );
     expect(res.status).toBe(200);
     expect(agent.applyVersion).toHaveBeenCalledWith({
       organisationId: 'org1',
@@ -74,7 +108,11 @@ describe('agent version routes', () => {
   });
 
   it('requires an organisation', async () => {
-    db.user.findUnique.mockResolvedValue({ id: 'u1', organisationId: null, role: 'MEMBER' });
+    db.user.findUnique.mockResolvedValue({
+      id: 'u1',
+      organisationId: null,
+      role: 'MEMBER',
+    });
     expect((await undo(req('/api/agent/versions/v1/undo', {}), params)).status).toBe(400);
   });
 });

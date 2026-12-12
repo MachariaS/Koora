@@ -3,12 +3,15 @@
 
 import type { VersionView } from '@koora/agent';
 import type { LayoutConfig, WidgetInstance } from '@/lib/widgets/registry';
+import type { AutonomyLevel } from '@koora/agent/autonomy';
 
 export type { VersionView };
 
 export interface AgentRunResult {
   message: string;
   version: VersionView;
+  /** The person's autonomy level; at Suggest the preview is read-only. */
+  autonomy?: AutonomyLevel;
   /** Item ids applied straight away at the person's autonomy level (F2.3). */
   autoApplied?: ApplyResponse;
   steps: number;
@@ -87,7 +90,11 @@ async function post<T>(url: string, body: unknown): Promise<T> {
 
 export function applyChanges(
   versionId: string,
-  body: { itemIds?: string[]; layoutId: string | null; widgets: WidgetInstance[] },
+  body: {
+    itemIds?: string[];
+    layoutId: string | null;
+    widgets: WidgetInstance[];
+  },
 ): Promise<ApplyResponse> {
   return post(`/api/agent/versions/${versionId}/apply`, body);
 }

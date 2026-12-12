@@ -85,14 +85,20 @@ model Organisation {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  users            User[]
-  dataSources      DataSource[]
-  employees        Employee[]
-  pipelineRoles    PipelineRole[]
-  offers           Offer[]
-  dashboardLayouts DashboardLayout[]
-  activationEvents ActivationEvent[]
+  users             User[]
+  dataSources       DataSource[]
+  employees         Employee[]
+  pipelineRoles     PipelineRole[]
+  offers            Offer[]
+  dashboardLayouts  DashboardLayout[]
+  activationEvents  ActivationEvent[]
   dashboardVersions DashboardVersion[]
+  agentTasks        AgentTask[]
+
+  /// Autonomy a member gets until they choose their own (F2.3).
+  defaultAutonomy AutonomyLevel @default(ASK_FIRST)
+  /// The most autonomy any member of the organisation may choose.
+  maxAutonomy     AutonomyLevel @default(SCHEDULED)
 }
 
 // ── User ──────────────────────────────────────────────────────────────────────
@@ -109,6 +115,10 @@ model User {
 
   organisation     Organisation?     @relation(fields: [organisationId], references: [id], onDelete: SetNull)
   dashboardLayouts DashboardLayout[]
+  agentTasks       AgentTask[]
+
+  /// The member's own choice; null follows the organisation default.
+  autonomyLevel AutonomyLevel?
 
   @@index([organisationId])
 }
@@ -321,9 +331,10 @@ model DashboardLayout {
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 
-  organisation Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
-  createdBy    User         @relation(fields: [createdByUserId], references: [id])
+  organisation Organisation       @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  createdBy    User               @relation(fields: [createdByUserId], references: [id])
   versions     DashboardVersion[]
+  agentTasks   AgentTask[]
 
   @@index([organisationId])
   @@index([createdByUserId])
@@ -367,6 +378,8 @@ model DashboardVersion {
   /// Set when no more items can be applied (rejected, or the rest dismissed).
   closedAt         DateTime?
   undoneAt         DateTime?
+  /// The scheduled task that produced this proposal, if any (F2.3).
+  taskId           String?
 
   organisation Organisation     @relation(fields: [organisationId], references: [id], onDelete: Cascade)
   layout       DashboardLayout? @relation(fields: [layoutId], references: [id], onDelete: Cascade)
@@ -377,6 +390,46 @@ model DashboardVersion {
 // ── Activation tracking (F1.7) ────────────────────────────────────────────────
 // The first time each organisation reaches a step. One row per (organisation, step):
 // later occurrences are ignored, so the timestamps are "time of first".
+
+/// How much the agent may do without asking, lowest first (F2.3).
+enum AutonomyLevel {
+  SUGGEST
+  ASK_FIRST
+  AUTO_WITH_UNDO
+  SCHEDULED
+}
+
+enum Cadence {
+  DAILY
+  WEEKLY
+}
+
+/// A prompt the agent runs on a schedule for a member at the Scheduled level.
+model AgentTask {
+  id             String    @id @default(cuid())
+  organisationId String
+  userId         String
+  layoutId       String
+  prompt         String
+  cadence        Cadence   @default(WEEKLY)
+  /// 0 = Sunday … 6 = Saturday; used when cadence is WEEKLY.
+  dayOfWeek      Int       @default(1)
+  /// Hour of day in UTC, 0–23.
+  hour           Int       @default(6)
+  enabled        Boolean   @default(true)
+  lastRunAt      DateTime?
+  lastStatus     String?
+  lastVersionId  String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  organisation Organisation    @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  user         User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  layout       DashboardLayout @relation(fields: [layoutId], references: [id], onDelete: Cascade)
+
+  @@index([organisationId])
+  @@index([enabled, hour])
+}
 
 enum ActivationStep {
   SIGNED_UP

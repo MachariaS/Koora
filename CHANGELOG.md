@@ -21,6 +21,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Privacy policy: Gemini row and AI section updated to describe the redaction.
 
 ### Added
+- Agent autonomy levels (F2.3). **Settings** lets each person pick Suggest, Ask first (the
+  default), Auto with undo or Scheduled; owners and admins set the organisation default and the
+  maximum anyone may choose. At Suggest the agent's changes are shown as a suggestion with no apply
+  button, and the apply route refuses them. At Auto with undo, new and changed widgets are applied
+  at once with undo; removed widgets, new metrics and anything sent outside Koora always wait for
+  review. At Scheduled, people add prompts the agent runs daily or weekly on a dashboard (hourly
+  `agent-tasks` worker job); their proposals appear in the dashboard's History with a **Review**
+  button. Lowering the level pauses scheduled tasks. Migration `20261213120000_autonomy`. Routes:
+  `GET`/`PATCH /api/settings/autonomy`, `GET`/`POST /api/agent/tasks`,
+  `PATCH`/`DELETE /api/agent/tasks/[id]`.
 - Agent previews and undo (F2.2). Each agent request is stored as a `DashboardVersion` with the
   prompt, the agent as author and every change with the widget before and after. The dashboard
   previews the changes in place (New, Changed and Removed badges) with a bar to apply all, apply

@@ -5,6 +5,7 @@ import { processImportProcessor } from './jobs/processImport.js';
 import { connectorSyncProcessor } from './jobs/connectorSync.js';
 import { detectColumnsProcessor } from './jobs/detectColumns.js';
 import { anomalyScanProcessor } from './jobs/anomalyScan.js';
+import { agentTasksProcessor } from './jobs/agentTasks.js';
 import { createDeadLetterQueue, handleJobFailure } from './lib/deadLetter.js';
 
 const redisUrl = process.env.REDIS_URL ?? 'redis://localhost:6379';
@@ -33,6 +34,8 @@ const worker = new Worker(
         return detectColumnsProcessor(job);
       case 'anomaly-scan':
         return anomalyScanProcessor(job);
+      case 'agent-tasks':
+        return agentTasksProcessor(job);
       case 'ping':
         return { ok: true, receivedAt: new Date().toISOString() };
       default:
@@ -64,6 +67,9 @@ async function bootstrap() {
     {},
     { repeat: { pattern: '0 6 * * 1' }, jobId: 'weekly-anomaly-scan' },
   );
+
+  // Scheduled agent tasks (F2.3) — a few minutes past every hour.
+  await importQueue.add('agent-tasks', {}, { repeat: { pattern: '5 * * * *' }, jobId: 'hourly-agent-tasks' });
 }
 
 // Heroku (and ECS) send SIGTERM on deploys and restarts — let in-flight jobs

@@ -17,7 +17,7 @@ import type { LayoutConfig, WidgetInstance } from './widgets';
 export class VersionError extends Error {
   constructor(
     message: string,
-    readonly status: 400 | 404 | 409 = 400,
+    readonly status: 400 | 403 | 404 | 409 = 400,
   ) {
     super(message);
   }
@@ -68,6 +68,8 @@ export interface VersionView {
   appliedItemIds: string[];
   newDashboardName: string | null;
   status: VersionStatus;
+  /** Set when a scheduled task produced the proposal. */
+  taskId: string | null;
   /** Items still open for review. */
   pendingItemIds: string[];
   createdAt: string;
@@ -92,6 +94,7 @@ export function toView(version: DashboardVersion): VersionView {
     appliedItemIds: version.appliedItemIds,
     newDashboardName: version.newDashboardName,
     status: version.status,
+    taskId: version.taskId,
     pendingItemIds: open
       ? items.filter((i) => !version.appliedItemIds.includes(i.id) && canApply(i)).map((i) => i.id)
       : [],
@@ -114,7 +117,9 @@ export async function getVersion(organisationId: string, versionId: string): Pro
 /** Recent versions of one dashboard, newest first. */
 export async function listVersions(organisationId: string, layoutId: string, limit = 20): Promise<VersionView[]> {
   const rows = await prisma.dashboardVersion.findMany({
-    where: { organisationId, layoutId, status: { not: 'PROPOSED' } },
+    // Interactive proposals nobody acted on stay out; a scheduled task's stay
+    // in, since history is where the person reviews them.
+    where: { organisationId, layoutId, OR: [{ status: { not: 'PROPOSED' } }, { taskId: { not: null } }] },
     orderBy: { createdAt: 'desc' },
     take: limit,
   });
@@ -131,6 +136,7 @@ export interface ProposeParams {
   message: string;
   items: ChangeItem[];
   newDashboardName?: string;
+  taskId?: string;
 }
 
 /** Stores an agent run's changes for review. */
@@ -146,6 +152,7 @@ export async function proposeVersion(params: ProposeParams): Promise<VersionView
       summary: (params.message || summariseItems(params.items)).slice(0, 2000),
       items: params.items as unknown as Prisma.InputJsonValue,
       newDashboardName: params.newDashboardName ?? null,
+      taskId: params.taskId ?? null,
       // A run that changed nothing has nothing to review.
       ...(params.items.length === 0 ? { status: 'REJECTED' as const, closedAt: new Date() } : {}),
     },

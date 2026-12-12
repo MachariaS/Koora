@@ -12,6 +12,8 @@ interface Props {
   onReject: () => void;
   busy: boolean;
   error: string | null;
+  /** At the Suggest level the person makes the changes themselves. */
+  readOnly?: boolean;
 }
 
 const KIND_STYLE: Record<string, string> = {
@@ -31,7 +33,17 @@ const KIND_LABEL: Record<string, string> = {
 };
 
 /** The agent's proposed changes, shown above the canvas while it previews them. */
-export function ChangePreview({ version, message, selected, onToggle, onApply, onReject, busy, error }: Props) {
+export function ChangePreview({
+  version,
+  message,
+  selected,
+  onToggle,
+  onApply,
+  onReject,
+  busy,
+  error,
+  readOnly = false,
+}: Props) {
   const pending = version.items.filter((i) => version.pendingItemIds.includes(i.id));
   const blocked = version.items.filter((i) => !i.applicable);
   const allSelected = pending.length > 0 && pending.every((i) => selected.includes(i.id));
@@ -44,36 +56,50 @@ export function ChangePreview({ version, message, selected, onToggle, onApply, o
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <p className="text-xs font-medium uppercase tracking-[0.14em] text-teal-400/80">
-            Preview{version.newDashboardName ? ` · new dashboard "${version.newDashboardName}"` : ''}
+            {readOnly ? 'Suggestion' : 'Preview'}
+            {version.newDashboardName ? ` · new dashboard "${version.newDashboardName}"` : ''}
           </p>
           <p className="mt-1 text-sm text-neutral-200">{message || summariseItems(version.items)}</p>
           <p className="mt-1 text-xs text-neutral-500">“{version.prompt}”</p>
         </div>
-        <div className="flex shrink-0 items-center gap-2">
-          <button
-            onClick={onReject}
-            disabled={busy}
-            className="h-9 rounded-xl border border-neutral-800 px-3 text-xs font-medium text-neutral-300 hover:border-neutral-700 hover:text-white disabled:opacity-50"
-          >
-            Reject
-          </button>
-          {!allSelected && (
+        {readOnly ? (
+          <div className="flex shrink-0 items-center gap-3">
+            <span className="text-xs text-neutral-500">Your level is Suggest: make these changes yourself.</span>
             <button
-              onClick={() => onApply(selected.filter((id) => version.pendingItemIds.includes(id)))}
-              disabled={busy || selected.length === 0}
-              className="h-9 rounded-xl border border-teal-500/40 px-3 text-xs font-semibold text-teal-300 hover:bg-teal-500/10 disabled:opacity-50"
+              onClick={onReject}
+              disabled={busy}
+              className="h-9 rounded-xl border border-neutral-800 px-3 text-xs font-medium text-neutral-300 hover:border-neutral-700 hover:text-white disabled:opacity-50"
             >
-              Apply selected ({selected.length})
+              Dismiss
             </button>
-          )}
-          <button
-            onClick={() => onApply()}
-            disabled={busy || pending.length === 0}
-            className="h-9 rounded-xl bg-teal-600 px-4 text-xs font-semibold text-white hover:bg-teal-500 disabled:opacity-50"
-          >
-            {busy ? 'Applying…' : `Apply all (${pending.length})`}
-          </button>
-        </div>
+          </div>
+        ) : (
+          <div className="flex shrink-0 items-center gap-2">
+            <button
+              onClick={onReject}
+              disabled={busy}
+              className="h-9 rounded-xl border border-neutral-800 px-3 text-xs font-medium text-neutral-300 hover:border-neutral-700 hover:text-white disabled:opacity-50"
+            >
+              Reject
+            </button>
+            {!allSelected && (
+              <button
+                onClick={() => onApply(selected.filter((id) => version.pendingItemIds.includes(id)))}
+                disabled={busy || selected.length === 0}
+                className="h-9 rounded-xl border border-teal-500/40 px-3 text-xs font-semibold text-teal-300 hover:bg-teal-500/10 disabled:opacity-50"
+              >
+                Apply selected ({selected.length})
+              </button>
+            )}
+            <button
+              onClick={() => onApply()}
+              disabled={busy || pending.length === 0}
+              className="h-9 rounded-xl bg-teal-600 px-4 text-xs font-semibold text-white hover:bg-teal-500 disabled:opacity-50"
+            >
+              {busy ? 'Applying…' : `Apply all (${pending.length})`}
+            </button>
+          </div>
+        )}
       </div>
 
       <ul className="mt-3 grid gap-1.5 sm:grid-cols-2">
@@ -90,6 +116,7 @@ export function ChangePreview({ version, message, selected, onToggle, onApply, o
               >
                 <input
                   type="checkbox"
+                  hidden={readOnly}
                   className="accent-teal-500"
                   checked={applied || selected.includes(item.id)}
                   disabled={!isPending || busy}

@@ -1,0 +1,26 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { createTask, listTasks, taskInputSchema } from '@koora/agent';
+import { parseBody } from '@/lib/validation';
+import { requireOrgUser, versionErrorResponse } from '@/lib/agent/session';
+
+/** The caller's scheduled agent tasks. */
+export async function GET() {
+  const user = await requireOrgUser();
+  if (user instanceof NextResponse) return user;
+  return NextResponse.json({
+    tasks: await listTasks(user.organisationId, user.id),
+  });
+}
+
+export async function POST(request: NextRequest) {
+  const user = await requireOrgUser();
+  if (user instanceof NextResponse) return user;
+  const parsed = await parseBody(request, taskInputSchema);
+  if ('error' in parsed) return parsed.error;
+  try {
+    const task = await createTask({ organisationId: user.organisationId, userId: user.id }, parsed.data);
+    return NextResponse.json({ task }, { status: 201 });
+  } catch (err) {
+    return versionErrorResponse(err);
+  }
+}
