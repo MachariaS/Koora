@@ -278,8 +278,8 @@ Stop after <feature ID> and summarise what changed and what is left.
 | F1.1 CI pipeline | Done; branch protection deferred (see below) |
 | F1.2 Error tracking and uptime | Deferred (see below) |
 | F1.3 Encrypt connector credentials | Done; live in production 11 Dec 2026 |
-| F1.5 AI privacy layer | Done on `staging` 11 Dec 2026; not yet in production |
-| F1.6 Test coverage for the core paths | Done on `staging` 12 Dec 2026; not yet in production. 142 tests across the covered paths; line coverage 98–100% |
+| F1.5 AI privacy layer | Done; live in production 12 Dec 2026 |
+| F1.6 Test coverage for the core paths | Done; live in production 12 Dec 2026. 142 tests across the covered paths; line coverage 98–100% |
 | F1.4 Production auth and secrets | Next |
 
 ## Not shipped yet: come back to these
