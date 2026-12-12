@@ -4,7 +4,7 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useMemo } from 'react';
-import { useUser } from '@clerk/nextjs';
+import { SignOutButton, useUser } from '@clerk/nextjs';
 
 const links = [
   {
@@ -90,6 +90,15 @@ export function Nav() {
             );
           })}
         </nav>
+
+        <SignOutButton redirectUrl="/sign-in">
+          <button
+            type="button"
+            className="shrink-0 rounded-lg px-3 py-2 text-sm font-medium text-neutral-400 transition hover:bg-neutral-900/60 hover:text-neutral-200"
+          >
+            Sign out
+          </button>
+        </SignOutButton>
 
         <Link
           href="/profile"

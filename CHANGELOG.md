@@ -70,6 +70,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - `/api/health` is public; the worker loads `.env` in development.
 
 ### Fixed
+- The app had no way to sign out; the top bar now has a Sign out button.
 - The Clerk `user.created` webhook acknowledges users that already exist instead of failing, so
   Clerk doesn't retry it forever.
 - Dashboard "Save failed.": a dashboard that had never been saved sent `id: null`, which the
