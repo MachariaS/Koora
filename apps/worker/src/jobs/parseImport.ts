@@ -3,8 +3,7 @@ import Papa from 'papaparse';
 import * as XLSX from 'xlsx';
 import { prisma } from '@koora/db';
 import { readImportFile } from '@koora/storage';
-import { suggestColumnMappings } from '../lib/ai/columnMapper.js';
-import { suggestCanonical } from '../lib/columnSuggestion.js';
+import { saveFieldMappings, suggestFieldMappings } from '../lib/mappingSuggestions.js';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -91,76 +90,12 @@ export async function parseImportProcessor(job: Job<ParseImportJobData>): Promis
 
   const { dataSourceId } = importRun;
 
-  // ── Pass 1: string-similarity matching ─────────────────────────────────────
-
-  interface ColumnResult {
-    sourceField: string;
-    field: string | null;
-    confidence: number;
-    aiSuggested: boolean;
-  }
-
-  const columnResults: ColumnResult[] = columns.map((sourceField) => {
-    const { field, confidence } = suggestCanonical(sourceField);
-    return { sourceField, field, confidence, aiSuggested: false };
+  const { suggestions, aiColumns } = await suggestFieldMappings({
+    columns,
+    sampleRows,
+    organisationId: job.data.organisationId,
   });
-
-  // ── Pass 2: AI enhancement for low-confidence columns ─────────────────────
-
-  const lowConfidenceCols = columnResults
-    .filter((c) => c.confidence < 0.7)
-    .map((c) => ({
-      name: c.sourceField,
-      sampleValues: sampleRows
-        .map((r) => String(r[c.sourceField] ?? ''))
-        .filter(Boolean)
-        .slice(0, 3),
-    }));
-
-  if (lowConfidenceCols.length > 0) {
-    const aiSuggestions = await suggestColumnMappings({
-      sourceColumns: lowConfidenceCols,
-      organisationId: job.data.organisationId,
-    });
-
-    for (const ai of aiSuggestions) {
-      const col = columnResults.find((c) => c.sourceField === ai.sourceField);
-      if (col && ai.confidence > col.confidence) {
-        col.field = ai.canonicalField;
-        col.confidence = ai.confidence;
-        col.aiSuggested = true;
-      }
-    }
-  }
-
-  // ── Upsert FieldMappings ───────────────────────────────────────────────────
-
-  for (const col of columnResults) {
-    const existing = await prisma.fieldMapping.findUnique({
-      where: { dataSourceId_sourceField: { dataSourceId, sourceField: col.sourceField } },
-      select: { confirmedByUser: true },
-    });
-
-    if (existing?.confirmedByUser) continue;
-
-    await prisma.fieldMapping.upsert({
-      where: { dataSourceId_sourceField: { dataSourceId, sourceField: col.sourceField } },
-      create: {
-        dataSourceId,
-        sourceField: col.sourceField,
-        canonicalField: col.field ?? '',
-        confidence: col.confidence,
-        confirmedByUser: false,
-        aiSuggested: col.aiSuggested,
-      },
-      update: {
-        canonicalField: col.field ?? '',
-        confidence: col.confidence,
-        confirmedByUser: false,
-        aiSuggested: col.aiSuggested,
-      },
-    });
-  }
+  await saveFieldMappings(dataSourceId, suggestions);
 
   await prisma.importRun.update({
     where: { id: importRunId },
@@ -168,6 +103,6 @@ export async function parseImportProcessor(job: Job<ParseImportJobData>): Promis
   });
 
   console.log(
-    `[parseImport] ${importRunId}: ${columns.length} columns (${lowConfidenceCols.length} sent to AI), ${totalRows} rows`,
+    `[parseImport] ${importRunId}: ${columns.length} columns (${aiColumns} sent to AI), ${totalRows} rows`,
   );
 }

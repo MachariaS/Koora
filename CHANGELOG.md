@@ -7,6 +7,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ## [Unreleased]
 
 ### Security
+- Confirming an import's column mappings now only changes mappings of that import's own source.
 - Connector credentials (Google OAuth tokens, Greenhouse and Airtable API keys) are encrypted at
   rest with AES-256-GCM, bound to the organisation, with versioned keys for rotation
   (`CREDENTIALS_KEYS`). `apps/worker/src/scripts/encrypt-credentials.ts` seals existing rows and
@@ -21,6 +22,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Privacy policy: Gemini row and AI section updated to describe the redaction.
 
 ### Added
+- Custom fields (F3.1). Columns that don't match a built-in field are kept as custom fields
+  instead of being dropped, with a name and type you can change on the mapping screen. Use them in
+  custom cards and Ask Koora as filters, breakdowns and numbers to sum or average. Columns that
+  look like health, religion or biometric data are never imported.
 - Data quality panel (F2.8). A new Data Quality page lists people with no start date, possible
   duplicates, unmapped columns and values, rows that failed to import and sources that stopped
   syncing. Each says what it does to your numbers and how to fix it: set a missing start date in

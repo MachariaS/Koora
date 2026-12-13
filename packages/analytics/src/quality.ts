@@ -113,7 +113,10 @@ function unmapped(
 ): QualityIssue {
   const rows: QualityRow[] = [];
   for (const [id, source] of sources) {
-    const open = source.mappings.filter((m) => !m.canonicalField && !m.confirmedByUser).map((m) => m.sourceField);
+    // A column proposed as a custom field still waits on the user, like an empty one.
+    const open = source.mappings
+      .filter((m) => !m.confirmedByUser && (!m.canonicalField || m.canonicalField.startsWith('custom:')))
+      .map((m) => m.sourceField);
     if (open.length) {
       rows.push({
         id,

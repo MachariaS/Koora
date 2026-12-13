@@ -2,23 +2,12 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-
-const CANONICAL_FIELDS = [
-  'fullName',
-  'email',
-  'department',
-  'jobTitle',
-  'level',
-  'employmentType',
-  'status',
-  'startDate',
-  'endDate',
-  'location',
-  'externalId',
-  'managerId',
-] as const;
-
-type CanonicalField = (typeof CANONICAL_FIELDS)[number];
+import {
+  MappingChoiceCell,
+  choicesPayload,
+  initialChoice,
+  type MappingChoice,
+} from '@/components/data-sources/MappingChoice';
 
 export interface FieldMappingRow {
   id: string;
@@ -27,6 +16,9 @@ export interface FieldMappingRow {
   confidence: number;
   confirmedByUser: boolean;
   sampleValues: string[];
+  customLabel: string | null;
+  customType: string | null;
+  sensitiveCategory: string | null;
 }
 
 interface Props {
@@ -60,14 +52,9 @@ function confidenceBadge(score: number) {
 export function MappingForm({ importRunId, fieldMappings }: Props) {
   const router = useRouter();
 
-  // Local state: fieldMappingId → chosen canonicalField ('' = skip)
-  const [selections, setSelections] = useState<Record<string, string>>(() =>
-    Object.fromEntries(
-      fieldMappings.map((fm) => [
-        fm.id,
-        fm.confidence >= 0.7 && fm.canonicalField ? fm.canonicalField : '',
-      ]),
-    ),
+  // Local state: fieldMappingId → chosen mapping
+  const [selections, setSelections] = useState<Record<string, MappingChoice>>(() =>
+    Object.fromEntries(fieldMappings.map((fm) => [fm.id, initialChoice(fm)])),
   );
 
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -78,10 +65,7 @@ export function MappingForm({ importRunId, fieldMappings }: Props) {
     setIsSubmitting(true);
     setError(null);
 
-    const mappings = Object.entries(selections).map(([fieldMappingId, canonicalField]) => ({
-      fieldMappingId,
-      canonicalField: canonicalField || null,
-    }));
+    const mappings = choicesPayload(fieldMappings, selections);
 
     try {
       const res = await fetch(`/api/imports/${importRunId}/confirm`, {
@@ -111,7 +95,7 @@ export function MappingForm({ importRunId, fieldMappings }: Props) {
               <th className="px-5 py-3 text-left font-semibold">Source column</th>
               <th className="px-5 py-3 text-left font-semibold">Sample values</th>
               <th className="px-5 py-3 text-left font-semibold">Confidence</th>
-              <th className="px-5 py-3 text-left font-semibold">Map to canonical field</th>
+              <th className="px-5 py-3 text-left font-semibold">Map to</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
@@ -136,20 +120,11 @@ export function MappingForm({ importRunId, fieldMappings }: Props) {
                 </td>
                 <td className="px-5 py-3">{confidenceBadge(fm.confidence)}</td>
                 <td className="px-5 py-3">
-                  <select
-                    value={selections[fm.id] ?? ''}
-                    onChange={(e) =>
-                      setSelections((prev) => ({ ...prev, [fm.id]: e.target.value }))
-                    }
-                    className="w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm shadow-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
-                  >
-                    <option value="">— Skip this column —</option>
-                    {CANONICAL_FIELDS.map((f) => (
-                      <option key={f} value={f}>
-                        {f}
-                      </option>
-                    ))}
-                  </select>
+                  <MappingChoiceCell
+                    column={fm}
+                    choice={selections[fm.id] ?? initialChoice(fm)}
+                    onChange={(choice) => setSelections((prev) => ({ ...prev, [fm.id]: choice }))}
+                  />
                 </td>
               </tr>
             ))}
@@ -172,7 +147,7 @@ export function MappingForm({ importRunId, fieldMappings }: Props) {
           {isSubmitting ? 'Starting import…' : 'Run import →'}
         </button>
         <p className="text-xs text-slate-400">
-          Columns set to &ldquo;Skip&rdquo; will not be imported.
+          Columns set to &ldquo;Skip&rdquo; will not be imported. Custom fields can be used in metrics and cards.
         </p>
       </div>
     </form>

@@ -19,14 +19,6 @@ const CANONICAL_FIELDS: Record<string, string> = {
   location: 'Office location or city',
   externalId: 'Unique employee ID from source system',
   managerId: 'ID or reference of the employee\'s manager',
-  salary: 'Base salary amount',
-  currency: 'Currency code for salary (e.g. USD, GBP, KES)',
-  phoneNumber: 'Employee phone number',
-  nationality: 'Employee nationality or citizenship',
-  gender: 'Employee gender',
-  dateOfBirth: 'Date of birth',
-  contractType: 'Type of employment contract',
-  workingHours: 'Weekly or standard working hours',
 };
 
 const CANONICAL_LIST = Object.entries(CANONICAL_FIELDS)
@@ -42,13 +34,15 @@ ${CANONICAL_LIST}
 Rules:
 - Use sample values to infer meaning when the column name is ambiguous
 - Personal details in samples are replaced with tokens: [PERSON_n] is a person's name, [EMAIL_n] an email address, [PHONE_n] a phone number, [ID_n] a record ID
-- Set canonicalField to null if there is no reasonable match
+- Set canonicalField to null if there is no reasonable match among the canonical fields above
 - Set confidence between 0.0 (no match) and 1.0 (exact match)
+- When canonicalField is null, the column is kept as a custom field: give customLabel (a short sentence-case label, e.g. "Cost centre") and customType, one of "string", "number", "date" or "enum" (text with a small set of repeated values)
+- Set sensitive to "health", "religion" or "biometric" when the column holds that kind of data (e.g. medical conditions, faith, fingerprints); otherwise null
 - reasoning must be a single concise sentence
 - Return ONLY a valid JSON array — no markdown fences, no explanation
 
 Response format:
-[{"sourceField":"...","canonicalField":"...or null","confidence":0.0,"reasoning":"..."}]`;
+[{"sourceField":"...","canonicalField":"...or null","confidence":0.0,"customLabel":"...or null","customType":"string","sensitive":null,"reasoning":"..."}]`;
 
 interface SourceColumn {
   name: string;
@@ -60,6 +54,11 @@ export interface MappingResult {
   canonicalField: string | null;
   confidence: number;
   reasoning: string;
+  /** Proposed label and type when the column is kept as a custom field (F3.1). */
+  customLabel?: string | null;
+  customType?: string | null;
+  /** health, religion or biometric when the model thinks the column holds that data. */
+  sensitive?: string | null;
 }
 
 function safeParseJSON(text: string): MappingResult[] | null {
@@ -136,6 +135,11 @@ async function mapBatch(
 
   return parsed.map((r) => ({
     ...r,
+    // A label that echoes a redaction token is dropped; the column name is used instead.
+    customLabel:
+      typeof r.customLabel === 'string' && r.customLabel.trim() && !/\[[A-Z]+_\d+\]/.test(r.customLabel)
+        ? r.customLabel.trim().slice(0, 80)
+        : null,
     reasoning: typeof r.reasoning === 'string' ? redactor.restore(r.reasoning) : r.reasoning,
   }));
 }

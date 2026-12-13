@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { WIDGET_REGISTRY } from '@/lib/widgets/registry';
 import type { WidgetInstance, WidgetConfig } from '@/lib/widgets/registry';
 import {
@@ -37,8 +37,10 @@ const CHIP_CLASS =
   'rounded border border-neutral-700 bg-neutral-800 px-2 py-1 text-xs text-white focus:border-teal-500 focus:outline-none';
 const MODELS: MetricModel[] = ['employee', 'pipelineRole', 'application', 'offer'];
 
-function defaultFilterDraft(model: MetricModel): FilterDraft | null {
-  const entry = Object.entries(CLIENT_METRIC_FIELDS).find(([, f]) => f.model === model && f.filterable);
+type FieldRegistry = Record<string, MetricField>;
+
+function defaultFilterDraft(model: MetricModel, fields: FieldRegistry): FilterDraft | null {
+  const entry = Object.entries(fields).find(([, f]) => f.model === model && f.filterable);
   if (!entry) return null;
   const [field, f] = entry;
   return { field, operator: operatorsFor(f)[0]!, value: '', valueTo: '', valueList: [] };
@@ -57,8 +59,8 @@ function filterToDraft(filter: MetricFilter): FilterDraft {
   return draft;
 }
 
-function draftToFilter(draft: FilterDraft): MetricFilter | null {
-  const field = CLIENT_METRIC_FIELDS[draft.field];
+function draftToFilter(draft: FilterDraft, fields: FieldRegistry): MetricFilter | null {
+  const field = fields[draft.field];
   if (!field) return null;
   const { operator } = draft;
 
@@ -81,21 +83,23 @@ function draftToFilter(draft: FilterDraft): MetricFilter | null {
 
 function FilterRow({
   draft,
+  fields,
   fieldOptions,
   onChange,
   onRemove,
 }: {
   draft: FilterDraft;
+  fields: FieldRegistry;
   fieldOptions: Array<[string, MetricField]>;
   onChange: (draft: FilterDraft) => void;
   onRemove: () => void;
 }) {
-  const field = CLIENT_METRIC_FIELDS[draft.field];
+  const field = fields[draft.field];
   const ops = field ? operatorsFor(field) : [];
   const inputType = field?.type === 'number' ? 'number' : field?.type === 'date' ? 'date' : 'text';
 
   function handleFieldChange(newFieldKey: string) {
-    const f = CLIENT_METRIC_FIELDS[newFieldKey];
+    const f = fields[newFieldKey];
     if (!f) return;
     onChange({ field: newFieldKey, operator: operatorsFor(f)[0]!, value: '', valueTo: '', valueList: [] });
   }
@@ -214,23 +218,40 @@ export function CustomCardBuilder({ widget, onApply, onClose }: Props) {
   const [comparisonType, setComparisonType] = useState<ComparisonType>(initialCustom?.comparison?.type ?? 'none');
   const [comparisonTarget, setComparisonTarget] = useState(String(initialCustom?.comparison?.target ?? ''));
 
-  const currentField = CLIENT_METRIC_FIELDS[field];
+  // Built-in fields, plus this organisation's custom fields (F3.1).
+  const [fields, setFields] = useState<FieldRegistry>(CLIENT_METRIC_FIELDS);
+  useEffect(() => {
+    let cancelled = false;
+    fetch('/api/metric-fields')
+      .then((res) => (res.ok ? (res.json() as Promise<{ fields: FieldRegistry }>) : null))
+      .then((data) => {
+        if (!cancelled && data) setFields({ ...CLIENT_METRIC_FIELDS, ...data.fields });
+      })
+      .catch(() => {
+        // Built-in fields still work without the custom ones.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const currentField = fields[field];
   const model = currentField?.model;
 
   const fieldsForModel = useMemo(
-    () => Object.entries(CLIENT_METRIC_FIELDS).filter(([, f]) => f.model === model),
-    [model],
+    () => Object.entries(fields).filter(([, f]) => f.model === model),
+    [fields, model],
   );
   const measurableFields = useMemo(
-    () => Object.entries(CLIENT_METRIC_FIELDS).filter(([, f]) => f.aggregations.length > 0),
-    [],
+    () => Object.entries(fields).filter(([, f]) => f.aggregations.length > 0),
+    [fields],
   );
   const filterableFields = fieldsForModel.filter(([, f]) => f.filterable);
   const groupableFields = fieldsForModel.filter(([, f]) => f.groupable);
   const dateFields = fieldsForModel.filter(([, f]) => f.type === 'date');
 
   function handleFieldChange(newField: string) {
-    const f = CLIENT_METRIC_FIELDS[newField];
+    const f = fields[newField];
     if (!f) return;
     const modelChanged = f.model !== model;
     setField(newField);
@@ -247,7 +268,7 @@ export function CustomCardBuilder({ widget, onApply, onClose }: Props) {
 
   function addFilter(target: 'filters' | 'rateFilters') {
     if (!model) return;
-    const draft = defaultFilterDraft(model);
+    const draft = defaultFilterDraft(model, fields);
     if (!draft) return;
     if (target === 'filters') setFilters((prev) => [...prev, draft]);
     else setRateFilters((prev) => [...prev, draft]);
@@ -267,9 +288,9 @@ export function CustomCardBuilder({ widget, onApply, onClose }: Props) {
     const config: MetricConfig = {
       field,
       aggregation,
-      filters: filters.map(draftToFilter).filter((f): f is MetricFilter => f !== null),
+      filters: filters.map((d) => draftToFilter(d, fields)).filter((f): f is MetricFilter => f !== null),
       rateFilters:
-        aggregation === 'rate' ? rateFilters.map(draftToFilter).filter((f): f is MetricFilter => f !== null) : [],
+        aggregation === 'rate' ? rateFilters.map((d) => draftToFilter(d, fields)).filter((f): f is MetricFilter => f !== null) : [],
     };
     if (groupBy) config.groupBy = groupBy;
     if (dateField) {
@@ -405,6 +426,7 @@ export function CustomCardBuilder({ widget, onApply, onClose }: Props) {
                 {rateFilters.length === 0 && <p className="text-xs text-neutral-500">No conditions — rate will be 0%.</p>}
                 {rateFilters.map((draft, i) => (
                   <FilterRow
+                    fields={fields}
                     key={i}
                     draft={draft}
                     fieldOptions={filterableFields}
@@ -425,6 +447,7 @@ export function CustomCardBuilder({ widget, onApply, onClose }: Props) {
               {filters.length === 0 && <p className="text-xs text-neutral-500">No filters — all records included.</p>}
               {filters.map((draft, i) => (
                 <FilterRow
+                  fields={fields}
                   key={i}
                   draft={draft}
                   fieldOptions={filterableFields}

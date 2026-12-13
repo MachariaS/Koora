@@ -5,7 +5,13 @@
 
 import { prisma } from '@koora/db';
 import type { OrgMetric, Prisma } from '@prisma/client';
-import { describeMetricConfig, validateMetricConfig, type MetricConfig } from '@koora/analytics';
+import {
+  describeMetricConfig,
+  getMetricFields,
+  validateMetricConfig,
+  type MetricConfig,
+  type MetricFieldRegistry,
+} from '@koora/analytics';
 import { registerProposalHandler, VersionError } from './versions';
 import type { ApprovedMetric } from './tools';
 
@@ -28,9 +34,9 @@ export interface OrgMetricView {
   createdAt: string;
 }
 
-function toView(row: OrgMetric): OrgMetricView {
-  const checked = validateMetricConfig(row.config);
-  const described = checked.ok ? describeMetricConfig(checked.config) : null;
+function toView(row: OrgMetric, fields: MetricFieldRegistry): OrgMetricView {
+  const checked = validateMetricConfig(row.config, fields);
+  const described = checked.ok ? describeMetricConfig(checked.config, fields) : null;
   return {
     id: row.id,
     key: row.key,
@@ -56,8 +62,9 @@ export async function loadApprovedMetrics(organisationId: string): Promise<Appro
   });
   // A config that no longer validates (say a field was renamed) is left out
   // rather than handed to the agent.
+  const fields = await getMetricFields(organisationId);
   return rows.flatMap((r) => {
-    const checked = validateMetricConfig(r.config);
+    const checked = validateMetricConfig(r.config, fields);
     return checked.ok ? [{ key: r.key, name: r.name, description: r.description, config: checked.config }] : [];
   });
 }
@@ -67,22 +74,24 @@ export async function listOrgMetrics(organisationId: string, opts: { includeArch
     where: { organisationId, ...(opts.includeArchived ? {} : { archivedAt: null }) },
     orderBy: [{ archivedAt: { sort: 'asc', nulls: 'first' } }, { name: 'asc' }],
   });
-  return rows.map(toView);
+  const fields = await getMetricFields(organisationId);
+  return rows.map((r) => toView(r, fields));
 }
 
 /** Archives or restores a metric. Archiving keeps the row, so it can come back. */
 export async function setOrgMetricArchived(organisationId: string, id: string, archived: boolean): Promise<OrgMetricView> {
   const row = await prisma.orgMetric.findUnique({ where: { id } });
   if (!row || row.organisationId !== organisationId) throw new VersionError('Not found.', 404);
+  const fields = await getMetricFields(organisationId);
   if (!archived) {
-    const checked = validateMetricConfig(row.config);
+    const checked = validateMetricConfig(row.config, fields);
     if (!checked.ok) throw new VersionError(`This metric can no longer run: ${checked.error}`);
   }
   const saved = await prisma.orgMetric.update({
     where: { id },
     data: { archivedAt: archived ? (row.archivedAt ?? new Date()) : null },
   });
-  return toView(saved);
+  return toView(saved, fields);
 }
 
 export function metricKeyFor(name: string): string {
@@ -112,7 +121,7 @@ async function freeKey(organisationId: string, name: string): Promise<string> {
 registerProposalHandler('propose_metric', {
   async apply(item, ctx) {
     // Checked again on approval: the schema may have changed since the proposal.
-    const checked = validateMetricConfig(item.metric.config);
+    const checked = validateMetricConfig(item.metric.config, await getMetricFields(ctx.organisationId));
     if (!checked.ok) throw new VersionError(`Metric "${item.metric.name}" is not valid: ${checked.error}`);
     await prisma.orgMetric.create({
       data: {

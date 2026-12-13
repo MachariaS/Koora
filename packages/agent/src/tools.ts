@@ -7,7 +7,7 @@
 import { z } from 'zod';
 import { prisma } from '@koora/db';
 import {
-  METRIC_FIELDS,
+  getMetricFields,
   CUSTOM_CARD_PRESETS,
   executeMetric,
   metricConfigSchema,
@@ -204,9 +204,10 @@ export function buildTools(ctx: AgentContext): LoopTool[] {
       z.object({
         model: z.enum(['employee', 'pipelineRole', 'application', 'offer']).optional().describe('Limit to one dataset'),
       }),
+      // Includes the organisation's custom fields (F3.1): their names, never their values.
       async ({ model }) =>
-        Object.entries(METRIC_FIELDS)
-          .filter(([, f]) => !model || f.model === model)
+        Object.entries(await getMetricFields(ctx.organisationId))
+          .filter(([, f]) => (!model || f.model === model) && !f.restricted)
           .map(([key, f]) => ({
             key,
             label: f.label,
@@ -215,7 +216,7 @@ export function buildTools(ctx: AgentContext): LoopTool[] {
             aggregations: f.aggregations,
             groupable: f.groupable,
             filterable: f.filterable,
-            ...(f.enumValues ? { values: f.enumValues } : {}),
+            ...(f.attribute ? { custom: true } : f.enumValues ? { values: f.enumValues } : {}),
           })),
     ),
 

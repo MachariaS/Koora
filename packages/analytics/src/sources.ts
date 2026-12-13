@@ -3,7 +3,10 @@ import { prisma } from '@koora/db';
 import {
   CUSTOM_CARD_PRESETS,
   METRIC_FIELDS,
+  fieldsUsedBy,
+  getMetricFields,
   resolveMetricWindow,
+  type MetricFieldRegistry,
   validateMetricConfig,
   type MetricConfig,
   type MetricFilter,
@@ -123,8 +126,8 @@ function humanValue(v: unknown): string {
 }
 
 /** One filter as a sentence fragment, e.g. "Department is Engineering". */
-export function describeFilter(filter: MetricFilter): string {
-  const field = METRIC_FIELDS[filter.field];
+export function describeFilter(filter: MetricFilter, fields: MetricFieldRegistry = METRIC_FIELDS): string {
+  const field = fields[filter.field];
   const label = field?.label ?? filter.field;
   const op = OPERATOR_LABELS[filter.operator] ?? filter.operator;
   if (filter.operator === 'is_null' || filter.operator === 'is_not_null') return `${label} ${op}`;
@@ -136,10 +139,13 @@ export function describeFilter(filter: MetricFilter): string {
 }
 
 /** Plain-language formula for a custom metric config. Pure, so it is tested without a database. */
-export function describeMetricConfig(config: MetricConfig): Pick<MetricSource, 'formula' | 'details' | 'filters' | 'window' | 'notes'> {
-  const field = METRIC_FIELDS[config.field];
+export function describeMetricConfig(
+  config: MetricConfig,
+  fields: MetricFieldRegistry = METRIC_FIELDS,
+): Pick<MetricSource, 'formula' | 'details' | 'filters' | 'window' | 'notes'> {
+  const field = fields[config.field]!;
   const rows = DATASET_LABELS[field.model].toLowerCase();
-  const filters = config.filters.map(describeFilter);
+  const filters = config.filters.map((f) => describeFilter(f, fields));
   const scope = filters.length ? ` matching the filters` : '';
 
   let formula: string;
@@ -148,7 +154,7 @@ export function describeMetricConfig(config: MetricConfig): Pick<MetricSource, '
       formula = `Number of ${rows}${scope}.`;
       break;
     case 'rate': {
-      const num = config.rateFilters.map(describeFilter).join(' and ') || 'all rows';
+      const num = config.rateFilters.map((f) => describeFilter(f, fields)).join(' and ') || 'all rows';
       formula = `${DATASET_LABELS[field.model]} where ${num}, divided by all ${rows}${scope}, × 100.`;
       break;
     }
@@ -160,8 +166,8 @@ export function describeMetricConfig(config: MetricConfig): Pick<MetricSource, '
     { label: 'Aggregation', value: AGG_LABELS[config.aggregation] },
     { label: 'Field', value: field.label },
   ];
-  if (config.groupBy) details.push({ label: 'Broken down by', value: METRIC_FIELDS[config.groupBy]?.label ?? config.groupBy });
-  if (config.dateField) details.push({ label: 'Date field', value: METRIC_FIELDS[config.dateField]?.label ?? config.dateField });
+  if (config.groupBy) details.push({ label: 'Broken down by', value: fields[config.groupBy]?.label ?? config.groupBy });
+  if (config.dateField) details.push({ label: 'Date field', value: fields[config.dateField]?.label ?? config.dateField });
   if (config.comparison?.type === 'previous_period') details.push({ label: 'Compared with', value: 'The previous period of the same length' });
   if (config.comparison?.type === 'target') details.push({ label: 'Compared with', value: `Target of ${config.comparison.target}` });
 
@@ -176,6 +182,12 @@ export function describeMetricConfig(config: MetricConfig): Pick<MetricSource, '
 
   const notes: string[] = [];
   if (config.aggregation !== 'rate' && filters.length === 0) notes.push('No filters: every row in the dataset counts.');
+  const custom = [...new Set(fieldsUsedBy(config))].map((k) => fields[k]).filter((f) => f?.attribute);
+  if (custom.length) {
+    notes.push(
+      `Uses custom ${custom.length === 1 ? 'field' : 'fields'} ${custom.map((f) => `"${f!.label}"`).join(', ')}, kept from imported columns. Rows with no value are left out of sums, averages and breakdowns.`,
+    );
+  }
   return { formula, details, filters, window, notes };
 }
 
@@ -302,11 +314,12 @@ export async function describeMetricSource(organisationId: string, request: Metr
       raw = preset.config;
       title ??= preset.label;
     }
-    const checked = validateMetricConfig(raw);
+    const fields = await getMetricFields(organisationId);
+    const checked = validateMetricConfig(raw, fields);
     if (!checked.ok) throw new MetricSourceError(checked.error);
     described = {
       title: title ?? 'Custom metric',
-      ...describeMetricConfig(checked.config),
+      ...describeMetricConfig(checked.config, fields),
       models: [checked.field.model],
     };
   }

@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@koora/db';
 import { getImportQueue, IMPORT_JOB_OPTIONS } from '@/lib/queues';
 import { confirmMappingsSchema, parseBody } from '@/lib/validation';
+import { MappingError, saveMappingChoices } from '@/lib/mappings';
 
 export async function POST(
   request: NextRequest,
@@ -32,18 +33,13 @@ export async function POST(
   if ('error' in parsed) return parsed.error;
   const { mappings } = parsed.data;
 
-  // Update each FieldMapping with the user's confirmed choice
-  await Promise.all(
-    mappings.map(({ fieldMappingId, canonicalField }) =>
-      prisma.fieldMapping.update({
-        where: { id: fieldMappingId },
-        data: {
-          canonicalField: canonicalField ?? '',
-          confirmedByUser: true,
-        },
-      }),
-    ),
-  );
+  // Only mappings of this import's data source are touched.
+  try {
+    await saveMappingChoices(importRun.dataSourceId, mappings);
+  } catch (err) {
+    if (err instanceof MappingError) return NextResponse.json({ error: err.message }, { status: 422 });
+    throw err;
+  }
 
   // Enqueue the processing job
   await getImportQueue().add('process-import', { importRunId }, IMPORT_JOB_OPTIONS);

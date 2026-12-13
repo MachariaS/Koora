@@ -1,7 +1,8 @@
 import type { Job } from 'bullmq';
 import Papa from 'papaparse';
 import * as XLSX from 'xlsx';
-import { prisma, recordActivation } from '@koora/db';
+import { buildAttributes, ensureFieldDefinitions, prisma, recordActivation, recordEnumValues } from '@koora/db';
+import { Prisma } from '@prisma/client';
 import { readImportFile } from '@koora/storage';
 import type { EmploymentType, EmployeeStatus } from '@prisma/client';
 
@@ -165,6 +166,15 @@ export async function processImportProcessor(job: Job<ProcessImportJobData>): Pr
       .map((fm) => [fm.sourceField, fm.canonicalField]),
   );
 
+  // Columns kept as custom fields (F3.1). Their values go to `attributes`.
+  const customColumns = await ensureFieldDefinitions(prisma, {
+    organisationId,
+    entity: 'employee',
+    dataSourceId: dataSource.id,
+    mappings: dataSource.fieldMappings,
+  });
+  const customValues: Array<Record<string, string | number> | undefined> = [];
+
   const data = await readImportFile(fileKey);
   const isXlsx = meta.ext === 'xlsx' || fileKey.endsWith('.xlsx');
   const rows = isXlsx ? parseXlsxFull(data) : parseCsvFull(data.toString('utf-8'));
@@ -182,6 +192,16 @@ export async function processImportProcessor(job: Job<ProcessImportJobData>): Pr
         throw new Error('Missing required field: fullName');
       }
 
+      // xlsx gives dates as serial numbers; read them the way core dates are read.
+      const raw: RawRow = { ...rows[i] };
+      for (const c of customColumns) {
+        if (c.type === 'date' && typeof raw[c.sourceField] === 'number') {
+          raw[c.sourceField] = toDate(raw[c.sourceField])?.toISOString() ?? null;
+        }
+      }
+      const attributes = customColumns.length ? buildAttributes(raw, customColumns) : undefined;
+      customValues.push(attributes);
+
       const sharedData = {
         organisationId,
         dataSourceId: dataSource.id,
@@ -195,7 +215,9 @@ export async function processImportProcessor(job: Job<ProcessImportJobData>): Pr
         status: emp.status ?? 'ACTIVE',
         startDate: emp.startDate,
         endDate: emp.endDate,
-      } as const;
+        // Only touched when the source has custom columns, so older imports keep theirs.
+        ...(customColumns.length ? { attributes: attributes ?? Prisma.DbNull } : {}),
+      };
 
       if (emp.externalId) {
         await prisma.employee.upsert({
@@ -221,6 +243,8 @@ export async function processImportProcessor(job: Job<ProcessImportJobData>): Pr
       });
     }
   }
+
+  await recordEnumValues(prisma, organisationId, 'employee', customColumns, customValues);
 
   await prisma.importRun.update({
     where: { id: importRunId },

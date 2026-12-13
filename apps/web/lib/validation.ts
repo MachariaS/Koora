@@ -48,7 +48,10 @@ export const confirmMappingsSchema = z.object({
     .array(
       z.object({
         fieldMappingId: z.string().min(1),
-        canonicalField: z.string().nullable(),
+        canonicalField: z.string().max(60).nullable(),
+        /** For a custom field (canonicalField "custom:<key>"): its label and type. */
+        customLabel: z.string().trim().max(80).optional(),
+        customType: z.enum(['string', 'number', 'date', 'enum']).optional(),
       }),
     )
     .min(1, 'mappings array is required.'),

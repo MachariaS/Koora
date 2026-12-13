@@ -1,27 +1,15 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import {
+  MappingChoiceCell,
+  choicesPayload,
+  initialChoice,
+  type MappableColumn,
+  type MappingChoice,
+} from './MappingChoice';
 
-const CANONICAL_FIELDS = [
-  'fullName',
-  'email',
-  'department',
-  'jobTitle',
-  'level',
-  'employmentType',
-  'status',
-  'startDate',
-  'endDate',
-  'location',
-  'externalId',
-  'managerId',
-] as const;
-
-interface FieldMappingRow {
-  id: string;
-  sourceField: string;
-  canonicalField: string;
-  confidence: number;
+interface FieldMappingRow extends MappableColumn {
   confirmedByUser: boolean;
 }
 
@@ -66,7 +54,7 @@ export function MappingModal({ dataSourceId, onClose, onConfirmed }: Props) {
   const [ready, setReady] = useState(false);
   const [fieldMappings, setFieldMappings] = useState<FieldMappingRow[]>([]);
   const [sampleRows, setSampleRows] = useState<Record<string, string[]>>({});
-  const [selections, setSelections] = useState<Record<string, string>>({});
+  const [selections, setSelections] = useState<Record<string, MappingChoice>>({});
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -86,12 +74,7 @@ export function MappingModal({ dataSourceId, onClose, onConfirmed }: Props) {
           setSampleRows(data.sampleRows);
           setSelections((prev) => {
             if (Object.keys(prev).length > 0) return prev;
-            return Object.fromEntries(
-              data.fieldMappings.map((fm) => [
-                fm.id,
-                fm.confidence >= 0.7 && fm.canonicalField ? fm.canonicalField : '',
-              ]),
-            );
+            return Object.fromEntries(data.fieldMappings.map((fm) => [fm.id, initialChoice(fm)]));
           });
         }
       } catch {
@@ -108,10 +91,7 @@ export function MappingModal({ dataSourceId, onClose, onConfirmed }: Props) {
     setSubmitting(true);
     setError(null);
 
-    const mappings = Object.entries(selections).map(([fieldMappingId, canonicalField]) => ({
-      fieldMappingId,
-      canonicalField: canonicalField || null,
-    }));
+    const mappings = choicesPayload(fieldMappings, selections);
 
     try {
       const res = await fetch(`/api/data-sources/${dataSourceId}/field-mappings`, {
@@ -192,16 +172,12 @@ export function MappingModal({ dataSourceId, onClose, onConfirmed }: Props) {
                         <ConfidenceBadge score={fm.confidence} />
                       </td>
                       <td className="px-4 py-3">
-                        <select
-                          value={selections[fm.id] ?? ''}
-                          onChange={(e) => setSelections((prev) => ({ ...prev, [fm.id]: e.target.value }))}
-                          className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-1.5 text-sm text-white focus:border-teal-500 focus:outline-none"
-                        >
-                          <option value="">— Skip this column —</option>
-                          {CANONICAL_FIELDS.map((f) => (
-                            <option key={f} value={f}>{f}</option>
-                          ))}
-                        </select>
+                        <MappingChoiceCell
+                          dark
+                          column={fm}
+                          choice={selections[fm.id] ?? initialChoice(fm)}
+                          onChange={(choice) => setSelections((prev) => ({ ...prev, [fm.id]: choice }))}
+                        />
                       </td>
                     </tr>
                   ))}

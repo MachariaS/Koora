@@ -1,4 +1,5 @@
-import type { DataSource, PrismaClient } from '@prisma/client';
+import { Prisma, type DataSource, type PrismaClient } from '@prisma/client';
+import { buildAttributes, ensureFieldDefinitions, recordEnumValues } from '@koora/db/src/customFields';
 import type { SyncResult } from '../types';
 
 export type RawRow = Record<string, string>;
@@ -42,6 +43,16 @@ export async function syncEmployeeRows(
     return sourceField ? row[sourceField] : undefined;
   };
 
+  // Columns kept as custom fields (F3.1).
+  const customColumns = await ensureFieldDefinitions(prisma, {
+    organisationId: dataSource.organisationId,
+    entity: 'employee',
+    dataSourceId: dataSource.id,
+    mappings: fieldMappings,
+    source: 'connector',
+  });
+  const customValues: Array<Record<string, string | number> | undefined> = [];
+
   const formatRowLabel = options.formatRowLabel ?? ((index: number) => `Row ${index + 1}`);
 
   let rowsSynced = 0;
@@ -59,6 +70,9 @@ export async function syncEmployeeRows(
         continue;
       }
 
+      const attributes = customColumns.length ? buildAttributes(row, customColumns) : undefined;
+      customValues.push(attributes);
+
       const startDate = get(row, 'startDate');
       const endDate = get(row, 'endDate');
       const sharedData = {
@@ -72,7 +86,8 @@ export async function syncEmployeeRows(
         location: get(row, 'location') || null,
         startDate: startDate ? new Date(startDate) : null,
         endDate: endDate ? new Date(endDate) : null,
-      } as const;
+        ...(customColumns.length ? { attributes: attributes ?? Prisma.DbNull } : {}),
+      };
 
       const externalId = get(row, 'externalId')?.trim() || options.fallbackExternalId?.(row, i);
 
@@ -91,6 +106,8 @@ export async function syncEmployeeRows(
       errors.push(`${formatRowLabel(i)}: ${err instanceof Error ? err.message : String(err)}`);
     }
   }
+
+  await recordEnumValues(prisma, dataSource.organisationId, 'employee', customColumns, customValues);
 
   return { rowsSynced, rowsFailed, errors };
 }

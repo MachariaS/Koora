@@ -5,6 +5,7 @@ import { googleSheetsConnector, airtableConnector } from '@koora/connectors';
 import type { ConnectorAdapter } from '@koora/connectors';
 import { getImportQueue, IMPORT_JOB_OPTIONS } from '@/lib/queues';
 import { confirmMappingsSchema, parseBody } from '@/lib/validation';
+import { MappingError, saveMappingChoices } from '@/lib/mappings';
 
 function resolveDetectColumnsConnector(kind: string): ConnectorAdapter | null {
   switch (kind) {
@@ -77,26 +78,13 @@ export async function POST(
   if ('error' in parsed) return parsed.error;
   const { mappings } = parsed.data;
 
-  // Only allow confirming mappings that belong to this data source
-  const owned = await prisma.fieldMapping.findMany({
-    where: { dataSourceId, id: { in: mappings.map((m) => m.fieldMappingId) } },
-    select: { id: true },
-  });
-  const ownedIds = new Set(owned.map((fm) => fm.id));
-
-  await Promise.all(
-    mappings
-      .filter((m) => ownedIds.has(m.fieldMappingId))
-      .map(({ fieldMappingId, canonicalField }) =>
-        prisma.fieldMapping.update({
-          where: { id: fieldMappingId },
-          data: {
-            canonicalField: canonicalField ?? '',
-            confirmedByUser: true,
-          },
-        }),
-      ),
-  );
+  // Only mappings of this data source are touched.
+  try {
+    await saveMappingChoices(dataSourceId, mappings);
+  } catch (err) {
+    if (err instanceof MappingError) return NextResponse.json({ error: err.message }, { status: 422 });
+    throw err;
+  }
 
   await getImportQueue().add('connector-sync', { dataSourceId }, IMPORT_JOB_OPTIONS);
 

@@ -9,6 +9,7 @@ import { prisma } from '@koora/db';
 import {
   CUSTOM_CARD_PRESETS,
   METRIC_FIELDS,
+  modelOfFieldKey,
   executeMetric,
   getHeadcount,
   metricConfigSchema,
@@ -166,7 +167,9 @@ export async function explainChange(
     ]);
     current = cur.value ?? 0;
     previous = prev.value ?? 0;
-    const model = METRIC_FIELDS[config.field].model;
+    // A custom field (F3.1) is not in METRIC_FIELDS: its dataset comes from its key.
+    const model = modelOfFieldKey(config.field);
+    if (!model) throw new Error(`"${name}" measures an unknown field.`);
     breakdowns = await Promise.all(
       DIMENSIONS[model].map(async (dimension) => {
         const [c, p] = await Promise.all([
@@ -360,7 +363,7 @@ export function auditLayout(layout: LayoutConfig, facts: AuditFacts): AuditIssue
 
       const onlyActive = metric.filters.every((f) => f.field === 'employee.status' && f.operator === 'equals' && f.value === 'ACTIVE');
       const better = metric.groupBy && metric.aggregation === 'count' && onlyActive ? BETTER_CHART[metric.groupBy] : undefined;
-      if (better && METRIC_FIELDS[metric.field]?.model === METRIC_FIELDS[metric.groupBy!]?.model && !metric.dateField) {
+      if (better && modelOfFieldKey(metric.field) === modelOfFieldKey(metric.groupBy!) && !metric.dateField) {
         const alreadyThere = present.has(stableKey({ id: '', widgetType: better.widgetType, x: 0, y: 0, w: 0, h: 0, config: better.config }));
         issues.push({
           kind: 'chart_type',

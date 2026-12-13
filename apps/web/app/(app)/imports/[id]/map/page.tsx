@@ -90,6 +90,9 @@ export default async function MapPage({
           canonicalField: fm.canonicalField,
           confidence: fm.confidence,
           confirmedByUser: fm.confirmedByUser,
+          customLabel: fm.customLabel,
+          customType: fm.customType,
+          sensitiveCategory: fm.sensitiveCategory,
           sampleValues: sampleRows
             .map((row) => String(row[fm.sourceField] ?? ''))
             .filter(Boolean),

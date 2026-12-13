@@ -42,7 +42,7 @@ describe.skipIf(!hasTestDatabase)('parseImport', () => {
     Object.fromEntries(
       (await prisma.fieldMapping.findMany({ where: { dataSourceId } })).map((m) => [
         m.sourceField,
-        { field: m.canonicalField, confidence: m.confidence, ai: m.aiSuggested, confirmed: m.confirmedByUser },
+        { field: m.canonicalField, confidence: m.confidence, ai: m.aiSuggested, confirmed: m.confirmedByUser, label: m.customLabel, type: m.customType, sensitive: m.sensitiveCategory },
       ]),
     );
 
@@ -82,10 +82,11 @@ Grace Ito,grace@example.com,SLS,CC-200
     expect(meta.sampleRows).toHaveLength(5);
 
     expect(await mappingsOf(dataSource.id)).toEqual({
-      'Full Name': { field: 'fullName', confidence: 1, ai: false, confirmed: false },
-      'Work Email': { field: 'email', confidence: 1, ai: false, confirmed: false },
-      'Dept Code': { field: 'department', confidence: 0.85, ai: true, confirmed: false },
-      'Cost Centre': { field: '', confidence: 0, ai: false, confirmed: false },
+      'Full Name': { field: 'fullName', confidence: 1, ai: false, confirmed: false, label: null, type: null, sensitive: null },
+      'Work Email': { field: 'email', confidence: 1, ai: false, confirmed: false, label: null, type: null, sensitive: null },
+      'Dept Code': { field: 'department', confidence: 0.85, ai: true, confirmed: false, label: null, type: null, sensitive: null },
+      // No core match: kept as a custom field instead of being dropped (F3.1).
+      'Cost Centre': { field: 'custom:cost_centre', confidence: 0, ai: false, confirmed: false, label: 'Cost centre', type: 'string', sensitive: null },
     });
   });
 
@@ -103,7 +104,7 @@ Grace Ito,grace@example.com,SLS,CC-200
     expect(mappings['Work Email']).toMatchObject({ field: 'email', confidence: 1 });
   });
 
-  it('does not replace a string match with a weaker AI guess', async () => {
+  it('does not replace a string match with a weaker AI guess, and keeps weak guesses as custom fields', async () => {
     const { dataSource, parse } = await setup('weak.csv', csv(`
 Locaton,Mystery
 Nairobi,x
@@ -118,7 +119,7 @@ Nairobi,x
     await parse();
     const mappings = await mappingsOf(dataSource.id);
     expect(mappings.Locaton).toMatchObject({ field: 'location', ai: false });
-    expect(mappings.Mystery).toMatchObject({ field: 'level', confidence: 0.4, ai: true });
+    expect(mappings.Mystery).toMatchObject({ field: 'custom:mystery', confidence: 0.4, ai: true, label: 'Mystery' });
   });
 
   it('skips the AI call when every column matches confidently', async () => {

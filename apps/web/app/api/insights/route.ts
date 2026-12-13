@@ -7,10 +7,11 @@ import {
   CUSTOM_CARD_PRESETS,
   detectAnomalies,
   getHeadcount,
-  METRIC_FIELDS,
+  getMetricFields,
   metricConfigSchema,
   ANOMALY_THRESHOLD_PCT,
   type MetricConfig,
+  type MetricFieldRegistry,
   type MetricFilter,
   type MetricResult,
   type AnomalyCandidate,
@@ -35,8 +36,8 @@ function aiErrorResponse(err: unknown, providerName: ProviderName): NextResponse
   return NextResponse.json({ error: 'AI request failed.' }, { status: 502 });
 }
 
-function describeFilter(filter: MetricFilter): string {
-  const label = METRIC_FIELDS[filter.field]?.label ?? filter.field;
+function describeFilter(filter: MetricFilter, fields: MetricFieldRegistry): string {
+  const label = fields[filter.field]?.label ?? filter.field;
   const value = filter.value;
   switch (filter.operator) {
     case 'equals':
@@ -64,25 +65,25 @@ function describeFilter(filter: MetricFilter): string {
   }
 }
 
-function describeMetricConfig(config: MetricConfig): string {
-  const fieldLabel = (METRIC_FIELDS[config.field]?.label ?? config.field).toLowerCase();
+function describeMetricConfig(config: MetricConfig, fields: MetricFieldRegistry): string {
+  const fieldLabel = (fields[config.field]?.label ?? config.field).toLowerCase();
 
   let desc =
     config.aggregation === 'rate'
       ? `the percentage of "${fieldLabel}" matching${
-          config.rateFilters.length ? ` (${config.rateFilters.map(describeFilter).join(' and ')})` : ''
+          config.rateFilters.length ? ` (${config.rateFilters.map((f) => describeFilter(f, fields)).join(' and ')})` : ''
         }`
       : `the ${config.aggregation} of "${fieldLabel}"`;
 
   if (config.filters.length) {
-    desc += `, where ${config.filters.map(describeFilter).join(' and ')}`;
+    desc += `, where ${config.filters.map((f) => describeFilter(f, fields)).join(' and ')}`;
   }
   if (config.groupBy) {
-    desc += `, grouped by ${(METRIC_FIELDS[config.groupBy]?.label ?? config.groupBy).toLowerCase()}`;
+    desc += `, grouped by ${(fields[config.groupBy]?.label ?? config.groupBy).toLowerCase()}`;
   }
   if (config.dateField && config.dateWindow) {
     const windowLabel = DATE_WINDOW_LABELS[config.dateWindow] ?? config.dateWindow;
-    desc += `, over ${windowLabel.toLowerCase()} (based on ${(METRIC_FIELDS[config.dateField]?.label ?? config.dateField).toLowerCase()})`;
+    desc += `, over ${windowLabel.toLowerCase()} (based on ${(fields[config.dateField]?.label ?? config.dateField).toLowerCase()})`;
   }
   return desc;
 }
@@ -94,13 +95,14 @@ async function buildExplainSystemPrompt(
   title: string,
   config: MetricConfig,
   result: MetricResult,
+  fields: MetricFieldRegistry,
   deptBreakdown?: MetricResult['breakdown'],
 ): Promise<string> {
   const headcount = await getHeadcount(organisationId);
 
   const lines: string[] = [
     `Metric: "${title}"`,
-    `Definition: ${describeMetricConfig(config)}`,
+    `Definition: ${describeMetricConfig(config, fields)}`,
     `Current value: ${result.formattedValue} (raw: ${result.value})`,
   ];
 
@@ -111,7 +113,7 @@ async function buildExplainSystemPrompt(
   }
 
   if (result.breakdown?.length) {
-    const groupLabel = METRIC_FIELDS[config.groupBy ?? '']?.label ?? 'category';
+    const groupLabel = fields[config.groupBy ?? '']?.label ?? 'category';
     lines.push(`Breakdown by ${groupLabel}: ${result.breakdown.map((b) => `${b.label}: ${b.value}`).join(', ')}`);
   }
 
@@ -135,14 +137,18 @@ Write a concise explanation (2-4 sentences):
 }
 
 /** For metrics that aren't already grouped, pulls a department breakdown for extra AI context. */
-async function getDeptBreakdown(organisationId: string, config: MetricConfig): Promise<MetricResult['breakdown']> {
+async function getDeptBreakdown(
+  organisationId: string,
+  config: MetricConfig,
+  fields: MetricFieldRegistry,
+): Promise<MetricResult['breakdown']> {
   if (config.groupBy) return undefined;
 
-  const model = METRIC_FIELDS[config.field]?.model;
+  const model = fields[config.field]?.model;
   const deptField = model === 'employee' ? 'employee.department' : model === 'pipelineRole' ? 'pipelineRole.department' : undefined;
   if (!deptField) return undefined;
 
-  const deptResult = await executeMetric(organisationId, { ...config, groupBy: deptField, comparison: undefined });
+  const deptResult = await executeMetric(organisationId, { ...config, groupBy: deptField, comparison: undefined }, fields);
   return deptResult.error ? undefined : deptResult.breakdown;
 }
 
@@ -183,12 +189,13 @@ async function handleExplain(
     title = preset.label;
   }
 
-  const result = await executeMetric(organisationId, config);
+  const fields = await getMetricFields(organisationId);
+  const result = await executeMetric(organisationId, config, fields);
   if (result.error) return NextResponse.json({ error: result.error }, { status: 400 });
 
-  const deptBreakdown = await getDeptBreakdown(organisationId, config);
+  const deptBreakdown = await getDeptBreakdown(organisationId, config, fields);
   const [systemPrompt, redactor] = await Promise.all([
-    buildExplainSystemPrompt(organisationId, title, config, result, deptBreakdown),
+    buildExplainSystemPrompt(organisationId, title, config, result, fields, deptBreakdown),
     createOrgRedactor(organisationId),
   ]);
 
@@ -222,14 +229,16 @@ async function handleExplain(
 
 // ── Mode 2: suggest ───────────────────────────────────────────────────────────
 
-function buildSuggestSystemPrompt(): string {
-  const fieldsDescription = Object.entries(METRIC_FIELDS)
+function buildSuggestSystemPrompt(fields: MetricFieldRegistry): string {
+  // Custom fields (F3.1) are listed by name only: their imported values never go to the AI.
+  const fieldsDescription = Object.entries(fields)
+    .filter(([, field]) => !field.restricted)
     .map(([key, field]) => {
       const bits = [`${key} — ${field.label} (${MODEL_LABELS[field.model]})`];
       if (field.aggregations.length) bits.push(`aggregations: ${field.aggregations.join(', ')}`);
       if (field.groupable) bits.push('groupable');
       if (field.filterable) bits.push('filterable');
-      if (field.enumValues) bits.push(`values: ${field.enumValues.join(', ')}`);
+      if (field.enumValues && !field.attribute) bits.push(`values: ${field.enumValues.join(', ')}`);
       return `- ${bits.join('; ')}`;
     })
     .join('\n');
@@ -268,9 +277,9 @@ async function handleSuggest(organisationId: string, body: { prompt?: string }):
   }
 
   // F1.5: the prompt is free text and may name people; the model sees tokens only.
-  const redactor = await createOrgRedactor(organisationId);
+  const [redactor, fields] = await Promise.all([createOrgRedactor(organisationId), getMetricFields(organisationId)]);
   const messages: ChatCompletionMessageParam[] = [
-    { role: 'system', content: buildSuggestSystemPrompt() },
+    { role: 'system', content: buildSuggestSystemPrompt(fields) },
     { role: 'user', content: redactor.redact(body.prompt) },
   ];
 
@@ -315,7 +324,7 @@ async function handleSuggest(organisationId: string, body: { prompt?: string }):
     );
   }
 
-  const preview = await executeMetric(organisationId, validated.data);
+  const preview = await executeMetric(organisationId, validated.data, fields);
   if (preview.error) {
     return NextResponse.json({ error: `AI suggestion failed validation: ${preview.error}` }, { status: 502 });
   }

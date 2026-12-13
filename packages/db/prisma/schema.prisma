@@ -103,6 +103,7 @@ model Organisation {
   agentTasks        AgentTask[]
   orgMetrics        OrgMetric[]
   digestSettings    DigestSettings?
+  fieldDefinitions  FieldDefinition[]
 
   /// Autonomy a member gets until they choose their own (F2.3).
   defaultAutonomy AutonomyLevel @default(ASK_FIRST)
@@ -173,15 +174,20 @@ model DataSource {
 // has verified the mapping.
 
 model FieldMapping {
-  id              String   @id @default(cuid())
-  dataSourceId    String
-  sourceField     String
-  canonicalField  String
-  confidence      Float    @default(0)
-  confirmedByUser Boolean  @default(false)
-  aiSuggested     Boolean  @default(false)
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
+  id                String   @id @default(cuid())
+  dataSourceId      String
+  sourceField       String
+  canonicalField    String
+  confidence        Float    @default(0)
+  confirmedByUser   Boolean  @default(false)
+  aiSuggested       Boolean  @default(false)
+  /// Proposed label and type when canonicalField is "custom:<key>" (F3.1).
+  customLabel       String?
+  customType        String?
+  /// Set when the column looks like health, religion or biometric data; it cannot be imported.
+  sensitiveCategory String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
 
   dataSource DataSource @relation(fields: [dataSourceId], references: [id], onDelete: Cascade)
 
@@ -234,6 +240,8 @@ model Employee {
   managerId      String?
   location       String?
   metadata       Json?
+  /// Custom field values keyed by FieldDefinition.key (F3.1).
+  attributes     Json?
   createdAt      DateTime        @default(now())
   updatedAt      DateTime        @updatedAt
 
@@ -272,6 +280,8 @@ model PipelineRole {
   openedAt        DateTime?
   filledAt        DateTime?
   targetStartDate DateTime?
+  /// Custom field values keyed by FieldDefinition.key (F3.1).
+  attributes      Json?
   createdAt       DateTime           @default(now())
   updatedAt       DateTime           @updatedAt
 
@@ -303,6 +313,8 @@ model Application {
   hiredAt        DateTime?
   rejectedAt     DateTime?
   source         String?
+  /// Custom field values keyed by FieldDefinition.key (F3.1).
+  attributes     Json?
   createdAt      DateTime          @default(now())
   updatedAt      DateTime          @updatedAt
 
@@ -327,6 +339,8 @@ model Offer {
   currency       String?
   extendedAt     DateTime?
   respondedBy    DateTime?
+  /// Custom field values keyed by FieldDefinition.key (F3.1).
+  attributes     Json?
   createdAt      DateTime    @default(now())
   updatedAt      DateTime    @updatedAt
 
@@ -525,4 +539,32 @@ model ActivationEvent {
   organisation Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
 
   @@unique([organisationId, step])
+}
+
+// ── FieldDefinition (F3.1) ────────────────────────────────────────────────────
+// Describes one custom field kept in the `attributes` JSON of a core record.
+
+model FieldDefinition {
+  id             String   @id @default(cuid())
+  organisationId String
+  /// employee, pipelineRole, application or offer
+  entity         String
+  /// Key inside `attributes`; lower snake case.
+  key            String
+  label          String
+  /// string, number, date or enum
+  type           String
+  allowedValues  String[] @default([])
+  /// import, connector or manual
+  source         String   @default("import")
+  dataSourceId   String?
+  /// Visible only to Owner and Admin once roles ship (F3.6).
+  restricted     Boolean  @default(false)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organisation Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+
+  @@unique([organisationId, entity, key])
+  @@index([organisationId])
 }

@@ -23,7 +23,14 @@ export interface MetricField {
   filterable: boolean;
   enumValues?: string[];
   format?: 'number' | 'currency' | 'percent';
+  /** Key inside the record's `attributes` JSON, for a custom field (F3.1). */
+  attribute?: string;
+  /** Visible only to Owner and Admin once roles ship (F3.6). */
+  restricted?: boolean;
 }
+
+/** A registry of fields: the built-in METRIC_FIELDS plus an organisation's custom fields. */
+export type MetricFieldRegistry = Record<string, MetricField>;
 
 export const METRIC_FIELDS: Record<string, MetricField> = {
   'employee.count': { label: 'Employee count', model: 'employee', column: null, type: 'number', aggregations: ['count', 'rate'], groupable: false, filterable: false, format: 'number' },
@@ -50,6 +57,72 @@ export const METRIC_FIELDS: Record<string, MetricField> = {
   'offer.status': { label: 'Offer status', model: 'offer', column: 'status', type: 'enum', aggregations: [], groupable: true, filterable: true, enumValues: ['PENDING', 'ACCEPTED', 'DECLINED', 'RESCINDED'] },
   'offer.extendedAt': { label: 'Offer extended date', model: 'offer', column: 'extendedAt', type: 'date', aggregations: [], groupable: false, filterable: true },
 };
+
+// ── Custom fields (F3.1) ─────────────────────────────────────────────────────
+// Each FieldDefinition becomes "<model>.attr.<key>" in the registry. Values
+// live in JSON, which Prisma cannot group or aggregate, so any metric that
+// touches one runs through runAttributeMetric below.
+
+const MODELS: MetricModel[] = ['employee', 'pipelineRole', 'application', 'offer'];
+
+export function customFieldKey(model: string, key: string): string {
+  return `${model}.attr.${key}`;
+}
+
+export interface FieldDefinitionLike {
+  entity: string;
+  key: string;
+  label: string;
+  type: string;
+  allowedValues: string[];
+  restricted: boolean;
+}
+
+/** Registry entries for an organisation's field definitions. Pure. */
+export function fieldsFromDefinitions(defs: FieldDefinitionLike[]): MetricFieldRegistry {
+  const out: MetricFieldRegistry = {};
+  for (const d of defs) {
+    if (!MODELS.includes(d.entity as MetricModel)) continue;
+    const type: FieldValueType = d.type === 'number' || d.type === 'date' || d.type === 'enum' ? d.type : 'string';
+    out[customFieldKey(d.entity, d.key)] = {
+      label: d.label,
+      model: d.entity as MetricModel,
+      column: null,
+      attribute: d.key,
+      type,
+      aggregations: type === 'number' ? ['sum', 'average', 'min', 'max'] : [],
+      groupable: type === 'string' || type === 'enum',
+      filterable: true,
+      ...(type === 'enum' && d.allowedValues.length ? { enumValues: d.allowedValues } : {}),
+      ...(d.restricted ? { restricted: true } : {}),
+    };
+  }
+  return out;
+}
+
+/** The fields an organisation's metrics can use: built-ins plus its custom fields. */
+export async function getMetricFields(organisationId: string): Promise<MetricFieldRegistry> {
+  const defs = await prisma.fieldDefinition.findMany({
+    where: { organisationId },
+    orderBy: [{ entity: 'asc' }, { label: 'asc' }],
+  });
+  return { ...METRIC_FIELDS, ...fieldsFromDefinitions(defs) };
+}
+
+/** Only the custom fields, for screens that list them. */
+export async function getCustomMetricFields(organisationId: string): Promise<MetricFieldRegistry> {
+  const defs = await prisma.fieldDefinition.findMany({
+    where: { organisationId },
+    orderBy: [{ entity: 'asc' }, { label: 'asc' }],
+  });
+  return fieldsFromDefinitions(defs);
+}
+
+/** The dataset a field key belongs to, even when the key is not in the registry. */
+export function modelOfFieldKey(key: string): MetricModel | null {
+  const model = key.split('.')[0] as MetricModel;
+  return MODELS.includes(model) ? model : null;
+}
 
 // ── MetricConfig / MetricResult ─────────────────────────────────────────────
 
@@ -176,9 +249,13 @@ function validateFilterValue(filter: MetricFilter, field: MetricField): string |
   return null;
 }
 
-function applyFilters(where: Record<string, unknown>, filters: MetricConfig['filters']): void {
+function applyFilters(
+  where: Record<string, unknown>,
+  filters: MetricConfig['filters'],
+  fields: MetricFieldRegistry = METRIC_FIELDS,
+): void {
   for (const filter of filters) {
-    const field = METRIC_FIELDS[filter.field];
+    const field = fields[filter.field];
     if (!field?.column) continue;
     where[field.column] = operatorClause(filter.operator, filter.value, field.type);
   }
@@ -215,9 +292,13 @@ function getPeriodRange(config: MetricConfig): { start: Date; end: Date } | null
   return { start, end: new Date() };
 }
 
-function applyDateWindow(where: Record<string, unknown>, config: MetricConfig): void {
+function applyDateWindow(
+  where: Record<string, unknown>,
+  config: MetricConfig,
+  fields: MetricFieldRegistry = METRIC_FIELDS,
+): void {
   if (!config.dateField) return;
-  const dateField = METRIC_FIELDS[config.dateField];
+  const dateField = fields[config.dateField];
   if (!dateField?.column) return;
 
   const range = getPeriodRange(config);
@@ -227,35 +308,28 @@ function applyDateWindow(where: Record<string, unknown>, config: MetricConfig): 
   where[dateField.column] = { ...existing, gte: range.start, lte: range.end };
 }
 
-function buildEmployeeWhere(organisationId: string, config: MetricConfig): Record<string, unknown> {
-  const where: Record<string, unknown> = { organisationId };
-  applyFilters(where, config.filters);
-  applyDateWindow(where, config);
-  return where;
-}
 
-function buildPipelineRoleWhere(organisationId: string, config: MetricConfig): Record<string, unknown> {
-  const where: Record<string, unknown> = { organisationId };
-  applyFilters(where, config.filters);
-  applyDateWindow(where, config);
-  return where;
-}
 
-function buildApplicationWhere(organisationId: string, config: MetricConfig): Record<string, unknown> {
-  const where: Record<string, unknown> = { pipelineRole: { organisationId } };
-  applyFilters(where, config.filters);
-  applyDateWindow(where, config);
-  return where;
-}
 
-function buildOfferWhere(organisationId: string, config: MetricConfig): Record<string, unknown> {
-  const where: Record<string, unknown> = { organisationId };
-  applyFilters(where, config.filters);
-  applyDateWindow(where, config);
-  return where;
-}
 
 // ── Query execution ──────────────────────────────────────────────────────────
+
+/** Rows of a dataset that belong to the organisation. */
+function scopeWhere(organisationId: string, model: MetricModel): Record<string, unknown> {
+  return model === 'application' ? { pipelineRole: { organisationId } } : { organisationId };
+}
+
+function buildWhere(
+  organisationId: string,
+  model: MetricModel,
+  config: MetricConfig,
+  fields: MetricFieldRegistry,
+): Record<string, unknown> {
+  const where = scopeWhere(organisationId, model);
+  applyFilters(where, config.filters, fields);
+  applyDateWindow(where, config, fields);
+  return where;
+}
 
 function aggKeyFor(aggregation: Aggregation): '_count' | '_sum' | '_avg' | '_min' | '_max' {
   switch (aggregation) {
@@ -297,13 +371,14 @@ async function computeScalarValue(
   field: MetricField,
   config: MetricConfig,
   where: Record<string, unknown>,
+  fields: MetricFieldRegistry,
 ): Promise<number> {
   const { aggregation } = config;
   const column = field.column;
 
   if (aggregation === 'rate') {
     const numeratorWhere = { ...where };
-    applyFilters(numeratorWhere, config.rateFilters);
+    applyFilters(numeratorWhere, config.rateFilters, fields);
     const [numerator, denominator]: [number, number] = await Promise.all([
       delegate.count({ where: numeratorWhere }),
       delegate.count({ where }),
@@ -325,6 +400,7 @@ async function computeComparison(
   config: MetricConfig,
   where: Record<string, unknown>,
   value: number,
+  fields: MetricFieldRegistry,
 ): Promise<MetricResult['comparison']> {
   const { comparison } = config;
   if (!comparison) return undefined;
@@ -334,7 +410,7 @@ async function computeComparison(
   if (comparison.type === 'target') {
     previousValue = comparison.target ?? 0;
   } else {
-    const dateField = config.dateField ? METRIC_FIELDS[config.dateField] : undefined;
+    const dateField = config.dateField ? fields[config.dateField] : undefined;
     const range = config.dateField ? getPeriodRange(config) : null;
     if (!dateField?.column || !range) return undefined;
 
@@ -343,7 +419,7 @@ async function computeComparison(
       ...where,
       [dateField.column]: { gte: new Date(range.start.getTime() - durationMs), lt: range.start },
     };
-    previousValue = await computeScalarValue(delegate, field, config, previousWhere);
+    previousValue = await computeScalarValue(delegate, field, config, previousWhere, fields);
   }
 
   const changePercent =
@@ -362,18 +438,19 @@ async function runMetricQuery(
   field: MetricField,
   config: MetricConfig,
   where: Record<string, unknown>,
+  fields: MetricFieldRegistry,
 ): Promise<MetricResult> {
   const { aggregation, groupBy } = config;
   const column = field.column;
 
   let breakdown: Array<{ label: string; value: number }> | undefined;
   if (groupBy) {
-    const groupField = METRIC_FIELDS[groupBy]!;
+    const groupField = fields[groupBy]!;
     const groupColumn = groupField.column as string;
 
     if (aggregation === 'rate') {
       const numeratorWhere = { ...where };
-      applyFilters(numeratorWhere, config.rateFilters);
+      applyFilters(numeratorWhere, config.rateFilters, fields);
 
       const [denomRows, numRows]: [Array<Record<string, any>>, Array<Record<string, any>>] = await Promise.all([
         delegate.groupBy({ by: [groupColumn], where, _count: { id: true } }),
@@ -414,9 +491,9 @@ async function runMetricQuery(
     }
   }
 
-  const value = await computeScalarValue(delegate, field, config, where);
+  const value = await computeScalarValue(delegate, field, config, where, fields);
   const formattedValue = formatValue(field, value, aggregation);
-  const comparison = await computeComparison(delegate, field, config, where, value);
+  const comparison = await computeComparison(delegate, field, config, where, value, fields);
 
   return {
     value,
@@ -438,7 +515,10 @@ export type MetricValidation =
  * model. This is the only gate between a stored or AI-proposed config and a
  * Prisma query.
  */
-export function validateMetricConfig(rawConfig: unknown): MetricValidation {
+export function validateMetricConfig(
+  rawConfig: unknown,
+  fields: MetricFieldRegistry = METRIC_FIELDS,
+): MetricValidation {
   const errorResult = (error: string): MetricValidation => ({ ok: false, error });
   const parsed = metricConfigSchema.safeParse(rawConfig);
   if (!parsed.success) {
@@ -446,14 +526,14 @@ export function validateMetricConfig(rawConfig: unknown): MetricValidation {
   }
   const config = parsed.data;
 
-  const field = METRIC_FIELDS[config.field];
+  const field = fields[config.field];
   if (!field) return errorResult(`Unknown field: ${config.field}`);
   if (!field.aggregations.includes(config.aggregation)) {
     return errorResult(`Aggregation "${config.aggregation}" is not supported for "${config.field}".`);
   }
 
   for (const filter of config.filters) {
-    const filterField = METRIC_FIELDS[filter.field];
+    const filterField = fields[filter.field];
     if (!filterField || !filterField.filterable || filterField.model !== field.model) {
       return errorResult(`Invalid filter field: ${filter.field}`);
     }
@@ -463,7 +543,7 @@ export function validateMetricConfig(rawConfig: unknown): MetricValidation {
 
   if (config.aggregation === 'rate') {
     for (const filter of config.rateFilters) {
-      const filterField = METRIC_FIELDS[filter.field];
+      const filterField = fields[filter.field];
       if (!filterField || !filterField.filterable || filterField.model !== field.model) {
         return errorResult(`Invalid rate filter field: ${filter.field}`);
       }
@@ -473,14 +553,14 @@ export function validateMetricConfig(rawConfig: unknown): MetricValidation {
   }
 
   if (config.groupBy) {
-    const groupField = METRIC_FIELDS[config.groupBy];
+    const groupField = fields[config.groupBy];
     if (!groupField || !groupField.groupable || groupField.model !== field.model) {
       return errorResult(`Invalid groupBy field: ${config.groupBy}`);
     }
   }
 
   if (config.dateField) {
-    const dateField = METRIC_FIELDS[config.dateField];
+    const dateField = fields[config.dateField];
     if (!dateField || dateField.type !== 'date' || dateField.model !== field.model) {
       return errorResult(`Invalid date field: ${config.dateField}`);
     }
@@ -511,21 +591,228 @@ export function resolveMetricWindow(config: MetricConfig): { start: Date; end: D
   return config.dateField ? getPeriodRange(config) : null;
 }
 
-export async function executeMetric(organisationId: string, rawConfig: unknown): Promise<MetricResult> {
-  const checked = validateMetricConfig(rawConfig);
+function delegateFor(model: MetricModel): any {
+  switch (model) {
+    case 'employee':
+      return prisma.employee;
+    case 'pipelineRole':
+      return prisma.pipelineRole;
+    case 'application':
+      return prisma.application;
+    case 'offer':
+      return prisma.offer;
+  }
+}
+
+/** Field keys a config reads, in every role. */
+export function fieldsUsedBy(config: MetricConfig): string[] {
+  return [
+    config.field,
+    ...config.filters.map((f) => f.field),
+    ...(config.aggregation === 'rate' ? config.rateFilters.map((f) => f.field) : []),
+    ...(config.groupBy ? [config.groupBy] : []),
+    ...(config.dateField ? [config.dateField] : []),
+  ];
+}
+
+/**
+ * Runs a metric for one organisation. Pass `fields` when the caller already
+ * loaded the organisation's registry; otherwise it is loaded here only when
+ * the config names a custom field.
+ */
+export async function executeMetric(
+  organisationId: string,
+  rawConfig: unknown,
+  fields?: MetricFieldRegistry,
+): Promise<MetricResult> {
+  let registry = fields;
+  if (!registry) {
+    const parsed = metricConfigSchema.safeParse(rawConfig);
+    const needsCustom = parsed.success && fieldsUsedBy(parsed.data).some((k) => k.includes('.attr.'));
+    registry = needsCustom ? await getMetricFields(organisationId) : METRIC_FIELDS;
+  }
+  const checked = validateMetricConfig(rawConfig, registry);
   if (!checked.ok) return errorResult(checked.error);
   const { config, field } = checked;
+  const delegate = delegateFor(field.model);
 
-  switch (field.model) {
-    case 'employee':
-      return runMetricQuery(prisma.employee, field, config, buildEmployeeWhere(organisationId, config));
-    case 'pipelineRole':
-      return runMetricQuery(prisma.pipelineRole, field, config, buildPipelineRoleWhere(organisationId, config));
-    case 'application':
-      return runMetricQuery(prisma.application, field, config, buildApplicationWhere(organisationId, config));
-    case 'offer':
-      return runMetricQuery(prisma.offer, field, config, buildOfferWhere(organisationId, config));
+  if (fieldsUsedBy(config).some((k) => registry[k]?.attribute)) {
+    return runAttributeMetric(delegate, field, config, scopeWhere(organisationId, field.model), registry);
   }
+  return runMetricQuery(delegate, field, config, buildWhere(organisationId, field.model, config, registry), registry);
+}
+
+// ── Custom-field path ────────────────────────────────────────────────────────
+// Loads the organisation's rows (built-in filters already applied by the
+// database), then filters, windows, groups and aggregates in memory. Org
+// scope is always part of the database query.
+
+/** Most rows a custom-field metric reads; HR datasets sit far below this. */
+export const ATTRIBUTE_ROW_LIMIT = 50_000;
+
+type Row = Record<string, any> & { attributes?: unknown };
+
+function readValue(row: Row, field: MetricField): unknown {
+  if (field.attribute) {
+    const attrs = row.attributes && typeof row.attributes === 'object' ? (row.attributes as Record<string, unknown>) : {};
+    const v = attrs[field.attribute];
+    if (v == null) return null;
+    if (field.type === 'number') return typeof v === 'number' ? v : Number.isFinite(Number(v)) ? Number(v) : null;
+    if (field.type === 'date') {
+      const d = new Date(String(v));
+      return Number.isNaN(d.getTime()) ? null : d;
+    }
+    return String(v);
+  }
+  const v = row[field.column as string];
+  if (v == null) return null;
+  if (typeof v === 'object' && typeof v.toNumber === 'function') return v.toNumber();
+  return v;
+}
+
+function comparable(v: unknown, type: FieldValueType): number | string | null {
+  if (v == null) return null;
+  if (type === 'date') {
+    const d = v instanceof Date ? v : new Date(String(v));
+    return Number.isNaN(d.getTime()) ? null : d.getTime();
+  }
+  if (type === 'number') {
+    const n = Number(v);
+    return Number.isFinite(n) ? n : null;
+  }
+  return String(v);
+}
+
+function matchesFilter(row: Row, filter: MetricFilter, fields: MetricFieldRegistry): boolean {
+  const field = fields[filter.field];
+  if (!field) return false;
+  const actual = comparable(readValue(row, field), field.type);
+  const want = (v: unknown) => comparable(v, field.type);
+  switch (filter.operator) {
+    case 'is_null':
+      return actual === null;
+    case 'is_not_null':
+      return actual !== null;
+    case 'equals':
+      return actual !== null && actual === want(filter.value);
+    case 'not_equals':
+      // Matches Prisma's `not`, which leaves out nulls.
+      return actual !== null && actual !== want(filter.value);
+    case 'in':
+      return actual !== null && Array.isArray(filter.value) && filter.value.map(want).includes(actual);
+    case 'not_in':
+      return actual !== null && Array.isArray(filter.value) && !filter.value.map(want).includes(actual);
+    case 'contains':
+      return typeof actual === 'string' && actual.toLowerCase().includes(String(filter.value ?? '').toLowerCase());
+    case 'greater_than': {
+      const w = want(filter.value);
+      return actual !== null && w !== null && actual > w;
+    }
+    case 'less_than': {
+      const w = want(filter.value);
+      return actual !== null && w !== null && actual < w;
+    }
+    case 'between': {
+      const [from, to] = (filter.value as unknown[]).map(want);
+      return actual !== null && from != null && to != null && actual >= from && actual <= to;
+    }
+  }
+}
+
+function measure(rows: Row[], field: MetricField, config: MetricConfig, fields: MetricFieldRegistry): number {
+  switch (config.aggregation) {
+    case 'count':
+      return rows.length;
+    case 'rate': {
+      if (rows.length === 0) return 0;
+      const hits = rows.filter((r) => config.rateFilters.every((f) => matchesFilter(r, f, fields))).length;
+      return round2((hits / rows.length) * 100);
+    }
+    default: {
+      const nums = rows.map((r) => readValue(r, field)).filter((v): v is number => typeof v === 'number');
+      if (nums.length === 0) return 0;
+      if (config.aggregation === 'sum') return nums.reduce((a, b) => a + b, 0);
+      if (config.aggregation === 'average') return nums.reduce((a, b) => a + b, 0) / nums.length;
+      if (config.aggregation === 'min') return Math.min(...nums);
+      return Math.max(...nums);
+    }
+  }
+}
+
+async function runAttributeMetric(
+  delegate: any,
+  field: MetricField,
+  config: MetricConfig,
+  scope: Record<string, unknown>,
+  fields: MetricFieldRegistry,
+): Promise<MetricResult> {
+  const used = fieldsUsedBy(config).map((k) => fields[k]!);
+  const select: Record<string, true> = { id: true, attributes: true };
+  for (const f of used) if (f.column) select[f.column] = true;
+
+  // Built-in base filters go to the database; custom ones are checked here.
+  const where = { ...scope };
+  applyFilters(where, config.filters, fields);
+  const loaded: Row[] = await delegate.findMany({ where, select, take: ATTRIBUTE_ROW_LIMIT + 1 });
+  if (loaded.length > ATTRIBUTE_ROW_LIMIT) {
+    return errorResult(`This metric reads more than ${ATTRIBUTE_ROW_LIMIT.toLocaleString()} rows; add a filter.`);
+  }
+  const customFilters = config.filters.filter((f) => fields[f.field]?.attribute);
+  const base = loaded.filter((r) => customFilters.every((f) => matchesFilter(r, f, fields)));
+
+  const dateField = config.dateField ? fields[config.dateField] : undefined;
+  const range = dateField ? getPeriodRange(config) : null;
+  const within = (rows: Row[], start: Date, end: Date, endInclusive = true) =>
+    rows.filter((r) => {
+      const t = comparable(readValue(r, dateField!), 'date') as number | null;
+      return t !== null && t >= start.getTime() && (endInclusive ? t <= end.getTime() : t < end.getTime());
+    });
+  const current = range ? within(base, range.start, range.end) : base;
+
+  const value = measure(current, field, config, fields);
+
+  let breakdown: MetricResult['breakdown'];
+  if (config.groupBy) {
+    const groupField = fields[config.groupBy]!;
+    const groups = new Map<string, Row[]>();
+    for (const r of current) {
+      const g = readValue(r, groupField);
+      if (g == null || g === '') continue;
+      const label = g instanceof Date ? g.toISOString().slice(0, 10) : String(g);
+      groups.set(label, [...(groups.get(label) ?? []), r]);
+    }
+    breakdown = [...groups.entries()]
+      .map(([label, rows]) => ({ label, value: round2(measure(rows, field, config, fields)) }))
+      .sort((a, b) => b.value - a.value);
+  }
+
+  let comparison: MetricResult['comparison'];
+  if (config.comparison) {
+    let previousValue: number | null = null;
+    if (config.comparison.type === 'target') previousValue = config.comparison.target ?? 0;
+    else if (range) {
+      const ms = range.end.getTime() - range.start.getTime();
+      const prev = within(base, new Date(range.start.getTime() - ms), range.start, false);
+      previousValue = measure(prev, field, config, fields);
+    }
+    if (previousValue !== null) {
+      const changePercent =
+        previousValue === 0 ? (value === 0 ? 0 : 100) : round2(((value - previousValue) / previousValue) * 100);
+      comparison = {
+        type: config.comparison.type,
+        previousValue,
+        changePercent,
+        direction: changePercent > 0 ? 'up' : changePercent < 0 ? 'down' : 'flat',
+      };
+    }
+  }
+
+  return {
+    value,
+    formattedValue: formatValue(field, value, config.aggregation),
+    ...(breakdown ? { breakdown } : {}),
+    ...(comparison ? { comparison } : {}),
+  };
 }
 
 // ── Custom-card presets ──────────────────────────────────────────────────────
