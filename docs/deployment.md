@@ -87,16 +87,16 @@ users to an error page, so it's a two-minute window):
 5. Dry run, from your machine. It reports how many users it would move and changes nothing:
 
    ```bash
-   cd apps/worker
-   export DATABASE_URL="$(heroku config:get DATABASE_URL -a koora-worker)?sslmode=require"
-   read -rsp "Clerk production secret key: " CLERK_PRODUCTION_SECRET_KEY && echo && export CLERK_PRODUCTION_SECRET_KEY
-   node_modules/.bin/tsx src/scripts/move-users-to-clerk-production.ts --dry-run
+   scripts/move-clerk-users.sh --dry-run
    ```
+
+   It asks for the `sk_live_` key without showing it and reads the database address from Heroku,
+   in any shell.
 
    It creates each Koora user in the production instance (by email, no password) and points their
    row at the new Clerk ID, so they keep their organisation and data. It is safe to rerun, and any
    user it skips is listed with the reason.
-6. Run it for real: the same command without `--dry-run`. Then `unset DATABASE_URL CLERK_PRODUCTION_SECRET_KEY`.
+6. Run it for real: `scripts/move-clerk-users.sh` (no `--dry-run`).
 7. Switch the web app's keys and redeploy (the publishable key is built into the page, so the
    redeploy is required):
 
