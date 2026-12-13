@@ -3,7 +3,8 @@ import Image from 'next/image';
 import Link from 'next/link';
 
 export const metadata: Metadata = {
-  title: 'Terms of Service · Koora',
+  title: 'Terms of Service',
+  alternates: { canonical: '/terms' },
   description: 'The terms that apply when you or your organisation use Koora.',
 };
 

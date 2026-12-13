@@ -7,6 +7,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ## [Unreleased]
 
 ### Security
+- Signed-in pages now carry `noindex, nofollow`, so a leaked link never lands in search results.
 - Membership of an organisation now comes from its own table (F4.2). Being an organisation's
   managing agency gives no access to its data; copying a dashboard needs Owner or Admin in every
   organisation it is copied to.
@@ -31,6 +32,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Privacy policy: Gemini row and AI section updated to describe the redaction.
 
 ### Added
+- Search setup: `robots.txt`, `sitemap.xml` (home, privacy, terms), canonical links, a share
+  preview image and Open Graph/Twitter tags. Signed-in pages, sign-in and share links are marked
+  `noindex` and disallowed in `robots.txt`.
 - Agency workspaces (F4.2). One login can belong to several organisations, each with its own
   role, and switch between them from the organisation menu at the top. Someone already using
   Koora can be invited to another organisation and joins from that menu. Owners and Admins can

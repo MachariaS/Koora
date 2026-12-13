@@ -14,7 +14,7 @@ import { currentFilters, describeFilters } from '@/lib/widgets/query';
 export const dynamic = 'force-dynamic';
 
 export const metadata: Metadata = {
-  title: 'Shared dashboard · Koora',
+  title: 'Shared dashboard',
   robots: { index: false, follow: false },
   referrer: 'no-referrer',
 };

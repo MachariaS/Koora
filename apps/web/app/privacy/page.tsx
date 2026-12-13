@@ -3,7 +3,8 @@ import Image from 'next/image';
 import Link from 'next/link';
 
 export const metadata: Metadata = {
-  title: 'Privacy Policy · Koora',
+  title: 'Privacy Policy',
+  alternates: { canonical: '/privacy' },
   description: 'How Koora collects, uses, shares and protects personal data.',
 };
 

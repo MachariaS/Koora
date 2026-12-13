@@ -6,6 +6,9 @@ const isPublicRoute = createRouteMatcher([
   '/sign-up(.*)',
   '/privacy',
   '/terms',
+  '/robots.txt',
+  '/sitemap.xml',
+  '/opengraph-image(.*)',
   '/api/webhooks(.*)',
   '/api/health',
   // Read-only share links (F4.3): each request checks the link itself.
