@@ -1,0 +1,54 @@
+import { auth } from '@clerk/nextjs/server';
+import { notFound, redirect } from 'next/navigation';
+import { prisma } from '@koora/db';
+import { StaticDashboard } from '@/components/dashboard/StaticDashboard';
+import { PrintButton } from '@/components/dashboard/PrintButton';
+import type { LayoutConfig } from '@/lib/widgets/registry';
+import { describeFilters, filtersFromQuery } from '@/lib/widgets/query';
+
+// PDF export (F4.3): one saved dashboard drawn without editing, which opens the
+// print dialog once every widget has loaded. The numbers are read with the
+// signed-in person's own access, as on the dashboard.
+
+export default async function DashboardPrintPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const { userId: clerkId } = await auth();
+  if (!clerkId) redirect('/sign-in');
+  const user = await prisma.user.findUnique({ where: { clerkId }, select: { organisationId: true } });
+  if (!user?.organisationId) notFound();
+
+  const sp = await searchParams;
+  const layoutId = typeof sp.layout === 'string' ? sp.layout : null;
+  if (!layoutId) notFound();
+  const [layout, organisation] = await Promise.all([
+    prisma.dashboardLayout.findUnique({ where: { id: layoutId }, select: { id: true, name: true, organisationId: true, layoutConfig: true } }),
+    prisma.organisation.findUnique({ where: { id: user.organisationId }, select: { name: true } }),
+  ]);
+  if (!layout || layout.organisationId !== user.organisationId) notFound();
+
+  const filters = filtersFromQuery(sp);
+  const widgets = (layout.layoutConfig as unknown as LayoutConfig | null)?.widgets ?? [];
+  const printedOn = new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
+
+  return (
+    <main className="space-y-6">
+      <header className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <p className="text-xs font-medium uppercase tracking-wide text-teal-400">{organisation?.name}</p>
+          <h1 className="mt-1 text-2xl font-semibold text-white">{layout.name}</h1>
+          <p className="mt-1 text-sm text-neutral-400">
+            {describeFilters(filters)} · Exported {printedOn} from Koora
+          </p>
+        </div>
+        <div className="flex items-center gap-2 print:hidden">
+          <p className="text-xs text-neutral-500">The print dialog opens once every widget has loaded.</p>
+          <PrintButton />
+        </div>
+      </header>
+      <StaticDashboard widgets={widgets} filters={filters} layoutId={layout.id} autoPrint />
+    </main>
+  );
+}

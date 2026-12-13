@@ -173,6 +173,11 @@ export default function PrivacyPage() {
             </table>
           </div>
           <p>
+            An Owner or Admin can share a dashboard as a read-only link. Anyone with the link (and its
+            password, if one is set) can see the dashboard&rsquo;s figures until the link expires or is turned
+            off. Shared views never show restricted fields or lists of people by name.
+          </p>
+          <p>
             We may also disclose data if the law requires it, to protect people&rsquo;s rights and safety, or as
             part of a merger or sale of the business, in which case this policy will continue to apply.
           </p>

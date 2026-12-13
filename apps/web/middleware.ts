@@ -8,6 +8,9 @@ const isPublicRoute = createRouteMatcher([
   '/terms',
   '/api/webhooks(.*)',
   '/api/health',
+  // Read-only share links (F4.3): each request checks the link itself.
+  '/share/(.*)',
+  '/api/public/(.*)',
 ]);
 
 export default clerkMiddleware(async (auth, request) => {

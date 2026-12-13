@@ -7,6 +7,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ## [Unreleased]
 
 ### Security
+- Share links store only a hash of their token; shared widget queries are built on the server
+  from the saved layout with Member access, so a link cannot query anything the dashboard does
+  not show (F4.3).
 - Deleting a data source now deletes its uploaded files from storage too (F3.9).
 - Every change to connectors, imports, data source settings, shared dimensions, metrics and the
   digest now needs an Owner or Admin (F3.6).
@@ -25,6 +28,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Privacy policy: Gemini row and AI section updated to describe the redaction.
 
 ### Added
+- Export and share (F4.3). **Export PDF** on a dashboard opens a print-ready page to save as a
+  PDF. Owners and Admins can share a dashboard as a read-only link that expires after 1, 7, 30 or
+  90 days, with an optional password; links can be turned off and back on, and lock after ten
+  wrong passwords. Shared views never show restricted fields or the recent hires table.
 - File and account deletion (F3.9). Uploaded files are deleted 30 days after they were last
   imported (editing the mapping keeps a file another 30 days), and uploads that were never
   imported after a day; an upload whose file is gone shows "File expired". The Owner can delete

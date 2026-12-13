@@ -37,6 +37,9 @@ async function populatedOrg(name: string) {
   const dataset = await prisma.dataset.create({ data: { organisationId: org.id, key: `ds_${uid()}`, name: 'Visits' } });
   await prisma.datasetRow.create({ data: { organisationId: org.id, datasetId: dataset.id, dataSourceId: source.id, attributes: {} } });
   await prisma.invite.create({ data: { organisationId: org.id, email: `${uid()}@example.com`, invitedById: owner.id, expiresAt: new Date(Date.now() + 1e9) } });
+  await prisma.shareLink.create({
+    data: { organisationId: org.id, layoutId: layout.id, createdByUserId: owner.id, tokenHash: `hash-${uid()}`, filters: {}, expiresAt: new Date(Date.now() + 1e9) },
+  });
   return { org, owner, member };
 }
 
@@ -76,7 +79,7 @@ describe.skipIf(!hasTestDatabase)('deleting an organisation (F3.9)', () => {
     expect(await prisma.organisation.findUnique({ where: { id: a.org.id } })).toBeNull();
     expect(await counts(a.org.id)).toEqual({
       users: 0, sources: 0, runs: 0, mappings: 0, employees: 0, roles: 0, applications: 0,
-      offers: 0, layouts: 0, tasks: 0, datasets: 0, rows: 0, invites: 0,
+      offers: 0, layouts: 0, tasks: 0, datasets: 0, rows: 0, invites: 0, shareLinks: 0,
     });
     expect(await prisma.user.findMany({ where: { id: { in: [a.owner.id, a.member.id] } } })).toEqual([]);
     expect((await prisma.user.findUniqueOrThrow({ where: { id: removed.id } })).removedFromOrganisationId).toBeNull();
@@ -115,5 +118,6 @@ async function counts(organisationId: string) {
     datasets: await prisma.dataset.count({ where: { organisationId } }),
     rows: await prisma.datasetRow.count({ where: { organisationId } }),
     invites: await prisma.invite.count({ where: { organisationId } }),
+    shareLinks: await prisma.shareLink.count({ where: { organisationId } }),
   };
 }

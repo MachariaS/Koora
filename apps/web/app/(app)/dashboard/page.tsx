@@ -34,7 +34,7 @@ export default async function DashboardPage({
 
   const user = await prisma.user.findUnique({
     where: { clerkId },
-    select: { id: true, organisationId: true },
+    select: { id: true, organisationId: true, role: true },
   });
 
   if (!user?.organisationId) {
@@ -161,6 +161,7 @@ export default async function DashboardPage({
         organisationId={organisationId}
         updatedAt={new Date().toISOString()}
         layouts={sidebarLayouts.map((l) => ({ ...l, updatedAt: l.updatedAt.toISOString() }))}
+        canShare={user.role === 'OWNER' || user.role === 'ADMIN'}
       />
     </main>
   );

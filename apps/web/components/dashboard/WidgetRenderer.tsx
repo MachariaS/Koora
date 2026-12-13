@@ -20,6 +20,7 @@ import type { MetricResult } from '@koora/analytics';
 import { WIDGET_REGISTRY } from '@/lib/widgets/registry';
 import type { WidgetInstance, WidgetConfig } from '@/lib/widgets/registry';
 import type { FilterValues } from '@/components/analytics/FilterBar';
+import { analyticsParams } from '@/lib/widgets/query';
 
 // ── Data types ────────────────────────────────────────────────────────────────
 
@@ -42,57 +43,8 @@ interface OpenRole {
 // ── API fetch helper ──────────────────────────────────────────────────────────
 
 function buildAnalyticsUrl(widgetType: string, config: WidgetConfig, filters: FilterValues): string {
-  // Decide date range: widget-level override or dashboard filters
-  const useFilters = !config.dateRange || config.dateRange === 'dashboard';
-
-  const params: Record<string, string> = useFilters
-    ? { from: filters.from, to: filters.to, months: String(filters.months) }
-    : {};
-
-  if (!useFilters && config.dateRange) {
-    const now = new Date();
-    const to = now.toISOString().split('T')[0];
-    let from = '';
-    switch (config.dateRange) {
-      case '30d': { const d = new Date(now); d.setDate(d.getDate() - 30); from = d.toISOString().split('T')[0]; break; }
-      case '90d': { const d = new Date(now); d.setDate(d.getDate() - 90); from = d.toISOString().split('T')[0]; break; }
-      case '12m':
-      default: { const d = new Date(now); d.setMonth(d.getMonth() - 12); from = d.toISOString().split('T')[0]; break; }
-    }
-    params.from = from; params.to = to; params.months = config.dateRange === '12m' ? '12' : '3';
-  }
-
-  if (filters.departments[0] && useFilters) params.department = filters.departments[0];
-
-  switch (widgetType) {
-    case 'kpi-headcount':         params.metric = 'headcount'; break;
-    case 'kpi-hires':             params.metric = 'hires'; break;
-    case 'kpi-attrition':         params.metric = 'attrition'; break;
-    case 'kpi-time-to-fill':      params.metric = 'timeToFill'; break;
-    case 'kpi-offer-acceptance':  params.metric = 'offerAcceptance'; break;
-    case 'chart-headcount-trend': params.metric = 'trend'; break;
-    case 'chart-department-breakdown': params.metric = 'deptBreakdown'; break;
-    case 'chart-location-breakdown': params.metric = 'locationBreakdown'; break;
-    case 'chart-workforce-mix':
-      params.metric = 'workforceMix';
-      params.breakdownBy = config.breakdownBy ?? 'employmentType';
-      break;
-    case 'chart-pipeline-funnel': params.metric = 'pipeline'; break;
-    case 'chart-hires-vs-attrition': params.metric = 'monthlyHA'; break;
-    case 'table-recent-hires':    params.metric = 'recentHires'; params.limit = String(config.limit ?? 10); break;
-    case 'table-open-roles':      params.metric = 'openRoles'; break;
-    case 'custom-card':
-      params.metric = 'customCard';
-      if (config.metricConfig) {
-        params.metricConfig = JSON.stringify(config.metricConfig);
-      } else {
-        params.metricKey = config.metricKey ?? 'active-headcount';
-      }
-      break;
-    default: return '';
-  }
-
-  return `/api/analytics?${new URLSearchParams(params).toString()}`;
+  const params = analyticsParams(widgetType, config, filters);
+  return params ? `/api/analytics?${params.toString()}` : '';
 }
 
 /** The /api/analytics/source URL for a KPI or custom card: same dates and filters as its number. */
@@ -227,11 +179,17 @@ interface Props {
   filters: FilterValues;
   editMode: boolean;
   layoutId: string | null;
-  onConfigure: () => void;
-  onRemove: () => void;
+  onConfigure?: () => void;
+  onRemove?: () => void;
+  /** Fetch the widget's data from here instead of /api/analytics (shared views, F4.3). */
+  dataUrl?: string;
+  /** A static copy (shared view or PDF): no source drawer and no "Explain this". */
+  readOnly?: boolean;
+  /** Called once the widget's data has arrived or failed, so a PDF waits for every widget. */
+  onLoaded?: () => void;
 }
 
-export function WidgetRenderer({ widget, filters, editMode, layoutId, onConfigure, onRemove }: Props) {
+export function WidgetRenderer({ widget, filters, editMode, layoutId, onConfigure, onRemove, dataUrl, readOnly = false, onLoaded }: Props) {
   const [data, setData] = useState<unknown>(null);
   const [loading, setLoading] = useState(true);
   const [sourceUrl, setSourceUrl] = useState<string | null>(null);
@@ -239,16 +197,18 @@ export function WidgetRenderer({ widget, filters, editMode, layoutId, onConfigur
   const { widgetType, config } = widget;
 
   useEffect(() => {
-    const url = buildAnalyticsUrl(widgetType, config, filters);
-    if (!url) { setLoading(false); return; }
+    const url = dataUrl ?? buildAnalyticsUrl(widgetType, config, filters);
+    if (!url) { setLoading(false); onLoaded?.(); return; }
 
     setLoading(true);
     fetch(url)
       .then((r) => r.json())
       .then(setData)
       .catch(console.error)
-      .finally(() => setLoading(false));
-  }, [widgetType, config, filters]);
+      .finally(() => { setLoading(false); onLoaded?.(); });
+    // onLoaded is a notification only; a new callback identity must not refetch.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [widgetType, config, filters, dataUrl]);
 
   const isKpi = widgetType.startsWith('kpi-');
   const isCustom = widgetType === 'custom-card';
@@ -332,7 +292,7 @@ export function WidgetRenderer({ widget, filters, editMode, layoutId, onConfigur
       {/* Widget content */}
       <div className={`min-h-0 flex-1 ${isKpi ? '' : isCustom ? 'overflow-hidden p-5' : 'overflow-hidden px-5 pb-4 pt-3'}`}>
         {isKpi ? (
-          editMode ? (
+          editMode || readOnly ? (
             <KpiWidget widgetType={widgetType} data={data as number} loading={loading} />
           ) : (
             <button
@@ -369,9 +329,9 @@ export function WidgetRenderer({ widget, filters, editMode, layoutId, onConfigur
             title={customTitle}
             data={data as MetricResult | null}
             loading={loading}
-            cardId={widget.id}
+            cardId={readOnly ? undefined : widget.id}
             layoutId={layoutId}
-            onShowSource={editMode ? undefined : () => setSourceUrl(buildSourceUrl(widgetType, config, filters, customTitle))}
+            onShowSource={editMode || readOnly ? undefined : () => setSourceUrl(buildSourceUrl(widgetType, config, filters, customTitle))}
           />
         ) : (
           <div className="flex h-full items-center justify-center text-sm text-neutral-600">
@@ -379,7 +339,7 @@ export function WidgetRenderer({ widget, filters, editMode, layoutId, onConfigur
           </div>
         )}
       </div>
-      <MetricSourceDrawer url={sourceUrl} onClose={() => setSourceUrl(null)} />
+      {!readOnly && <MetricSourceDrawer url={sourceUrl} onClose={() => setSourceUrl(null)} />}
     </div>
   );
 }

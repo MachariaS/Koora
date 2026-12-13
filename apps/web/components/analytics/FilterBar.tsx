@@ -1,18 +1,11 @@
 'use client';
 
 import { useState, useRef, useEffect } from 'react';
+import { presetToRange, type Preset, type FilterValues } from '@/lib/widgets/query';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
-type Preset = '30d' | '90d' | '6m' | '12m' | 'ytd' | 'custom';
-
-export interface FilterValues {
-  preset: Preset;
-  from: string; // YYYY-MM-DD
-  to: string;
-  departments: string[];
-  months: number;
-}
+export type { FilterValues };
 
 interface Props {
   departments: string[];
@@ -31,39 +24,6 @@ const PRESETS: { label: string; value: Preset }[] = [
   { label: 'This year', value: 'ytd' },
   { label: 'Custom', value: 'custom' },
 ];
-
-function toIso(d: Date): string {
-  return d.toISOString().split('T')[0];
-}
-
-function presetToRange(preset: Preset): { from: string; to: string; months: number } {
-  const now = new Date();
-  const to = toIso(now);
-
-  switch (preset) {
-    case '30d': {
-      const d = new Date(now); d.setDate(d.getDate() - 30);
-      return { from: toIso(d), to, months: 1 };
-    }
-    case '90d': {
-      const d = new Date(now); d.setDate(d.getDate() - 90);
-      return { from: toIso(d), to, months: 3 };
-    }
-    case '6m': {
-      const d = new Date(now); d.setMonth(d.getMonth() - 6);
-      return { from: toIso(d), to, months: 6 };
-    }
-    case '12m': {
-      const d = new Date(now); d.setMonth(d.getMonth() - 12);
-      return { from: toIso(d), to, months: 12 };
-    }
-    case 'ytd': {
-      return { from: `${now.getFullYear()}-01-01`, to, months: now.getMonth() + 1 };
-    }
-    default:
-      return { from: toIso(new Date(now.setDate(now.getDate() - 90))), to, months: 3 };
-  }
-}
 
 // ── Multi-select dropdown ─────────────────────────────────────────────────────
 

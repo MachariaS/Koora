@@ -48,3 +48,19 @@ a {
   scrollbar-width: thin;
   scrollbar-color: #404040 transparent;
 }
+
+/* PDF export and shared views (F4.3): print the dark dashboard as it looks on
+   screen, landscape, without the app's navigation. */
+@media print {
+  @page {
+    size: A4 landscape;
+    margin: 10mm;
+  }
+
+  html,
+  body {
+    background: #0a0a0a;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+}

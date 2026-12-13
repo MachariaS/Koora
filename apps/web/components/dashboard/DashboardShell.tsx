@@ -13,6 +13,8 @@ import type { FilterValues } from '@/components/analytics/FilterBar';
 import { buildPreview } from '@koora/agent/layout';
 import { ChangePreview } from './ChangePreview';
 import { VersionHistory } from './VersionHistory';
+import { ShareDialog } from './ShareDialog';
+import { filtersToQuery } from '@/lib/widgets/query';
 import {
   applyChanges,
   rejectChanges,
@@ -30,6 +32,8 @@ interface Props {
   organisationId: string;
   updatedAt: string;
   layouts: SidebarLayout[];
+  /** Owners and Admins can create share links (F4.3). */
+  canShare?: boolean;
 }
 
 const STARTER_WIDGETS = ['kpi-headcount', 'chart-headcount-trend', 'chart-department-breakdown'] as const;
@@ -42,6 +46,7 @@ export function DashboardShell({
   organisationId,
   updatedAt,
   layouts,
+  canShare = false,
 }: Props) {
   const router = useRouter();
   const [filters, setFilters] = useState<FilterValues>(initialFilters);
@@ -61,6 +66,7 @@ export function DashboardShell({
   const [lastApplied, setLastApplied] = useState<VersionView | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [historyKey, setHistoryKey] = useState(0);
+  const [shareOpen, setShareOpen] = useState(false);
 
   const preview = useMemo(() => {
     if (!proposal) return null;
@@ -289,6 +295,29 @@ export function DashboardShell({
     />
   );
 
+  // Export and share (F4.3) work on the saved dashboard, so not while a change is previewed.
+  const exportActions = currentLayoutId && !preview && (
+    <>
+      <a
+        href={`/dashboard/print?${new URLSearchParams({ layout: currentLayoutId, ...Object.fromEntries(filtersToQuery(filters)) }).toString()}`}
+        target="_blank"
+        rel="noopener"
+        title="Opens a printable copy; choose Save as PDF in the print dialog"
+        className="flex h-[38px] items-center gap-1.5 rounded-xl border border-neutral-800 bg-neutral-900/80 px-3 text-xs font-medium text-neutral-300 transition hover:border-neutral-700 hover:text-white"
+      >
+        Export PDF
+      </a>
+      {canShare && (
+        <button
+          onClick={() => setShareOpen(true)}
+          className="flex h-[38px] items-center gap-1.5 rounded-xl border border-neutral-800 bg-neutral-900/80 px-3 text-xs font-medium text-neutral-300 transition hover:border-neutral-700 hover:text-white"
+        >
+          Share
+        </button>
+      )}
+    </>
+  );
+
   return (
     <div className="flex flex-col gap-8 lg:flex-row">
       <DashboardSidebar layouts={layouts} currentLayoutId={currentLayoutId} filters={filters} />
@@ -372,11 +401,20 @@ export function DashboardShell({
             filters={filters}
             toolbar={filterBar}
             preview={preview}
+            actions={exportActions}
           />
         )}
 
         {copilot}
         {history}
+        {shareOpen && currentLayoutId && (
+          <ShareDialog
+            layoutId={currentLayoutId}
+            dashboardName={layouts.find((l) => l.id === currentLayoutId)?.name ?? 'Dashboard'}
+            filters={filters}
+            onClose={() => setShareOpen(false)}
+          />
+        )}
       </div>
     </div>
   );

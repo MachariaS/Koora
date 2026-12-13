@@ -109,6 +109,7 @@ model Organisation {
   dimensionLinks    DimensionLink[]
   dimensionAliases  DimensionAlias[]
   invites           Invite[]
+  shareLinks        ShareLink[]
 
   /// Autonomy a member gets until they choose their own (F2.3).
   defaultAutonomy AutonomyLevel @default(ASK_FIRST)
@@ -132,6 +133,7 @@ model User {
   dashboardLayouts DashboardLayout[]
   agentTasks       AgentTask[]
   invitesSent      Invite[]
+  shareLinks       ShareLink[]
 
   /// The member's own choice; null follows the organisation default.
   autonomyLevel AutonomyLevel?
@@ -406,9 +408,41 @@ model DashboardLayout {
   createdBy    User               @relation(fields: [createdByUserId], references: [id])
   versions     DashboardVersion[]
   agentTasks   AgentTask[]
+  shareLinks   ShareLink[]
 
   @@index([organisationId])
   @@index([createdByUserId])
+}
+
+// ── ShareLink (F4.3) ──────────────────────────────────────────────────────────
+// A read-only link to one dashboard for people without a Koora account. Only
+// the SHA-256 of the token is stored; the token itself is shown once. The
+// optional password is a scrypt hash. `filters` is the date range and
+// department the dashboard was shared with. Revoking sets `revokedAt`, so a
+// revoke can be undone until the link expires. Ten wrong passwords in a row
+// lock the link until an Owner or Admin restores it.
+
+model ShareLink {
+  id              String    @id @default(cuid())
+  organisationId  String
+  layoutId        String
+  createdByUserId String
+  tokenHash       String    @unique
+  passwordHash    String?
+  filters         Json
+  expiresAt       DateTime
+  revokedAt       DateTime?
+  failedUnlocks   Int       @default(0)
+  viewCount       Int       @default(0)
+  lastViewedAt    DateTime?
+  createdAt       DateTime  @default(now())
+
+  organisation Organisation    @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  layout       DashboardLayout @relation(fields: [layoutId], references: [id], onDelete: Cascade)
+  createdBy    User            @relation(fields: [createdByUserId], references: [id], onDelete: Cascade)
+
+  @@index([organisationId])
+  @@index([layoutId])
 }
 
 // ── DashboardVersion (F2.2) ───────────────────────────────────────────────────
