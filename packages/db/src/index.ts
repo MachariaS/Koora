@@ -20,3 +20,4 @@ export * from './customFields';
 export * from './datasets';
 export * from './dimensions';
 export * from './employeeMatch';
+export * from './organisationDeletion';

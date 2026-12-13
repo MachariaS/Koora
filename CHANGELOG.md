@@ -7,6 +7,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ## [Unreleased]
 
 ### Security
+- Deleting a data source now deletes its uploaded files from storage too (F3.9).
 - Every change to connectors, imports, data source settings, shared dimensions, metrics and the
   digest now needs an Owner or Admin (F3.6).
 - Confirming an import's column mappings now only changes mappings of that import's own source.
@@ -24,6 +25,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Privacy policy: Gemini row and AI section updated to describe the redaction.
 
 ### Added
+- File and account deletion (F3.9). Uploaded files are deleted 30 days after they were last
+  imported (editing the mapping keeps a file another 30 days), and uploads that were never
+  imported after a day; an upload whose file is gone shows "File expired". The Owner can delete
+  the organisation in Settings, after typing its name, which deletes every file, record and
+  member account in Koora.
 - Large uploads (F3.8). CSV files up to 50 MB and Excel files up to 10 MB go from the browser
   straight to storage with a short-lived signed URL, with upload progress, instead of through the
   app's 4 MB limit.

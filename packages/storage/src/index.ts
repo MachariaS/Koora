@@ -1,7 +1,14 @@
 import { randomUUID } from 'crypto';
-import { mkdir, readFile, writeFile } from 'fs/promises';
+import { mkdir, readFile, readdir, rm, stat, writeFile } from 'fs/promises';
 import { join } from 'path';
-import { S3Client, GetObjectCommand, HeadObjectCommand, PutObjectCommand } from '@aws-sdk/client-s3';
+import {
+  S3Client,
+  DeleteObjectCommand,
+  GetObjectCommand,
+  HeadObjectCommand,
+  ListObjectsV2Command,
+  PutObjectCommand,
+} from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 
 // ── Import file storage ─────────────────────────────────────────────────────
@@ -97,7 +104,8 @@ export function directUploadsAvailable(): boolean {
   return driver() === 's3';
 }
 
-const uploadPrefix = (organisationId: string) => `uploads/${organisationId}/`;
+/** Where an organisation's direct uploads are kept. */
+export const uploadPrefix = (organisationId: string) => `uploads/${organisationId}/`;
 
 /** Whether a key was issued to this organisation by `createUploadUrl`. */
 export function isOrganisationUploadKey(organisationId: string, key: string): boolean {
@@ -135,4 +143,55 @@ export async function importFileSize(key: string): Promise<number | null> {
   } catch {
     return null;
   }
+}
+
+// ── Deleting files (F3.9) ───────────────────────────────────────────────────
+
+/** Deletes a stored import file. A file that is already gone is not an error. */
+export async function deleteImportFile(key: string): Promise<void> {
+  if (driver() === 's3') {
+    // S3 and R2 answer a delete of a missing key with success.
+    await getS3Client().send(new DeleteObjectCommand({ Bucket: bucket(), Key: key }));
+    return;
+  }
+  if (key.includes('..')) throw new Error(`Refusing to delete ${key}`);
+  await rm(join(LOCAL_DIR, key), { force: true });
+}
+
+export interface StoredFile {
+  key: string;
+  lastModified: Date;
+}
+
+/** Every stored file whose key starts with `prefix`. */
+export async function listImportFiles(prefix: string): Promise<StoredFile[]> {
+  if (driver() === 's3') {
+    const files: StoredFile[] = [];
+    let token: string | undefined;
+    do {
+      const page = await getS3Client().send(
+        new ListObjectsV2Command({ Bucket: bucket(), Prefix: prefix, ContinuationToken: token }),
+      );
+      for (const o of page.Contents ?? []) {
+        if (o.Key) files.push({ key: o.Key, lastModified: o.LastModified ?? new Date(0) });
+      }
+      token = page.IsTruncated ? page.NextContinuationToken : undefined;
+    } while (token);
+    return files;
+  }
+
+  let names: string[];
+  try {
+    names = await readdir(LOCAL_DIR, { recursive: true });
+  } catch {
+    return [];
+  }
+  const files: StoredFile[] = [];
+  for (const name of names) {
+    const key = name.split('\\').join('/');
+    if (!key.startsWith(prefix)) continue;
+    const info = await stat(join(LOCAL_DIR, name));
+    if (info.isFile()) files.push({ key, lastModified: info.mtime });
+  }
+  return files;
 }

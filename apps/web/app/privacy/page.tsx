@@ -190,7 +190,8 @@ export default function PrivacyPage() {
           <List>
             <li>Workforce data is kept while your organisation uses Koora, until it is deleted in the app or on request.</li>
             <li>Deleting a data source deletes its mappings, import history and stored credentials, and you can choose to delete the employee records it imported.</li>
-            <li>Uploaded files are kept in our file storage until your organisation&rsquo;s account is closed or you ask us to delete them.</li>
+            <li>Uploaded files are kept in our file storage for 30 days after they were last imported, so a mapping can be corrected, and are deleted sooner when their data source or your organisation is deleted.</li>
+            <li>The Owner of an organisation can delete it in Settings, which deletes its data, files and members&rsquo; Koora accounts straight away.</li>
             <li>When an account is closed we delete its data within 30 days, except where the law requires us to keep it.</li>
           </List>
         </Section>

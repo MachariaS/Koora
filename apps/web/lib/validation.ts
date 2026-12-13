@@ -152,3 +152,8 @@ export async function parseBody<T extends z.ZodTypeAny>(
 
   return { data: result.data };
 }
+
+/** Deleting an organisation (F3.9): its name, typed out, confirms the request. */
+export const deleteOrganisationSchema = z.object({
+  confirmName: z.string().trim().min(1).max(200),
+}).strict();

@@ -7,6 +7,7 @@ import { getImportQueue, IMPORT_JOB_OPTIONS } from '@/lib/queues';
 import { confirmMappingsSchema, parseBody } from '@/lib/validation';
 import { MappingError, currentChoices, saveMappingChoices } from '@/lib/mappings';
 import { requireManager } from '@/lib/agent/session';
+import { FILE_DELETED_MESSAGE, fileDeleted } from '@/lib/imports';
 
 function resolveDetectColumnsConnector(kind: string): ConnectorAdapter | null {
   switch (kind) {
@@ -115,6 +116,7 @@ export async function POST(
         { status: 409 },
       );
     }
+    if (fileDeleted(meta)) return NextResponse.json({ error: FILE_DELETED_MESSAGE }, { status: 409 });
     file = { fileName: meta.fileName, fileSize: meta.fileSize, fileKey: meta.fileKey, ext: meta.ext, remap: true };
   }
 

@@ -5,6 +5,7 @@ import { getImportQueue, IMPORT_JOB_OPTIONS } from '@/lib/queues';
 import { confirmMappingsSchema, parseBody } from '@/lib/validation';
 import { MappingError, saveMappingChoices } from '@/lib/mappings';
 import { requireManager } from '@/lib/agent/session';
+import { FILE_DELETED_MESSAGE, fileDeleted } from '@/lib/imports';
 
 export async function POST(
   request: NextRequest,
@@ -32,6 +33,8 @@ export async function POST(
   if (user?.organisationId !== importRun.dataSource.organisationId) {
     return NextResponse.json({ error: 'Not found' }, { status: 404 });
   }
+
+  if (fileDeleted(importRun.metadata)) return NextResponse.json({ error: FILE_DELETED_MESSAGE }, { status: 409 });
 
   const parsed = await parseBody(request, confirmMappingsSchema);
   if ('error' in parsed) return parsed.error;

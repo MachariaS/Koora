@@ -120,6 +120,17 @@ describe('POST /api/imports/[id]/confirm', () => {
     expect((await POST(post([{ fieldMappingId: 'm1', canonicalField: 'email' }]), params)).status).toBe(404);
   });
 
+  it('refuses an import whose file was deleted (F3.9)', async () => {
+    db.importRun.findUnique.mockResolvedValue({
+      id: 'run1',
+      dataSourceId: 'ds1',
+      metadata: { fileKey: 'f.csv', fileDeletedAt: '2026-11-01T03:20:00Z' },
+      dataSource: { organisationId: 'org1' },
+    });
+    expect((await POST(post([{ fieldMappingId: 'm1', canonicalField: 'email' }]), params)).status).toBe(409);
+    expect(queue.add).not.toHaveBeenCalled();
+  });
+
   it('importing as people drops an earlier dataset choice (F3.2)', async () => {
     db.importRun.findUnique.mockResolvedValue({
       id: 'run1',

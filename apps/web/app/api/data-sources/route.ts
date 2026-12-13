@@ -1,6 +1,7 @@
 import { auth } from '@clerk/nextjs/server';
 import { NextResponse } from 'next/server';
 import { prisma } from '@koora/db';
+import { fileDeleted } from '@/lib/imports';
 
 export async function GET() {
   const { userId: clerkId } = await auth();
@@ -37,8 +38,15 @@ export async function GET() {
         select: { id: true, sourceField: true, canonicalField: true, confidence: true, confirmedByUser: true },
         orderBy: { sourceField: 'asc' },
       },
+      // Only to tell whether an upload's file is still kept (F3.9); never sent.
+      importRuns: { orderBy: { createdAt: 'desc' }, take: 1, select: { metadata: true } },
     },
   });
 
-  return NextResponse.json(sources);
+  return NextResponse.json(
+    sources.map(({ importRuns, ...source }) => ({
+      ...source,
+      fileExpired: source.kind === 'CSV' && importRuns.length > 0 && fileDeleted(importRuns[0].metadata),
+    })),
+  );
 }

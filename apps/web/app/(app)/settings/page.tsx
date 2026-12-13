@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { AUTONOMY_INFO, AUTONOMY_LEVELS, autonomyRank, type AutonomyLevel } from '@koora/agent/autonomy';
 import { DimensionsSection } from '@/components/settings/DimensionsSection';
 import { TeamSection } from '@/components/settings/TeamSection';
+import { DeleteOrganisationSection } from '@/components/settings/DeleteOrganisationSection';
 
 interface AutonomyState {
   level: AutonomyLevel;
@@ -177,6 +178,8 @@ export default function SettingsPage() {
         onChange={setTasks}
         onError={setError}
       />
+
+      <DeleteOrganisationSection />
     </main>
   );
 }

@@ -67,7 +67,7 @@ describe('POST /api/data-sources/[id]/field-mappings — editing a mapping (F3.5
     expect(queue.add).toHaveBeenCalledWith('connector-sync', { dataSourceId: 'ds1' }, {});
   });
 
-  it('refuses while an import of the file is running, with no file, or for a dataset import', async () => {
+  it('refuses while an import of the file is running, with no file or an expired one, or for a dataset import', async () => {
     db.importRun.findMany.mockResolvedValue([{ status: 'PROCESSING', metadata: FILE }]);
     expect((await POST(post(), params)).status).toBe(409);
 
@@ -76,6 +76,12 @@ describe('POST /api/data-sources/[id]/field-mappings — editing a mapping (F3.5
 
     db.importRun.findMany.mockResolvedValue([{ status: 'COMPLETE', metadata: { ...FILE, datasetTarget: { datasetId: 'd1' } } }]);
     expect((await POST(post(), params)).status).toBe(409);
+
+    // Deleted by the retention job (F3.9).
+    db.importRun.findMany.mockResolvedValue([{ status: 'COMPLETE', metadata: { ...FILE, fileDeletedAt: '2026-11-01T03:20:00Z' } }]);
+    const expired = await POST(post(), params);
+    expect(expired.status).toBe(409);
+    expect((await expired.json()).error).toMatch(/deleted 30 days/);
 
     expect(mappings.saveMappingChoices).not.toHaveBeenCalled();
     expect(queue.add).not.toHaveBeenCalled();

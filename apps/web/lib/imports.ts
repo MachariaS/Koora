@@ -31,3 +31,14 @@ export async function startFileImport(input: {
   await getImportQueue().add('parse-import', { importRunId: importRun.id, fileKey, organisationId }, IMPORT_JOB_OPTIONS);
   return { importRunId: importRun.id };
 }
+
+/** How long an upload's file is kept after its last import (F3.9); the worker's file-retention job deletes it after. */
+export const FILE_RETENTION_DAYS = 30;
+
+/** Whether an import run's file was deleted by the retention job (F3.9). */
+export function fileDeleted(metadata: unknown): boolean {
+  return Boolean((metadata as Record<string, unknown> | null)?.fileDeletedAt);
+}
+
+export const FILE_DELETED_MESSAGE =
+  `This upload’s file was deleted ${FILE_RETENTION_DAYS} days after it was last imported. Upload the file again instead.`;

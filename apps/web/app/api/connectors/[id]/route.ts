@@ -1,6 +1,7 @@
 import { auth } from '@clerk/nextjs/server';
 import { NextRequest, NextResponse } from 'next/server';
-import { prisma } from '@koora/db';
+import { importFileKeys, prisma } from '@koora/db';
+import { deleteImportFile } from '@koora/storage';
 import { requireManager } from '@/lib/agent/session';
 
 /** Returns the data source if it belongs to the caller's organisation. */
@@ -50,7 +51,8 @@ export async function PATCH(
 }
 
 /**
- * Delete a data source. Field mappings and import history cascade.
+ * Delete a data source. Its uploaded files are deleted first (F3.9); field
+ * mappings and import history cascade.
  * With ?purge=1 the employee, pipeline and dataset records imported from it are
  * deleted too; otherwise they are kept and simply unlinked.
  */
@@ -70,6 +72,17 @@ export async function DELETE(
   }
 
   const purge = request.nextUrl.searchParams.get('purge') === '1';
+
+  // Files first: once the import runs are gone, nothing points to them.
+  try {
+    for (const key of await importFileKeys(prisma, { dataSourceId })) await deleteImportFile(key);
+  } catch (err) {
+    console.error('[data-sources] could not delete uploaded files', err);
+    return NextResponse.json(
+      { error: 'Could not delete the uploaded files, so the source was kept. Try again in a few minutes.' },
+      { status: 502 },
+    );
+  }
 
   await prisma.$transaction([
     ...(purge

@@ -7,6 +7,7 @@ import { detectColumnsProcessor } from './jobs/detectColumns.js';
 import { weeklyDigestProcessor } from './jobs/weeklyDigest.js';
 import { agentTasksProcessor } from './jobs/agentTasks.js';
 import { scheduledSyncsProcessor } from './jobs/scheduledSyncs.js';
+import { fileRetentionProcessor } from './jobs/fileRetention.js';
 import { createDeadLetterQueue, handleJobFailure } from './lib/deadLetter.js';
 
 const redisUrl = process.env.REDIS_URL ?? 'redis://localhost:6379';
@@ -42,6 +43,8 @@ const worker = new Worker(
         return agentTasksProcessor(job);
       case 'scheduled-syncs':
         return scheduledSyncsProcessor(job, importQueue);
+      case 'file-retention':
+        return fileRetentionProcessor(job);
       case 'ping':
         return { ok: true, receivedAt: new Date().toISOString() };
       default:
@@ -83,6 +86,9 @@ async function bootstrap() {
 
   // Scheduled connector syncs (F2.7) — every hour on the hour.
   await importQueue.add('scheduled-syncs', {}, { repeat: { pattern: '0 * * * *' }, jobId: 'hourly-scheduled-syncs' });
+
+  // File retention (F3.9) — once a day, in the quiet hours.
+  await importQueue.add('file-retention', {}, { repeat: { pattern: '20 3 * * *' }, jobId: 'daily-file-retention' });
 }
 
 // Heroku (and ECS) send SIGTERM on deploys and restarts — let in-flight jobs

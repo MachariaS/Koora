@@ -30,6 +30,8 @@ interface DataSourceRow {
   syncFailureCount: number;
   _count: { employees: number; importRuns: number };
   fieldMappings: FieldMappingSummary[];
+  /** An upload whose file the retention job deleted (F3.9): its mapping can no longer be edited. */
+  fileExpired?: boolean;
 }
 
 // ── Icons ─────────────────────────────────────────────────────────────────────
@@ -1024,9 +1026,11 @@ export default function DataSourcesPage() {
                 {!detecting && !needsMapping && canEditMapping && (
                   <button
                     onClick={() => openMapping(src.id, 'edit')}
-                    className="rounded-lg border border-neutral-800 px-3 py-1.5 text-xs font-medium text-neutral-400 transition hover:border-neutral-600 hover:text-neutral-200"
+                    disabled={src.fileExpired}
+                    title={src.fileExpired ? 'The file was deleted 30 days after its last import. Upload it again to change the mapping.' : undefined}
+                    className="rounded-lg border border-neutral-800 px-3 py-1.5 text-xs font-medium text-neutral-400 transition hover:border-neutral-600 hover:text-neutral-200 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:border-neutral-800 disabled:hover:text-neutral-400"
                   >
-                    Edit mapping
+                    {src.fileExpired ? 'File expired' : 'Edit mapping'}
                   </button>
                 )}
                 <button
