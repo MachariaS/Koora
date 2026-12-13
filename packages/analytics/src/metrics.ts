@@ -1,5 +1,15 @@
 import { z } from 'zod';
-import { prisma, isDatasetGrain, periodLabel, type DatasetGrain } from '@koora/db';
+import {
+  prisma,
+  DIMENSIONS,
+  dimensionAcceptsType,
+  dimensionValueKey,
+  isDatasetGrain,
+  isDimension,
+  periodLabel,
+  type DatasetGrain,
+  type Dimension,
+} from '@koora/db';
 
 // ── Field registry ───────────────────────────────────────────────────────────
 // Whitelist of fields that the custom-card metric engine is allowed to query.
@@ -37,12 +47,25 @@ export interface MetricField {
   modelLabel?: string;
   /** For a dataset's time column: breakdowns group rows into periods of this size. */
   grain?: DatasetGrain;
+  /** The shared dimension this field carries (F3.3), e.g. a clinic column is the location. */
+  dimension?: Dimension;
 }
 
 /** A registry of fields: the built-in METRIC_FIELDS plus an organisation's custom fields. */
 export type MetricFieldRegistry = Record<string, MetricField>;
 
-export const METRIC_FIELDS: Record<string, MetricField> = withDistinctCount({
+/**
+ * Built-in fields that carry a shared dimension (F3.3). An organisation links
+ * its custom and dataset fields in the DimensionLink table; a dataset with a
+ * built-in field for a dimension keeps it.
+ */
+export const BUILTIN_DIMENSION_LINKS: Record<string, Dimension> = {
+  'employee.department': 'department',
+  'employee.location': 'location',
+  'pipelineRole.department': 'department',
+};
+
+export const METRIC_FIELDS: Record<string, MetricField> = withBuiltinDimensions(withDistinctCount({
   'employee.count': { label: 'Employee count', model: 'employee', column: null, type: 'number', aggregations: ['count', 'rate'], groupable: false, filterable: false, format: 'number' },
   'employee.department': { label: 'Department', model: 'employee', column: 'department', type: 'string', aggregations: [], groupable: true, filterable: true },
   'employee.level': { label: 'Level', model: 'employee', column: 'level', type: 'string', aggregations: [], groupable: true, filterable: true },
@@ -66,7 +89,19 @@ export const METRIC_FIELDS: Record<string, MetricField> = withDistinctCount({
   'offer.baseSalary': { label: 'Offer base salary', model: 'offer', column: 'baseSalary', type: 'number', aggregations: ['sum', 'average', 'min', 'max'], groupable: false, filterable: true, format: 'currency' },
   'offer.status': { label: 'Offer status', model: 'offer', column: 'status', type: 'enum', aggregations: [], groupable: true, filterable: true, enumValues: ['PENDING', 'ACCEPTED', 'DECLINED', 'RESCINDED'] },
   'offer.extendedAt': { label: 'Offer extended date', model: 'offer', column: 'extendedAt', type: 'date', aggregations: [], groupable: false, filterable: true },
-});
+}));
+
+function withBuiltinDimensions(fields: MetricFieldRegistry): MetricFieldRegistry {
+  return Object.fromEntries(
+    Object.entries(fields).map(([key, f]) => [key, BUILTIN_DIMENSION_LINKS[key] ? { ...f, dimension: BUILTIN_DIMENSION_LINKS[key] } : f]),
+  );
+}
+
+/** The field of a dataset that carries a dimension, if any. */
+export function dimensionFieldFor(model: MetricModel, dimension: Dimension, fields: MetricFieldRegistry): string | null {
+  for (const [key, f] of Object.entries(fields)) if (f.model === model && f.dimension === dimension) return key;
+  return null;
+}
 
 /** Any field you can break down by can also be counted distinctly ("number of departments"). */
 export function withDistinctCount(fields: MetricFieldRegistry): MetricFieldRegistry {
@@ -127,7 +162,16 @@ export interface DatasetLike {
  * A dataset adds "<key>.count" (its rows) and "<key>.attr.<column>" for each
  * column; its time column can be used as a breakdown, by period.
  */
-export function fieldsFromDefinitions(defs: FieldDefinitionLike[], datasets: DatasetLike[] = []): MetricFieldRegistry {
+export interface DimensionLinkLike {
+  dimension: string;
+  fieldKey: string;
+}
+
+export function fieldsFromDefinitions(
+  defs: FieldDefinitionLike[],
+  datasets: DatasetLike[] = [],
+  links: DimensionLinkLike[] = [],
+): MetricFieldRegistry {
   const out: MetricFieldRegistry = {};
   const byKey = new Map(datasets.filter((d) => isDatasetModel(d.key)).map((d) => [d.key, d]));
   for (const ds of byKey.values()) {
@@ -164,11 +208,19 @@ export function fieldsFromDefinitions(defs: FieldDefinitionLike[], datasets: Dat
       ...(d.restricted ? { restricted: true } : {}),
     };
   }
+  // Shared dimensions (F3.3): one field per dataset and dimension, never on a
+  // dataset whose built-in field already carries it.
+  for (const link of links) {
+    const f = out[link.fieldKey];
+    if (!f || !isDimension(link.dimension) || !dimensionAcceptsType(link.dimension, f.type)) continue;
+    if (dimensionFieldFor(f.model, link.dimension, { ...METRIC_FIELDS, ...out })) continue;
+    out[link.fieldKey] = { ...f, dimension: link.dimension };
+  }
   return out;
 }
 
 async function loadCustomFields(organisationId: string): Promise<MetricFieldRegistry> {
-  const [defs, datasets] = await Promise.all([
+  const [defs, datasets, links] = await Promise.all([
     prisma.fieldDefinition.findMany({
       where: { organisationId },
       orderBy: [{ entity: 'asc' }, { label: 'asc' }],
@@ -178,8 +230,13 @@ async function loadCustomFields(organisationId: string): Promise<MetricFieldRegi
       select: { key: true, name: true, timeColumn: true, grain: true },
       orderBy: { name: 'asc' },
     }),
+    prisma.dimensionLink.findMany({
+      where: { organisationId },
+      select: { dimension: true, fieldKey: true },
+      orderBy: { createdAt: 'asc' },
+    }),
   ]);
-  return fieldsFromDefinitions(defs, datasets);
+  return fieldsFromDefinitions(defs, datasets, links);
 }
 
 /** The fields an organisation's metrics can use: built-ins, custom fields and custom datasets. */
@@ -248,6 +305,8 @@ export const metricConfigSchema = z.object({
   // when `aggregation === 'rate'`; the denominator is `filters` alone.
   rateFilters: z.array(metricFilterSchema).default([]),
   groupBy: z.string().optional(),
+  /** Break down by a shared dimension (F3.3): each dataset groups by its own linked field. */
+  dimension: z.enum(DIMENSIONS).optional(),
   dateField: z.string().optional(),
   dateWindow: z.enum(['last_7', 'last_30', 'last_90', 'last_365', 'this_year', 'all_time', 'custom']).optional(),
   dateFrom: z.string().optional(),
@@ -681,6 +740,16 @@ export function validateMetricConfig(
     }
   }
 
+  if (config.dimension) {
+    if (config.groupBy) return errorResult('Break down by a field or by a shared dimension, not both.');
+    const models = [field.model, ...(config.aggregation === 'ratio' ? [fields[config.denominator!.field]!.model] : [])];
+    for (const m of models) {
+      if (!dimensionFieldFor(m, config.dimension, fields)) {
+        return errorResult(`${modelLabelFor(m, fields)} has no field linked to the shared dimension "${config.dimension}".`);
+      }
+    }
+  }
+
   if (config.dateField) {
     const dateField = fields[config.dateField];
     if (!dateField || dateField.type !== 'date' || dateField.model !== field.model) {
@@ -733,7 +802,7 @@ function validateRatio(config: MetricConfig, field: MetricField, fields: MetricF
     }
   }
   if (config.groupBy && dField.model !== field.model) {
-    return 'A ratio across two datasets cannot be broken down yet; remove the breakdown.';
+    return 'A ratio across two datasets can only be broken down by a shared dimension.';
   }
   return null;
 }
@@ -789,13 +858,35 @@ export async function executeMetric(
   if (!registry) {
     const parsed = metricConfigSchema.safeParse(rawConfig);
     const needsCustom =
-      parsed.success && fieldsUsedBy(parsed.data).some((k) => k.includes('.attr.') || isDatasetModel(k.split('.')[0]!));
+      parsed.success &&
+      (Boolean(parsed.data.dimension) || fieldsUsedBy(parsed.data).some((k) => k.includes('.attr.') || isDatasetModel(k.split('.')[0]!)));
     registry = needsCustom ? await getMetricFields(organisationId) : METRIC_FIELDS;
   }
   const checked = validateMetricConfig(rawConfig, registry);
   if (!checked.ok) return errorResult(checked.error);
-  if (checked.config.aggregation === 'ratio') return runRatio(organisationId, checked.config, registry);
-  return runSimple(organisationId, checked.config, checked.field, registry);
+  const canonical = checked.config.dimension ? await loadCanonicaliser(organisationId, checked.config.dimension) : undefined;
+  if (checked.config.aggregation === 'ratio') return runRatio(organisationId, checked.config, registry, canonical);
+  return runSimple(organisationId, checked.config, checked.field, registry, canonical);
+}
+
+// ── Shared dimensions (F3.3) ─────────────────────────────────────────────────
+// A breakdown by dimension groups each dataset by its own linked field, then
+// matches values across datasets: by their normalised form ("Kiambu  Rd." is
+// "kiambu rd") and through the organisation's alias table ("Kiambu Rd" is
+// "Kiambu Road").
+
+/** Maps a value to the spelling it is matched and shown under. Pure. */
+export function canonicaliserFrom(aliases: Array<{ aliasKey: string; canonical: string }>): (value: string) => string {
+  const byKey = new Map(aliases.map((a) => [a.aliasKey, a.canonical]));
+  return (value) => byKey.get(dimensionValueKey(value)) ?? value.trim();
+}
+
+async function loadCanonicaliser(organisationId: string, dimension: Dimension): Promise<(value: string) => string> {
+  const aliases = await prisma.dimensionAlias.findMany({
+    where: { organisationId, dimension },
+    select: { aliasKey: true, canonical: true },
+  });
+  return canonicaliserFrom(aliases);
 }
 
 function runSimple(
@@ -803,8 +894,18 @@ function runSimple(
   config: MetricConfig,
   field: MetricField,
   fields: MetricFieldRegistry,
+  canonical: (value: string) => string = (v) => v.trim(),
 ): Promise<MetricResult> {
   const delegate = delegateFor(field.model);
+  if (config.dimension) {
+    // Grouped in memory, so differently spelled values fall into one group.
+    const dimension = config.dimension;
+    const groupBy = dimensionFieldFor(field.model, dimension, fields)!;
+    return runAttributeMetric(delegate, field, { ...config, dimension: undefined, groupBy }, scopeWhere(organisationId, field.model), fields, {
+      canonical,
+      ...(dimension === 'month' ? { grain: 'month' as const } : {}),
+    });
+  }
   // Dataset rows keep every value in JSON, so they always take the in-memory path.
   if (isDatasetModel(field.model) || fieldsUsedBy(config).some((k) => fields[k]?.attribute)) {
     return runAttributeMetric(delegate, field, config, scopeWhere(organisationId, field.model), fields);
@@ -828,6 +929,7 @@ export function ratioParts(config: MetricConfig): { numerator: MetricConfig; den
     filters: config.filters,
     rateFilters: [],
     ...(config.groupBy ? { groupBy: config.groupBy } : {}),
+    ...(config.dimension ? { dimension: config.dimension } : {}),
     ...(config.dateField ? { dateField: config.dateField, ...window } : {}),
   };
   const denominator: MetricConfig = {
@@ -836,16 +938,24 @@ export function ratioParts(config: MetricConfig): { numerator: MetricConfig; den
     filters: d.filters,
     rateFilters: [],
     ...(config.groupBy ? { groupBy: config.groupBy } : {}),
+    ...(config.dimension ? { dimension: config.dimension } : {}),
     ...(d.dateField ? { dateField: d.dateField, ...window } : {}),
   };
   return { numerator, denominator };
 }
 
-async function runRatio(organisationId: string, config: MetricConfig, fields: MetricFieldRegistry): Promise<MetricResult> {
+async function runRatio(
+  organisationId: string,
+  config: MetricConfig,
+  fields: MetricFieldRegistry,
+  canonical?: (value: string) => string,
+): Promise<MetricResult> {
   const parts = ratioParts(config);
   const run = (part: MetricConfig): Promise<MetricResult> => {
     const checked = validateMetricConfig(part, fields);
-    return checked.ok ? runSimple(organisationId, checked.config, checked.field, fields) : Promise.resolve(errorResult(checked.error));
+    return checked.ok
+      ? runSimple(organisationId, checked.config, checked.field, fields, canonical)
+      : Promise.resolve(errorResult(checked.error));
   };
   const [num, den] = await Promise.all([run(parts.numerator), run(parts.denominator)]);
   if (num.error) return num;
@@ -860,11 +970,13 @@ async function runRatio(organisationId: string, config: MetricConfig, fields: Me
   const value = divide(num.value, den.value);
 
   let breakdown: MetricResult['breakdown'];
-  if (config.groupBy) {
-    const tops = new Map((num.breakdown ?? []).map((b) => [b.label, b.value]));
+  if (config.groupBy || config.dimension) {
+    // Across datasets, values are matched in their normalised form.
+    const match = config.dimension ? dimensionValueKey : (label: string) => label;
+    const tops = new Map((num.breakdown ?? []).map((b) => [match(b.label), b.value]));
     breakdown = (den.breakdown ?? [])
       .flatMap((b) => {
-        const v = divide(tops.get(b.label) ?? 0, b.value);
+        const v = divide(tops.get(match(b.label)) ?? 0, b.value);
         return v === null ? [] : [{ label: b.label, value: v }];
       })
       .sort(den.breakdownKind === 'time' ? (a, b) => a.label.localeCompare(b.label) : (a, b) => b.value - a.value);
@@ -883,6 +995,7 @@ async function runRatio(organisationId: string, config: MetricConfig, fields: Me
           {
             ...config,
             groupBy: undefined,
+            dimension: undefined,
             comparison: undefined,
             dateWindow: 'custom',
             dateFrom: new Date(range.start.getTime() - ms).toISOString(),
@@ -1019,6 +1132,7 @@ async function runAttributeMetric(
   config: MetricConfig,
   scope: Record<string, unknown>,
   fields: MetricFieldRegistry,
+  shared?: { canonical: (value: string) => string; grain?: DatasetGrain },
 ): Promise<MetricResult> {
   const used = fieldsUsedBy(config).map((k) => fields[k]!);
   const select: Record<string, true> = { id: true, attributes: true };
@@ -1048,18 +1162,23 @@ async function runAttributeMetric(
   let breakdown: MetricResult['breakdown'];
   if (config.groupBy) {
     const groupField = fields[config.groupBy]!;
-    const groups = new Map<string, Row[]>();
+    const grain = shared?.grain ?? groupField.grain;
+    // Keyed by the value, or for a shared dimension by its normalised form.
+    const groups = new Map<string, { label: string; rows: Row[] }>();
     for (const r of current) {
       const g = readValue(r, groupField);
       if (g == null || g === '') continue;
-      const label = g instanceof Date ? periodLabel(g, groupField.grain ?? 'day') : String(g);
-      const list = groups.get(label);
-      if (list) list.push(r);
-      else groups.set(label, [r]);
+      let label = g instanceof Date ? periodLabel(g, grain ?? 'day') : String(g);
+      if (shared) label = shared.canonical(label);
+      const key = shared ? dimensionValueKey(label) : label;
+      if (!key) continue;
+      const group = groups.get(key);
+      if (group) group.rows.push(r);
+      else groups.set(key, { label, rows: [r] });
     }
-    breakdown = [...groups.entries()]
-      .map(([label, rows]) => ({ label, value: round2(measure(rows, field, config, fields)) }))
-      .sort(groupField.grain ? (a, b) => a.label.localeCompare(b.label) : (a, b) => b.value - a.value);
+    breakdown = [...groups.values()]
+      .map(({ label, rows }) => ({ label, value: round2(measure(rows, field, config, fields)) }))
+      .sort(grain ? (a, b) => a.label.localeCompare(b.label) : (a, b) => b.value - a.value);
   }
 
   let comparison: MetricResult['comparison'];
@@ -1087,7 +1206,7 @@ async function runAttributeMetric(
     value,
     formattedValue: formatValue(field, value, config.aggregation),
     ...(breakdown ? { breakdown } : {}),
-    ...(breakdown && fields[config.groupBy!]?.grain ? { breakdownKind: 'time' as const } : {}),
+    ...(breakdown && (shared?.grain ?? fields[config.groupBy!]?.grain) ? { breakdownKind: 'time' as const } : {}),
     ...(comparison ? { comparison } : {}),
   };
 }

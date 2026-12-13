@@ -46,6 +46,16 @@ const CORE_MODELS: MetricModel[] = ['employee', 'pipelineRole', 'application', '
 
 type FieldRegistry = Record<string, MetricField>;
 
+const DIMENSION_PREFIX = 'dim:';
+// Mirrors DIMENSION_LABELS in @koora/db, which client code cannot import.
+const DIMENSION_OPTIONS = [
+  { value: 'department', label: 'Department' },
+  { value: 'location', label: 'Location' },
+  { value: 'month', label: 'Month' },
+  { value: 'employee', label: 'Employee ID' },
+  { value: 'manager', label: 'Manager' },
+] as const;
+
 function defaultFilterDraft(model: MetricModel, fields: FieldRegistry): FilterDraft | null {
   const entry = Object.entries(fields).find(([, f]) => f.model === model && f.filterable);
   if (!entry) return null;
@@ -217,7 +227,10 @@ export function CustomCardBuilder({ widget, onApply, onClose }: Props) {
   const [aggregation, setAggregation] = useState<Aggregation>(initialCustom?.aggregation ?? 'count');
   const [filters, setFilters] = useState<FilterDraft[]>(() => (initialCustom?.filters ?? []).map(filterToDraft));
   const [rateFilters, setRateFilters] = useState<FilterDraft[]>(() => (initialCustom?.rateFilters ?? []).map(filterToDraft));
-  const [groupBy, setGroupBy] = useState(initialCustom?.groupBy ?? '');
+  // A field key, or `dim:<dimension>` for a shared dimension (F3.3).
+  const [groupBy, setGroupBy] = useState(
+    initialCustom?.dimension ? `${DIMENSION_PREFIX}${initialCustom.dimension}` : (initialCustom?.groupBy ?? ''),
+  );
   const [dateField, setDateField] = useState(initialCustom?.dateField ?? '');
   const [dateWindow, setDateWindow] = useState<DateWindow>(initialCustom?.dateWindow ?? 'all_time');
   const [dateFrom, setDateFrom] = useState(initialCustom?.dateFrom ?? '');
@@ -237,9 +250,15 @@ export function CustomCardBuilder({ widget, onApply, onClose }: Props) {
   useEffect(() => {
     let cancelled = false;
     fetch('/api/metric-fields')
-      .then((res) => (res.ok ? (res.json() as Promise<{ fields: FieldRegistry }>) : null))
+      .then((res) =>
+        res.ok ? (res.json() as Promise<{ fields: FieldRegistry; builtinDimensions?: Record<string, MetricField['dimension']> }>) : null,
+      )
       .then((data) => {
-        if (!cancelled && data) setFields({ ...CLIENT_METRIC_FIELDS, ...data.fields });
+        if (cancelled || !data) return;
+        const builtin = Object.fromEntries(
+          Object.entries(CLIENT_METRIC_FIELDS).map(([k, f]) => [k, data.builtinDimensions?.[k] ? { ...f, dimension: data.builtinDimensions[k] } : f]),
+        );
+        setFields({ ...builtin, ...data.fields });
       })
       .catch(() => {
         // Built-in fields still work without the custom ones.
@@ -273,8 +292,12 @@ export function CustomCardBuilder({ widget, onApply, onClose }: Props) {
   const denFieldsForModel = Object.entries(fields).filter(([, f]) => f.model === denModel);
   const denFilterableFields = denFieldsForModel.filter(([, f]) => f.filterable);
   const denDateFields = denFieldsForModel.filter(([, f]) => f.type === 'date');
-  // A ratio across two datasets has no shared breakdown yet.
+  // A ratio across two datasets breaks down only by a shared dimension (F3.3).
   const groupableFields = isRatio && denModel !== model ? [] : fieldsForModel.filter(([, f]) => f.groupable);
+  const sharedDimensions = useMemo(() => {
+    const has = (m: MetricModel | undefined, d: string) => Object.values(fields).some((f) => f.model === m && f.dimension === d);
+    return DIMENSION_OPTIONS.filter((d) => has(model, d.value) && (!isRatio || has(denModel, d.value)));
+  }, [fields, model, denModel, isRatio]);
 
   function handleFieldChange(newField: string) {
     const f = fields[newField];
@@ -298,7 +321,7 @@ export function CustomCardBuilder({ widget, onApply, onClose }: Props) {
     setAggregation(next);
     if (next === 'ratio') {
       if (!simpleAggregations(currentField).includes(measure)) setMeasure(simpleAggregations(currentField)[0] ?? 'count');
-      if (fields[denField]?.model !== model) setGroupBy('');
+      if (fields[denField]?.model !== model && !groupBy.startsWith(DIMENSION_PREFIX)) setGroupBy('');
     }
   }
 
@@ -311,7 +334,7 @@ export function CustomCardBuilder({ widget, onApply, onClose }: Props) {
       setDenFilters([]);
       setDenDateField('');
     }
-    if (f.model !== model) setGroupBy('');
+    if (f.model !== model && !groupBy.startsWith(DIMENSION_PREFIX)) setGroupBy('');
   }
 
   const setters: Record<FilterTarget, React.Dispatch<React.SetStateAction<FilterDraft[]>>> = {
@@ -354,7 +377,11 @@ export function CustomCardBuilder({ widget, onApply, onClose }: Props) {
       };
       if (percent) config.percent = true;
     }
-    if (groupBy) config.groupBy = groupBy;
+    if (groupBy.startsWith(DIMENSION_PREFIX)) {
+      if (sharedDimensions.some((d) => `${DIMENSION_PREFIX}${d.value}` === groupBy)) {
+        config.dimension = groupBy.slice(DIMENSION_PREFIX.length) as MetricConfig['dimension'];
+      }
+    } else if (groupBy) config.groupBy = groupBy;
     if (dateField) {
       config.dateField = dateField;
       config.dateWindow = dateWindow;
@@ -607,20 +634,34 @@ export function CustomCardBuilder({ widget, onApply, onClose }: Props) {
                   <input type="checkbox" checked={percent} onChange={(e) => setPercent(e.target.checked)} />
                   Show as a percentage (A ÷ B × 100)
                 </label>
-                {model && denModel && model !== denModel && (
-                  <p className="text-xs text-neutral-500">A and B come from different datasets, so this ratio has no breakdown.</p>
+                {model && denModel && model !== denModel && sharedDimensions.length === 0 && (
+                  <p className="text-xs text-neutral-500">
+                    A and B come from different datasets with no shared dimension, so this ratio has no breakdown. Link a
+                    column such as location in Settings → Shared dimensions.
+                  </p>
                 )}
               </div>
             )}
 
-            {groupableFields.length > 0 && (
+            {(groupableFields.length > 0 || sharedDimensions.length > 0) && (
               <label className="block space-y-1.5">
                 <span className="text-xs font-medium text-neutral-400">Group by (breakdown)</span>
                 <select value={groupBy} onChange={(e) => setGroupBy(e.target.value)} className={FIELD_CLASS}>
                   <option value="">None</option>
-                  {groupableFields.map(([key, f]) => (
-                    <option key={key} value={key}>{f.grain ? `${f.label} (by ${f.grain})` : f.label}</option>
-                  ))}
+                  {groupableFields.length > 0 && (
+                    <optgroup label="Fields">
+                      {groupableFields.map(([key, f]) => (
+                        <option key={key} value={key}>{f.grain ? `${f.label} (by ${f.grain})` : f.label}</option>
+                      ))}
+                    </optgroup>
+                  )}
+                  {sharedDimensions.length > 0 && (
+                    <optgroup label="Shared dimensions">
+                      {sharedDimensions.map((d) => (
+                        <option key={d.value} value={`${DIMENSION_PREFIX}${d.value}`}>{d.label} (shared)</option>
+                      ))}
+                    </optgroup>
+                  )}
                 </select>
               </label>
             )}

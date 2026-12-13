@@ -8,6 +8,8 @@ export interface DraftColumn {
   label: string;
   type: 'string' | 'number' | 'date' | 'enum';
   sensitiveCategory: string | null;
+  /** The shared dimension suggested for this column (F3.3). */
+  dimension: string | null;
   sampleValues: string[];
 }
 
@@ -44,10 +46,25 @@ const GRAINS = [
   { value: 'year', label: 'Year' },
 ];
 
+// Shared dimensions (F3.3): link a column to what other datasets share, so
+// they can be broken down and divided together.
+const DIMENSIONS = [
+  { value: 'department', label: 'Department' },
+  { value: 'location', label: 'Location' },
+  { value: 'month', label: 'Month' },
+  { value: 'employee', label: 'Employee ID' },
+  { value: 'manager', label: 'Manager' },
+] as const;
+
+function dimensionFits(dimension: string, type: DraftColumn['type']): boolean {
+  return dimension === 'month' ? type === 'date' : type === 'string' || type === 'enum';
+}
+
 interface ColumnState {
   label: string;
   type: DraftColumn['type'];
   include: boolean;
+  dimension: string;
 }
 
 /**
@@ -63,7 +80,10 @@ export function DatasetForm({ importRunId, draft, columns, datasets }: Props) {
   const [grain, setGrain] = useState(draft.grain);
   const [state, setState] = useState<Record<string, ColumnState>>(() =>
     Object.fromEntries(
-      columns.map((c) => [c.sourceField, { label: c.label, type: c.type, include: !c.sensitiveCategory }]),
+      columns.map((c) => [
+        c.sourceField,
+        { label: c.label, type: c.type, include: !c.sensitiveCategory, dimension: c.sensitiveCategory ? '' : (c.dimension ?? '') },
+      ]),
     ),
   );
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -76,7 +96,19 @@ export function DatasetForm({ importRunId, draft, columns, datasets }: Props) {
   const existing = datasets.find((d) => d.id === datasetId);
 
   function update(sourceField: string, patch: Partial<ColumnState>) {
-    setState((prev) => ({ ...prev, [sourceField]: { ...prev[sourceField]!, ...patch } }));
+    setState((prev) => {
+      const next = { ...prev, [sourceField]: { ...prev[sourceField]!, ...patch } };
+      const col = next[sourceField]!;
+      // A type the dimension does not fit clears it.
+      if (col.dimension && !dimensionFits(col.dimension, col.type)) next[sourceField] = { ...col, dimension: '' };
+      // One column per dimension: choosing it here takes it from another column.
+      if (patch.dimension) {
+        for (const [k, v] of Object.entries(next)) {
+          if (k !== sourceField && v.dimension === patch.dimension) next[k] = { ...v, dimension: '' };
+        }
+      }
+      return next;
+    });
   }
 
   async function handleSubmit(e: React.FormEvent) {
@@ -95,7 +127,10 @@ export function DatasetForm({ importRunId, draft, columns, datasets }: Props) {
           grain,
           columns: columns
             .filter((c) => !c.sensitiveCategory)
-            .map((c) => ({ sourceField: c.sourceField, ...state[c.sourceField]! })),
+            .map((c) => {
+              const { dimension, ...s } = state[c.sourceField]!;
+              return { sourceField: c.sourceField, ...s, dimension: s.include && dimension ? dimension : null };
+            }),
         }),
       });
       if (!res.ok) {
@@ -177,6 +212,11 @@ export function DatasetForm({ importRunId, draft, columns, datasets }: Props) {
               <th className="px-5 py-3 text-left font-semibold">Sample values</th>
               <th className="px-5 py-3 text-left font-semibold">Label</th>
               <th className="px-5 py-3 text-left font-semibold">Type</th>
+              <th className="px-5 py-3 text-left font-semibold">
+                <span title="Link a column to what your other data shares, such as location, to compare datasets side by side">
+                  Shared as
+                </span>
+              </th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
@@ -235,6 +275,22 @@ export function DatasetForm({ importRunId, draft, columns, datasets }: Props) {
                       {TYPES.map((t) => (
                         <option key={t.value} value={t.value}>
                           {t.label}
+                        </option>
+                      ))}
+                    </select>
+                  </td>
+                  <td className="px-5 py-3">
+                    <select
+                      className={input}
+                      value={s.dimension}
+                      disabled={!s.include}
+                      aria-label={`Shared dimension of ${c.sourceField}`}
+                      onChange={(e) => update(c.sourceField, { dimension: e.target.value })}
+                    >
+                      <option value="">—</option>
+                      {DIMENSIONS.filter((d) => dimensionFits(d.value, s.type)).map((d) => (
+                        <option key={d.value} value={d.value}>
+                          {d.label}
                         </option>
                       ))}
                     </select>

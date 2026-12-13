@@ -140,6 +140,8 @@ export interface DatasetDraftColumn {
   type: string;
   /** health, religion or biometric: the column cannot be imported. */
   sensitiveCategory: string | null;
+  /** A shared dimension the column likely carries (F3.3). */
+  dimension?: string | null;
 }
 
 export interface DatasetDraft {

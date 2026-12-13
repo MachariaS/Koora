@@ -22,6 +22,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Privacy policy: Gemini row and AI section updated to describe the redaction.
 
 ### Added
+- Shared dimensions (F3.3). Say which column of each dataset is the department, location, month,
+  employee ID or manager, and break cards down by it across datasets, for example visits per
+  clinician by location. Imports suggest these from column names; Settings → Shared dimensions
+  links other fields and adds aliases such as "Kiambu Rd" = "Kiambu Road". Values also match
+  ignoring case and punctuation.
 - Custom datasets (F3.2). Upload data that isn't about people, such as clinic visits by month,
   sales or payroll totals, and Koora suggests importing it as a dataset with a name, column types
   and a time column. Change anything before importing, or add the rows to a dataset you already

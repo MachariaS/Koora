@@ -78,7 +78,7 @@ const day = (d: Date) => d.toISOString().slice(0, 10);
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
 function windowed(base: MetricConfig, from: Date, to: Date, groupBy?: string): MetricConfig {
-  const { comparison: _c, groupBy: _g, ...rest } = base;
+  const { comparison: _c, groupBy: _g, dimension: _d, ...rest } = base;
   return { ...rest, dateWindow: 'custom', dateFrom: iso(from), dateTo: iso(to), ...(groupBy ? { groupBy } : {}) };
 }
 

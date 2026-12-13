@@ -1,11 +1,12 @@
 import { z } from 'zod';
-import { prisma } from '@koora/db';
+import { prisma, DIMENSION_LABELS } from '@koora/db';
 import {
   CUSTOM_CARD_PRESETS,
   METRIC_FIELDS,
   fieldsUsedBy,
   getMetricFields,
   isDatasetModel,
+  dimensionFieldFor,
   modelLabelFor,
   resolveMetricWindow,
   type MetricFieldRegistry,
@@ -204,6 +205,17 @@ export function describeMetricConfig(
     }
   }
   if (config.groupBy) details.push({ label: 'Broken down by', value: fields[config.groupBy]?.label ?? config.groupBy });
+  if (config.dimension) {
+    // Name the field each dataset grouped by, so the join is visible.
+    const models = [field.model, ...(config.aggregation === 'ratio' && config.denominator ? [fields[config.denominator.field]?.model] : [])];
+    const via = [...new Set(models)]
+      .flatMap((m) => (m ? [dimensionFieldFor(m, config.dimension!, fields)] : []))
+      .flatMap((k) => (k && fields[k] ? [`${modelLabelFor(fields[k]!.model, fields)}: ${fields[k]!.label}`] : []));
+    details.push({
+      label: 'Broken down by',
+      value: `${DIMENSION_LABELS[config.dimension]} (shared dimension${via.length ? `; ${via.join(', ')}` : ''})`,
+    });
+  }
   if (config.dateField) details.push({ label: 'Date field', value: fields[config.dateField]?.label ?? config.dateField });
   if (config.comparison?.type === 'previous_period') details.push({ label: 'Compared with', value: 'The previous period of the same length' });
   if (config.comparison?.type === 'target') details.push({ label: 'Compared with', value: `Target of ${config.comparison.target}` });

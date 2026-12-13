@@ -7,7 +7,11 @@ const { db, analytics } = vi.hoisted(() => ({
 }));
 
 vi.mock('@clerk/nextjs/server', () => ({ auth: async () => ({ userId: 'clerk_1' }) }));
-vi.mock('@koora/db', () => ({ prisma: db }));
+// The metric registry reads the shared dimension list (F3.3) when it loads.
+vi.mock('@koora/db', async () => ({
+  ...(await vi.importActual<typeof import('@koora/db/src/dimensions')>('@koora/db/src/dimensions')),
+  prisma: db,
+}));
 vi.mock('@koora/agent', () => ({ VersionError: class extends Error {} }));
 vi.mock('@koora/analytics', async () => {
   const actual = await vi.importActual<typeof import('@koora/analytics')>('@koora/analytics');

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { AUTONOMY_INFO, AUTONOMY_LEVELS, autonomyRank, type AutonomyLevel } from '@koora/agent/autonomy';
+import { DimensionsSection } from '@/components/settings/DimensionsSection';
 
 interface AutonomyState {
   level: AutonomyLevel;
@@ -163,6 +164,8 @@ export default function SettingsPage() {
       <DigestSection onError={setError} />
 
       <MetricsSection onError={setError} />
+
+      <DimensionsSection onError={setError} />
 
       <TasksSection
         enabled={autonomy.level === 'SCHEDULED'}

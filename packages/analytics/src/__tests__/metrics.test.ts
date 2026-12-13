@@ -30,7 +30,7 @@ describe('executeMetric validation (no database needed)', () => {
     ['a ratio whose top aggregation does not fit', { field: 'employee.count', aggregation: 'ratio', measure: 'sum', denominator: { field: 'employee.count' } }, /not supported/],
     ['a denominator filter on another model', { field: 'employee.count', aggregation: 'ratio', denominator: { field: 'employee.count', filters: [{ field: 'offer.status', operator: 'equals', value: 'ACCEPTED' }] } }, /Invalid denominator filter/],
     ['a denominator date field on another model', { field: 'employee.count', aggregation: 'ratio', denominator: { field: 'employee.count', dateField: 'offer.extendedAt' } }, /Invalid denominator date field/],
-    ['a breakdown of a ratio across two datasets', { field: 'application.count', aggregation: 'ratio', groupBy: 'application.status', denominator: { field: 'pipelineRole.count' } }, /cannot be broken down/],
+    ['a breakdown of a ratio across two datasets', { field: 'application.count', aggregation: 'ratio', groupBy: 'application.status', denominator: { field: 'pipelineRole.count' } }, /only be broken down by a shared dimension/],
     ['a distinct count of a field that cannot be grouped', { field: 'employee.startDate', aggregation: 'distinct_count' }, /not supported/],
     ['a previous-period comparison over all time', { field: 'employee.count', aggregation: 'count', dateField: 'employee.startDate', dateWindow: 'all_time', comparison: { type: 'previous_period' } }, /requires a dateWindow/],
   ])('rejects %s', async (_name, config, message) => {

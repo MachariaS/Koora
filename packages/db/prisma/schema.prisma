@@ -106,6 +106,8 @@ model Organisation {
   fieldDefinitions  FieldDefinition[]
   datasets          Dataset[]
   datasetRows       DatasetRow[]
+  dimensionLinks    DimensionLink[]
+  dimensionAliases  DimensionAlias[]
 
   /// Autonomy a member gets until they choose their own (F2.3).
   defaultAutonomy AutonomyLevel @default(ASK_FIRST)
@@ -614,4 +616,40 @@ model DatasetRow {
 
   @@index([organisationId, datasetId])
   @@index([dataSourceId])
+}
+
+/// A field that carries a shared dimension (F3.3), e.g. a dataset's "Clinic"
+/// column is the organisation's location. Metrics on two datasets can then be
+/// broken down together by that dimension. Built-in links (employee
+/// department and location, role department) live in code, not here.
+model DimensionLink {
+  id             String   @id @default(cuid())
+  organisationId String
+  /// department | location | month | employee | manager
+  dimension      String
+  /// A metric field key, e.g. "ds_clinic_visits.attr.clinic".
+  fieldKey       String
+  createdAt      DateTime @default(now())
+
+  organisation Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+
+  @@unique([organisationId, fieldKey])
+  @@index([organisationId, dimension])
+}
+
+/// Another spelling of a dimension value (F3.3): "Kiambu Rd" is "Kiambu Road".
+model DimensionAlias {
+  id             String   @id @default(cuid())
+  organisationId String
+  dimension      String
+  /// As the user typed it.
+  alias          String
+  /// Normalised for matching: lower case, punctuation and extra spaces removed.
+  aliasKey       String
+  canonical      String
+  createdAt      DateTime @default(now())
+
+  organisation Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+
+  @@unique([organisationId, dimension, aliasKey])
 }

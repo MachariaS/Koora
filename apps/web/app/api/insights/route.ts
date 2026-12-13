@@ -92,6 +92,7 @@ function describeMetricConfig(config: MetricConfig, fields: MetricFieldRegistry)
   if (config.groupBy) {
     desc += `, grouped by ${(fields[config.groupBy]?.label ?? config.groupBy).toLowerCase()}`;
   }
+  if (config.dimension) desc += `, grouped by ${config.dimension} (a dimension shared across datasets)`;
   if (config.dateField && config.dateWindow) {
     const windowLabel = DATE_WINDOW_LABELS[config.dateWindow] ?? config.dateWindow;
     desc += `, over ${windowLabel.toLowerCase()} (based on ${(fields[config.dateField]?.label ?? config.dateField).toLowerCase()})`;
@@ -153,7 +154,7 @@ async function getDeptBreakdown(
   config: MetricConfig,
   fields: MetricFieldRegistry,
 ): Promise<MetricResult['breakdown']> {
-  if (config.groupBy) return undefined;
+  if (config.groupBy || config.dimension) return undefined;
 
   const model = fields[config.field]?.model;
   const deptField = model === 'employee' ? 'employee.department' : model === 'pipelineRole' ? 'pipelineRole.department' : undefined;
@@ -248,6 +249,7 @@ function buildSuggestSystemPrompt(fields: MetricFieldRegistry): string {
       const bits = [`${key} — ${field.label} (${modelLabelFor(field.model, fields)})`];
       if (field.aggregations.length) bits.push(`aggregations: ${field.aggregations.join(', ')}`);
       if (field.groupable) bits.push('groupable');
+      if (field.dimension) bits.push(`shared dimension: ${field.dimension}`);
       if (field.filterable) bits.push('filterable');
       if (field.enumValues && !field.attribute) bits.push(`values: ${field.enumValues.join(', ')}`);
       return `- ${bits.join('; ')}`;
@@ -266,6 +268,7 @@ Respond with ONLY a single JSON object — no markdown, no commentary, no code f
   "filters": [{ "field": string, "operator": "equals" | "not_equals" | "in" | "not_in" | "contains" | "greater_than" | "less_than" | "between" | "is_null" | "is_not_null", "value"?: string | number | (string | number)[] }],
   "rateFilters": [ /* same shape as filters — ONLY used when aggregation is "rate", to define the numerator */ ],
   "groupBy"?: string,
+  "dimension"?: "department" | "location" | "month" | "employee" | "manager",
   "dateField"?: string,
   "dateWindow"?: "last_7" | "last_30" | "last_90" | "last_365" | "this_year" | "all_time",
   // ONLY when aggregation is "ratio": the top is "field" + "filters" aggregated by "measure"; the bottom is "denominator".
@@ -283,7 +286,8 @@ Rules:
 - Only use "rate" with "rateFilters" to express a percentage of one dataset (e.g. "% of offers accepted"). Never compute percentages manually.
 - Use "ratio" to divide one number by another, including across datasets (e.g. "applications per open role"). Its "denominator" filters and dateField belong to the denominator field's model. For a rate over a period such as yearly attrition, window the top with "dateField"/"dateWindow" and leave the denominator's dateField out; set "percent": true.
 - "distinct_count" counts different values of a groupable field (e.g. "how many departments").
-- A ratio across two datasets cannot have "groupBy".
+- "dimension" breaks down by a shared dimension instead of "groupBy" (never both): each model groups by its own field marked "shared dimension". Use it to break down a ratio across two datasets, e.g. visits per clinician by location; both models need a field with that dimension.
+- A ratio across two datasets cannot have "groupBy"; use "dimension" if both have one.
 - For fields with listed "values", filter values must match one of those values exactly.
 - Always include "filters" and "rateFilters" as arrays, even if empty.
 - If the request is ambiguous, make the most reasonable choice and reflect it in "title".`;

@@ -7,7 +7,11 @@ const db = vi.hoisted(() => ({
 }));
 
 vi.mock('@clerk/nextjs/server', () => ({ auth: async () => ({ userId: 'clerk_1' }) }));
-vi.mock('@koora/db', () => ({ prisma: db }));
+// The metric registry reads the shared dimension list (F3.3) when it loads.
+vi.mock('@koora/db', async () => ({
+  ...(await vi.importActual<typeof import('@koora/db/src/dimensions')>('@koora/db/src/dimensions')),
+  prisma: db,
+}));
 vi.mock('@koora/connectors', () => ({
   isSyncableKind: (k: string) => ['GREENHOUSE', 'GOOGLE_SHEETS', 'AIRTABLE'].includes(k),
   nextSyncTime: (s: { frequency: string }) => (s.frequency === 'MANUAL' ? null : new Date('2026-05-14T02:00:00Z')),

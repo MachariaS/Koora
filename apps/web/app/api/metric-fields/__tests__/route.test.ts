@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { db, analytics } = vi.hoisted(() => ({
   db: { user: { findUnique: vi.fn() } },
-  analytics: { getCustomMetricFields: vi.fn() },
+  analytics: { getCustomMetricFields: vi.fn(), BUILTIN_DIMENSION_LINKS: { 'employee.location': 'location' } },
 }));
 
 vi.mock('@clerk/nextjs/server', () => ({ auth: async () => ({ userId: 'clerk_1' }) }));
@@ -18,10 +18,10 @@ beforeEach(() => {
 });
 
 describe('GET /api/metric-fields', () => {
-  it('lists the caller organisation’s custom fields', async () => {
+  it('lists the caller organisation’s custom fields and the built-in dimensions', async () => {
     const fields = { 'employee.attr.cost_centre': { label: 'Cost centre', model: 'employee' } };
     analytics.getCustomMetricFields.mockResolvedValue(fields);
-    expect(await (await GET()).json()).toEqual({ fields });
+    expect(await (await GET()).json()).toEqual({ fields, builtinDimensions: { 'employee.location': 'location' } });
     expect(analytics.getCustomMetricFields).toHaveBeenCalledWith('org1');
   });
 

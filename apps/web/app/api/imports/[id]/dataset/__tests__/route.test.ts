@@ -7,6 +7,7 @@ const { db, queue } = vi.hoisted(() => ({
     importRun: { findUnique: vi.fn(), update: vi.fn() },
     dataSource: { update: vi.fn() },
     dataset: { findFirst: vi.fn(), findMany: vi.fn(), create: vi.fn() },
+    dimensionLink: { findMany: vi.fn(), createMany: vi.fn() },
   },
   queue: { add: vi.fn() },
 }));
@@ -16,7 +17,8 @@ vi.mock('@clerk/nextjs/server', () => ({ auth: async () => authed }));
 vi.mock('@koora/db', async () => {
   const fields = await vi.importActual<typeof import('@koora/db/src/customFields')>('@koora/db/src/customFields');
   const datasets = await vi.importActual<typeof import('@koora/db/src/datasets')>('@koora/db/src/datasets');
-  return { ...fields, ...datasets, prisma: db };
+  const dimensions = await vi.importActual<typeof import('@koora/db/src/dimensions')>('@koora/db/src/dimensions');
+  return { ...fields, ...datasets, ...dimensions, prisma: db };
 });
 vi.mock('@/lib/queues', () => ({ getImportQueue: () => queue, IMPORT_JOB_OPTIONS: {} }));
 
@@ -51,10 +53,49 @@ beforeEach(() => {
     dataSource: { id: 'src1', organisationId: 'org1' },
   });
   db.dataset.findMany.mockResolvedValue([]);
+  db.dimensionLink.findMany.mockResolvedValue([]);
   db.dataset.create.mockImplementation(async ({ data }: { data: object }) => ({ id: 'set1', ...data }));
 });
 
 describe('POST /api/imports/[id]/dataset', () => {
+  const withDimensions = (dims: Record<string, string>) =>
+    COLUMNS.map((c) => ({ ...c, ...(dims[c.sourceField] ? { dimension: dims[c.sourceField] } : {}) }));
+
+  it('links the columns chosen as shared dimensions (F3.3)', async () => {
+    const res = await POST(post(body({ columns: withDimensions({ Month: 'month', Clinic: 'location' }) })), params);
+    expect(res.status).toBe(200);
+    expect(db.dimensionLink.createMany).toHaveBeenCalledWith({
+      data: [
+        { organisationId: 'org1', dimension: 'month', fieldKey: 'ds_clinic_visits.attr.month' },
+        { organisationId: 'org1', dimension: 'location', fieldKey: 'ds_clinic_visits.attr.clinic' },
+      ],
+      skipDuplicates: true,
+    });
+    // Datasets of other organisations are never looked at.
+    expect(db.dimensionLink.findMany.mock.calls[0]![0].where.organisationId).toBe('org1');
+  });
+
+  it('keeps the dimensions an existing dataset already has', async () => {
+    db.dataset.findFirst.mockResolvedValue({ id: 'set9', key: 'ds_visits', name: 'Visits' });
+    db.dimensionLink.findMany.mockResolvedValue([{ dimension: 'location' }]);
+    await POST(post(body({ datasetId: 'set9', columns: withDimensions({ Month: 'month', Clinic: 'location' }) })), params);
+    expect(db.dimensionLink.createMany).toHaveBeenCalledWith({
+      data: [{ organisationId: 'org1', dimension: 'month', fieldKey: 'ds_visits.attr.month' }],
+      skipDuplicates: true,
+    });
+  });
+
+  it('refuses a dimension on the wrong type, twice, or unknown', async () => {
+    expect((await POST(post(body({ columns: withDimensions({ Visits: 'location' }) })), params)).status).toBe(422);
+    expect((await POST(post(body({ columns: withDimensions({ Clinic: 'month' }) })), params)).status).toBe(422);
+    const twice = withDimensions({ Month: 'location', Clinic: 'location' }).map((c) => (c.sourceField === 'Month' ? { ...c, type: 'string' } : c));
+    const res = await POST(post(body({ timeColumn: null, columns: twice })), params);
+    expect(res.status).toBe(422);
+    expect((await res.json()).error).toBe('Choose one column as the location.');
+    expect((await POST(post(body({ columns: withDimensions({ Clinic: 'planet' }) })), params)).status).toBe(422);
+    expect(db.dimensionLink.createMany).not.toHaveBeenCalled();
+  });
+
   it('creates a dataset, saves the target and queues the import', async () => {
     const res = await POST(post(body()), params);
     expect(res.status).toBe(200);

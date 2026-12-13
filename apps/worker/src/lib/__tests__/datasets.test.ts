@@ -74,6 +74,12 @@ describe('dataset drafts', () => {
     expect(byField.Diagnosis?.sensitiveCategory).toBe('health');
   });
 
+  it('proposes shared dimensions, one column each, never for health data (F3.3)', () => {
+    const draft = draftDataset('clinic_visits.csv', ['Month', 'Clinic', 'Branch', 'Visits', 'Diagnosis'], rows.map((r) => ({ ...r, Branch: r.Clinic })));
+    const dims = Object.fromEntries(draft.columns.map((c) => [c.sourceField, c.dimension]));
+    expect(dims).toEqual({ Month: 'month', Clinic: 'location', Branch: null, Visits: null, Diagnosis: null });
+  });
+
   it('treats xlsx serials in a time-named column as dates', () => {
     const draft = draftDataset('x.xlsx', ['Date', 'Sales'], [{ Date: 45658, Sales: 3 }, { Date: 45689, Sales: 4 }]);
     expect(draft.columns[0]).toMatchObject({ type: 'date' });

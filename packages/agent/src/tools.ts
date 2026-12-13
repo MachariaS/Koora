@@ -201,7 +201,7 @@ export function buildTools(ctx: AgentContext): LoopTool[] {
 
     defineTool(
       'describe_fields',
-      'Describes the fields a custom metric can measure, filter, group and date by. Use before building a metricConfig.',
+      'Describes the fields a custom metric can measure, filter, group and date by. Use before building a metricConfig. A field with sharedDimension can be broken down with metricConfig.dimension, which also joins a ratio across two datasets.',
       z.object({
         model: z
           .string()
@@ -222,6 +222,7 @@ export function buildTools(ctx: AgentContext): LoopTool[] {
             ...(f.grain ? { timeColumn: true, grain: f.grain } : {}),
             aggregations: f.aggregations,
             groupable: f.groupable,
+            ...(f.dimension ? { sharedDimension: f.dimension } : {}),
             filterable: f.filterable,
             ...(f.attribute ? { custom: true } : f.enumValues ? { values: f.enumValues } : {}),
           })),
@@ -276,7 +277,7 @@ export function buildTools(ctx: AgentContext): LoopTool[] {
         const config: MetricConfig = {
           ...base,
           ...(args.filters ? { filters: [...base.filters, ...args.filters] } : {}),
-          ...(args.groupBy ? { groupBy: args.groupBy } : {}),
+          ...(args.groupBy ? { groupBy: args.groupBy, dimension: undefined } : {}),
           ...(args.dateField ? { dateField: args.dateField } : {}),
           ...(args.dateWindow ? { dateWindow: args.dateWindow } : {}),
         };

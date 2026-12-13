@@ -16,6 +16,7 @@ import {
   isDatasetGrain,
   parsePeriod,
   sensitiveCategoryOf,
+  suggestDimension,
   type DatasetDraft,
   type DatasetDraftColumn,
 } from '@koora/db';
@@ -45,6 +46,24 @@ function valuesOf(rows: Row[], col: string): string[] {
   return rows.map((r) => r[col]).filter((v) => v != null && String(v).trim() !== '').map((v) => String(v));
 }
 
+/**
+ * Proposes the shared dimension each column carries (F3.3), at most one column
+ * per dimension: the time column is the month, and names such as "Clinic" or
+ * "Dept" suggest the rest. Pure; the person confirms on the mapping page.
+ */
+export function assignDimensions(draft: DatasetDraft): DatasetDraft {
+  const taken = new Set<string>();
+  for (const c of draft.columns) {
+    c.dimension = null;
+    if (c.sensitiveCategory) continue;
+    const d = c.sourceField === draft.timeColumn ? 'month' : suggestDimension(c.sourceField, c.type);
+    if (!d || (d === 'month' && c.sourceField !== draft.timeColumn) || taken.has(d)) continue;
+    taken.add(d);
+    c.dimension = d;
+  }
+  return draft;
+}
+
 /** A dataset proposal from rules alone. Pure. */
 export function draftDataset(fileName: string, columns: string[], rows: Row[]): DatasetDraft {
   const used = new Set<string>();
@@ -66,14 +85,14 @@ export function draftDataset(fileName: string, columns: string[], rows: Row[]): 
   const time = dates.find((c) => TIME_NAMES.test(c.sourceField.trim())) ?? dates[0] ?? null;
   const parsed = time ? valuesOf(rows, time.sourceField).map(readPeriod).filter((d): d is Date => d !== null) : [];
 
-  return {
+  return assignDimensions({
     name: datasetNameFor(fileName),
     description: null,
     timeColumn: time?.sourceField ?? null,
     grain: inferGrain(parsed),
     columns: draftColumns,
     aiSuggested: false,
-  };
+  });
 }
 
 const TOKEN = /\[[A-Z]+_\d+\]/;
@@ -99,6 +118,7 @@ export async function suggestDataset(params: {
     columns: open.map((c) => ({ name: c.sourceField, type: c.type, sampleValues: valuesOf(params.rows, c.sourceField).slice(0, 3) })),
   });
   if (!advice) return draft;
+  draft.aiSuggested = true;
 
   const name = cleanText(advice.name, 60);
   if (name) draft.name = name;
@@ -115,6 +135,6 @@ export async function suggestDataset(params: {
   else if (open.some((c) => c.sourceField === advice.timeColumn && c.type === 'date')) draft.timeColumn = advice.timeColumn!;
   if (draft.timeColumn && !draft.columns.some((c) => c.sourceField === draft.timeColumn && c.type === 'date')) draft.timeColumn = null;
   if (isDatasetGrain(advice.grain)) draft.grain = advice.grain;
-  draft.aiSuggested = true;
-  return draft;
+  // The AI may have changed types or the time column, so dimensions are proposed again.
+  return assignDimensions(draft);
 }

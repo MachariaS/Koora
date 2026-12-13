@@ -58,6 +58,22 @@ export const confirmMappingsSchema = z.object({
 });
 
 /** Import a file as a custom dataset (F3.2): a new one, or rows added to an existing one. */
+// Mirrors DIMENSIONS in @koora/db, which this file cannot import (it runs in the browser too).
+export const dimensionSchema = z.enum(['department', 'location', 'month', 'employee', 'manager']);
+
+/** Links a field to a shared dimension, or says one spelling of a value means another (F3.3). */
+export const dimensionWriteSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('link'), dimension: dimensionSchema, fieldKey: z.string().min(1).max(200) }).strict(),
+  z
+    .object({
+      kind: z.literal('alias'),
+      dimension: dimensionSchema,
+      alias: z.string().trim().min(1, 'Enter the spelling to match.').max(120),
+      canonical: z.string().trim().min(1, 'Enter the value it means.').max(120),
+    })
+    .strict(),
+]);
+
 export const datasetImportSchema = z
   .object({
     datasetId: z.string().min(1).max(40).optional(),
@@ -72,6 +88,8 @@ export const datasetImportSchema = z
           label: z.string().trim().min(1).max(80),
           type: z.enum(['string', 'number', 'date', 'enum']),
           include: z.boolean(),
+          /** The shared dimension this column carries (F3.3). */
+          dimension: dimensionSchema.nullable().optional(),
         }),
       )
       .min(1)
