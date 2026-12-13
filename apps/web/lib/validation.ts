@@ -99,6 +99,36 @@ export const datasetImportSchema = z
 
 // ── Helper ────────────────────────────────────────────────────────────────────
 
+// ── Direct uploads (F3.8) ──────────────────────────────────────────────────────
+
+const importFileName = z
+  .string()
+  .trim()
+  .min(1, 'fileName is required.')
+  .max(200)
+  .refine((n) => /\.(csv|xlsx)$/i.test(n), 'Only .csv and .xlsx files are accepted.');
+
+/** Content types browsers give CSV and Excel files (Windows reports CSV as an Excel type). */
+export const UPLOAD_CONTENT_TYPES = [
+  'text/csv',
+  'text/plain',
+  'application/csv',
+  'application/vnd.ms-excel',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  'application/octet-stream',
+] as const;
+
+export const uploadUrlSchema = z.object({
+  fileName: importFileName,
+  size: z.number().int().positive('The file is empty.'),
+  contentType: z.enum(UPLOAD_CONTENT_TYPES, { errorMap: () => ({ message: 'Only .csv and .xlsx files are accepted.' }) }),
+});
+
+export const uploadCompleteSchema = z.object({
+  fileKey: z.string().min(1).max(400),
+  fileName: importFileName,
+});
+
 export async function parseBody<T extends z.ZodTypeAny>(
   request: Request,
   schema: T,

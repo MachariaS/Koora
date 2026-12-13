@@ -24,6 +24,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Privacy policy: Gemini row and AI section updated to describe the redaction.
 
 ### Added
+- Large uploads (F3.8). CSV files up to 50 MB and Excel files up to 10 MB go from the browser
+  straight to storage with a short-lived signed URL, with upload progress, instead of through the
+  app's 4 MB limit.
 - Edit a mapping after import (F3.5). "Edit mapping" on the data sources page changes the column
   mapping of an upload, Google Sheet or Airtable source and reads its data again, updating the
   people already imported in place. Undo puts the previous mapping back.

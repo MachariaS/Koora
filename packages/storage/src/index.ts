@@ -1,7 +1,8 @@
 import { randomUUID } from 'crypto';
 import { mkdir, readFile, writeFile } from 'fs/promises';
 import { join } from 'path';
-import { S3Client, GetObjectCommand, PutObjectCommand } from '@aws-sdk/client-s3';
+import { S3Client, GetObjectCommand, HeadObjectCommand, PutObjectCommand } from '@aws-sdk/client-s3';
+import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 
 // ── Import file storage ─────────────────────────────────────────────────────
 //
@@ -64,4 +65,74 @@ export async function readImportFile(key: string): Promise<Buffer> {
   }
 
   return readFile(join(LOCAL_DIR, key));
+}
+
+// ── Direct uploads (F3.8) ───────────────────────────────────────────────────
+//
+// Vercel caps request bodies at 4.5 MB, so larger files go from the browser
+// straight to the bucket with a short-lived signed PUT. The signature covers
+// the declared size and type, so the bucket refuses any other body. Keys sit
+// under the organisation's prefix, so finishing an upload can check that the
+// file belongs to the caller.
+
+/** Largest import file accepted, uploaded directly or not. */
+export const MAX_IMPORT_BYTES = 50 * 1024 * 1024;
+/**
+ * Largest Excel file. The worker reads a whole workbook into memory: a 15 MB
+ * .xlsx (120k rows) peaked near 575 MB, over a 512 MB worker, while a 50 MB
+ * CSV (330k rows) peaked near 520 MB.
+ */
+export const MAX_XLSX_BYTES = 10 * 1024 * 1024;
+
+/** The size limit for a file of this name. */
+export function maxImportBytes(fileName: string): number {
+  return /\.xlsx$/i.test(fileName) ? MAX_XLSX_BYTES : MAX_IMPORT_BYTES;
+}
+/** Largest file the web app accepts in a request body (Vercel's limit is 4.5 MB). */
+export const MAX_PROXIED_BYTES = 4 * 1024 * 1024;
+const UPLOAD_URL_SECONDS = 15 * 60;
+
+/** True when files can go straight to the bucket; the local driver has no URL to sign. */
+export function directUploadsAvailable(): boolean {
+  return driver() === 's3';
+}
+
+const uploadPrefix = (organisationId: string) => `uploads/${organisationId}/`;
+
+/** Whether a key was issued to this organisation by `createUploadUrl`. */
+export function isOrganisationUploadKey(organisationId: string, key: string): boolean {
+  return key.startsWith(uploadPrefix(organisationId)) && !key.includes('..');
+}
+
+/** A signed URL the browser PUTs the file to, and the key to finish the import with. */
+export async function createUploadUrl(
+  organisationId: string,
+  fileName: string,
+  size: number,
+  contentType: string,
+): Promise<{ key: string; url: string; expiresInSeconds: number }> {
+  const key = `${uploadPrefix(organisationId)}${Date.now()}-${randomUUID()}-${sanitizeFileName(fileName)}`;
+  const url = await getSignedUrl(
+    getS3Client(),
+    new PutObjectCommand({ Bucket: bucket(), Key: key, ContentLength: size, ContentType: contentType }),
+    { expiresIn: UPLOAD_URL_SECONDS, signableHeaders: new Set(['content-length', 'content-type']) },
+  );
+  return { key, url, expiresInSeconds: UPLOAD_URL_SECONDS };
+}
+
+/** The stored size of an uploaded file, or null when there is none. */
+export async function importFileSize(key: string): Promise<number | null> {
+  if (driver() === 's3') {
+    try {
+      const head = await getS3Client().send(new HeadObjectCommand({ Bucket: bucket(), Key: key }));
+      return head.ContentLength ?? null;
+    } catch {
+      return null;
+    }
+  }
+  try {
+    return (await readFile(join(LOCAL_DIR, key))).length;
+  } catch {
+    return null;
+  }
 }

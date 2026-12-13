@@ -147,6 +147,18 @@ heroku logs --tail -a koora-worker        # look for "[worker] started"
 1. Cloudflare → R2 → **Create bucket** `koora-imports`.
 2. R2 → **Manage API tokens** → create a token with *Object Read & Write* on that bucket.
 3. Note the Access Key ID, Secret Access Key, and the account endpoint `https://<account-id>.r2.cloudflarestorage.com`.
+4. R2 → `koora-imports` → **Settings** → **CORS policy** → add the policy below. Browsers upload files straight to the bucket with a signed URL (F3.8), and without it every upload fails with a CORS error in the browser console. Add any other origin the app is served from, such as a custom preview domain.
+
+   ```json
+   [
+     {
+       "AllowedOrigins": ["https://koorahr.me", "http://localhost:3000"],
+       "AllowedMethods": ["PUT"],
+       "AllowedHeaders": ["content-type"],
+       "MaxAgeSeconds": 3600
+     }
+   ]
+   ```
 
 ### 5. Vercel: web app
 1. **Add New Project** → import `MachariaS/Koora`.
@@ -339,7 +351,7 @@ has a waiting invite, so the sign-up link itself is not secret.
 ## Things to know
 
 - **Heroku Postgres credentials can rotate** during Heroku maintenance. Heroku updates its own `DATABASE_URL` automatically, but **Vercel's copy does not update**. If the web app suddenly can't reach the database, copy the new URL into Vercel and redeploy.
-- **Upload limit is 4 MB.** Vercel rejects request bodies over 4.5 MB. Bigger files need direct-to-R2 (presigned) uploads, which aren't built yet.
+- **Upload limits: 50 MB for CSV, 10 MB for Excel.** Files go from the browser straight to R2 with a signed URL that is valid for 15 minutes and bound to the file's size and type, so Vercel's 4.5 MB body limit no longer applies. The bucket needs the CORS policy in step 4 of the R2 setup. Excel is capped lower because the worker reads a whole workbook into memory: a 15 MB workbook peaked near 575 MB, over the Eco dyno's 512 MB. Locally, with `STORAGE_DRIVER=local`, uploads still go through the app and are limited to 4 MB.
 - **20-connection limits** on Postgres Essential-0 and Key-Value Mini. `connection_limit=3` in Vercel's `DATABASE_URL` keeps serverless functions from using them all up.
 - **Eco hours:** a worker running 24/7 uses about 730 of the 1,000 shared Eco hours per month. If you run a second Eco app, move the worker to a Basic dyno ($7).
 - **AWS later:** the same root `Dockerfile` runs on ECS Fargate (`docker build -t koora-worker .`). Switch from R2 to S3 by leaving `S3_ENDPOINT` empty.

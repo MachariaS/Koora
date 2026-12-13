@@ -116,7 +116,8 @@ function Modal({ onClose, children }: { onClose: () => void; children: React.Rea
 // MIME types as well as extensions: Safari's picker can refuse files that
 // only match by extension.
 const ACCEPTED = '.csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
-const MAX_BYTES = 4 * 1024 * 1024; // must match the upload API route
+// Must match MAX_IMPORT_BYTES and MAX_XLSX_BYTES in @koora/storage (F3.8).
+const MAX_BYTES = { csv: 50 * 1024 * 1024, xlsx: 10 * 1024 * 1024 };
 
 function CsvModal({ onClose, onSuccess }: { onClose: () => void; onSuccess: () => void }) {
   const router = useRouter();
@@ -129,32 +130,70 @@ function CsvModal({ onClose, onSuccess }: { onClose: () => void; onSuccess: () =
   function pick(f: File) {
     const ext = f.name.split('.').pop()?.toLowerCase();
     if (ext !== 'csv' && ext !== 'xlsx') { setError('Only .csv and .xlsx files.'); return; }
-    if (f.size > MAX_BYTES) { setError('File exceeds 4 MB.'); return; }
+    if (f.size > MAX_BYTES[ext]) {
+      setError(ext === 'xlsx' ? 'Excel files can be at most 10 MB. Save it as CSV to import up to 50 MB.' : 'File exceeds 50 MB.');
+      return;
+    }
     setFile(f); setError(null);
   }
 
-  function upload() {
+  /** Sends a body with upload progress; resolves with the status and response text. */
+  function send(method: string, url: string, body: XMLHttpRequestBodyInit, headers: Record<string, string> = {}) {
+    return new Promise<{ status: number; text: string }>((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.upload.addEventListener('progress', (e) => {
+        if (e.lengthComputable) setProgress(Math.round((e.loaded / e.total) * 100));
+      });
+      xhr.addEventListener('load', () => resolve({ status: xhr.status, text: xhr.responseText }));
+      xhr.addEventListener('error', () => reject(new Error('Network error.')));
+      xhr.open(method, url);
+      for (const [k, v] of Object.entries(headers)) xhr.setRequestHeader(k, v);
+      xhr.send(body);
+    });
+  }
+
+  const errorOf = (text: string, fallback: string) => {
+    try { return (JSON.parse(text) as { error?: string }).error ?? fallback; } catch { return fallback; }
+  };
+
+  /**
+   * Files go straight to storage with a signed URL (F3.8), then the import is
+   * started; without a bucket (local development) they post to the app.
+   */
+  async function upload() {
     if (!file) return;
     setUploading(true); setError(null); setProgress(0);
-    const fd = new FormData(); fd.append('file', file);
-    const xhr = new XMLHttpRequest();
-    xhr.upload.addEventListener('progress', (e) => {
-      if (e.lengthComputable) setProgress(Math.round((e.loaded / e.total) * 100));
-    });
-    xhr.addEventListener('load', () => {
-      setUploading(false);
-      if (xhr.status >= 200 && xhr.status < 300) {
-        const d = JSON.parse(xhr.responseText) as { importRunId: string };
-        onSuccess();
-        router.push(`/imports/${d.importRunId}/map`);
+    try {
+      const contentType = file.type || 'application/octet-stream';
+      const ticket = await fetch('/api/imports/upload-url', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ fileName: file.name, size: file.size, contentType }),
+      });
+      const t = (await ticket.json().catch(() => ({}))) as { error?: string; direct?: boolean; uploadUrl?: string; fileKey?: string };
+      if (!ticket.ok) throw new Error(t.error ?? 'Upload failed.');
+
+      let result: { status: number; text: string };
+      if (t.direct && t.uploadUrl && t.fileKey) {
+        const put = await send('PUT', t.uploadUrl, file, { 'Content-Type': contentType });
+        if (put.status < 200 || put.status >= 300) throw new Error('Upload to storage failed. Try again.');
+        result = await send('POST', '/api/imports/upload/complete', JSON.stringify({ fileKey: t.fileKey, fileName: file.name }), {
+          'Content-Type': 'application/json',
+        });
       } else {
-        try { setError((JSON.parse(xhr.responseText) as { error?: string }).error ?? 'Upload failed.'); }
-        catch { setError('Upload failed.'); }
+        const fd = new FormData(); fd.append('file', file);
+        result = await send('POST', '/api/imports/upload', fd);
       }
-    });
-    xhr.addEventListener('error', () => { setUploading(false); setError('Network error.'); });
-    xhr.open('POST', '/api/imports/upload');
-    xhr.send(fd);
+      if (result.status < 200 || result.status >= 300) throw new Error(errorOf(result.text, 'Upload failed.'));
+
+      const d = JSON.parse(result.text) as { importRunId: string };
+      onSuccess();
+      router.push(`/imports/${d.importRunId}/map`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Upload failed.');
+    } finally {
+      setUploading(false);
+    }
   }
 
   return (
@@ -170,7 +209,7 @@ function CsvModal({ onClose, onSuccess }: { onClose: () => void; onSuccess: () =
         </svg>
         {file
           ? <p className="text-sm font-medium text-neutral-300">{file.name}</p>
-          : <p className="text-sm text-neutral-500">Click to browse · .csv or .xlsx</p>}
+          : <p className="text-sm text-neutral-500">Click to browse · .csv up to 50 MB or .xlsx up to 10 MB</p>}
         <input ref={inputRef} type="file" accept={ACCEPTED} className="hidden"
           onChange={(e) => { const f = e.target.files?.[0]; if (f) pick(f); }} />
       </div>

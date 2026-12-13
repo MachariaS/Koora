@@ -10,7 +10,7 @@ Koora is a people analytics platform for HR teams and leadership at small and mi
 
 ## What's live
 
-- **Data sources:** CSV/XLSX upload (up to 4 MB), Google Sheets, Greenhouse, Airtable. Rename, download as CSV, sync, or delete any source.
+- **Data sources:** CSV upload up to 50 MB and Excel up to 10 MB, straight to storage, Google Sheets, Greenhouse, Airtable. Rename, download as CSV, sync, or delete any source.
 - **Import pipeline:** column detection → AI-suggested mapping → review → background import with a per-row error log.
 - **Dashboards:** KPIs (headcount, hires, attrition, time to fill, offer acceptance), charts, drag-and-resize canvas, templates, date filters, Custom Metric Cards.
 - **AI:** Ask Koora chat, Explain/Suggest on metric cards, AI column mapping, weekly anomaly scan.

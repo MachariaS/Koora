@@ -1,14 +1,14 @@
 import { auth } from '@clerk/nextjs/server';
 import { NextRequest, NextResponse } from 'next/server';
 import { extname } from 'path';
-import { prisma, recordActivation } from '@koora/db';
-import { saveImportFile } from '@koora/storage';
-import { getImportQueue, IMPORT_JOB_OPTIONS } from '@/lib/queues';
+import { prisma } from '@koora/db';
+import { MAX_PROXIED_BYTES, saveImportFile } from '@koora/storage';
 import { requireManager } from '@/lib/agent/session';
+import { startFileImport } from '@/lib/imports';
 
 // Vercel rejects request bodies over 4.5 MB before they reach this route, so
-// cap below that. Larger files need direct-to-bucket (presigned) uploads.
-const MAX_BYTES = 4 * 1024 * 1024; // 4 MB
+// cap below that. Larger files go straight to the bucket (upload-url, F3.8).
+const MAX_BYTES = MAX_PROXIED_BYTES;
 const ALLOWED_EXT = new Set(['.csv', '.xlsx']);
 
 export async function POST(request: NextRequest) {
@@ -56,37 +56,5 @@ export async function POST(request: NextRequest) {
   }
 
   const fileKey = await saveImportFile(file.name, Buffer.from(await file.arrayBuffer()));
-
-  // One DataSource per file upload (different schemas → different sources)
-  const dataSource = await prisma.dataSource.create({
-    data: {
-      organisationId,
-      name: file.name,
-      kind: 'CSV',
-      status: 'PENDING',
-    },
-  });
-  await recordActivation(prisma, organisationId, 'SOURCE_CONNECTED');
-
-  const importRun = await prisma.importRun.create({
-    data: {
-      dataSourceId: dataSource.id,
-      status: 'QUEUED',
-      startedAt: new Date(),
-      metadata: {
-        fileName: file.name,
-        fileSize: file.size,
-        fileKey,
-        ext: ext.slice(1), // 'csv' | 'xlsx'
-      },
-    },
-  });
-
-  await getImportQueue().add(
-    'parse-import',
-    { importRunId: importRun.id, fileKey, organisationId },
-    IMPORT_JOB_OPTIONS,
-  );
-
-  return NextResponse.json({ importRunId: importRun.id });
+  return NextResponse.json(await startFileImport({ organisationId, fileName: file.name, fileSize: file.size, fileKey }));
 }
