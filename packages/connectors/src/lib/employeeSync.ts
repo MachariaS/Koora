@@ -1,5 +1,6 @@
 import { Prisma, type DataSource, type PrismaClient } from '@prisma/client';
 import { buildAttributes, ensureFieldDefinitions, recordEnumValues } from '@koora/db/src/customFields';
+import { employeeMatcherFor, saveEmployeeRow } from '@koora/db/src/employeeMatch';
 import type { SyncResult } from '../types';
 
 export type RawRow = Record<string, string>;
@@ -54,6 +55,9 @@ export async function syncEmployeeRows(
   const customValues: Array<Record<string, string | number> | undefined> = [];
 
   const formatRowLabel = options.formatRowLabel ?? ((index: number) => `Row ${index + 1}`);
+  // Rows update the people this source already holds (by ID, email, then name), so a sheet
+  // without an ID column, or a changed mapping (F3.5), never adds everyone twice.
+  const matcher = await employeeMatcherFor(prisma, dataSource.id);
 
   let rowsSynced = 0;
   let rowsFailed = 0;
@@ -91,15 +95,7 @@ export async function syncEmployeeRows(
 
       const externalId = get(row, 'externalId')?.trim() || options.fallbackExternalId?.(row, i);
 
-      if (externalId) {
-        await prisma.employee.upsert({
-          where: { dataSourceId_externalId: { dataSourceId: dataSource.id, externalId } },
-          create: { ...sharedData, externalId },
-          update: sharedData,
-        });
-      } else {
-        await prisma.employee.create({ data: sharedData });
-      }
+      await saveEmployeeRow(prisma, matcher, { ...sharedData, externalId: externalId || null });
       rowsSynced++;
     } catch (err) {
       rowsFailed++;

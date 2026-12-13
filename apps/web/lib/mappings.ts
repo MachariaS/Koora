@@ -79,3 +79,16 @@ export async function saveMappingChoices(dataSourceId: string, choices: Choice[]
   await prisma.$transaction(updates);
   return updates.length;
 }
+
+/** A source's mapping as it stands, in the shape `saveMappingChoices` takes, so a change can be undone (F3.5). */
+export async function currentChoices(dataSourceId: string): Promise<Choice[]> {
+  const mappings = await prisma.fieldMapping.findMany({ where: { dataSourceId }, orderBy: { sourceField: 'asc' } });
+  return mappings.map((m) => ({
+    fieldMappingId: m.id,
+    canonicalField: m.canonicalField,
+    ...(isCustomMapping(m.canonicalField) && m.customLabel ? { customLabel: m.customLabel } : {}),
+    ...(isCustomMapping(m.canonicalField) && m.customType && ['string', 'number', 'date', 'enum'].includes(m.customType)
+      ? { customType: m.customType as 'string' | 'number' | 'date' | 'enum' }
+      : {}),
+  }));
+}

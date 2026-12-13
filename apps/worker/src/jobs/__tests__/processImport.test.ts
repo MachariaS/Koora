@@ -110,6 +110,41 @@ EMP-3,Chao Wei,Finance
     expect(await prisma.importRun.findUniqueOrThrow({ where: { id: second.id } })).toMatchObject({ status: 'COMPLETE', rowsProcessed: 2 });
   });
 
+  it('reads a file again after its mapping changes, updating the same people (F3.5)', async () => {
+    const contents = csv(`
+Name,Email,Team,Office
+Amina Otieno,amina@example.com,Engineering,Nairobi
+Brian Kamau,brian@example.com,Sales,Kampala
+Chao Wei,,Finance,Lagos
+`);
+    // First mapped with Office as the department and Team skipped.
+    const { dataSource, importRun } = await setup('remap.csv', contents, { Name: 'fullName', Email: 'email', Office: 'department' });
+    await run(importRun.id);
+    const before = await prisma.employee.findMany({ where: { dataSourceId: dataSource.id }, orderBy: { fullName: 'asc' } });
+    expect(before.map((e) => e.department)).toEqual(['Nairobi', 'Kampala', 'Lagos']);
+
+    await prisma.fieldMapping.updateMany({ where: { dataSourceId: dataSource.id, sourceField: 'Office' }, data: { canonicalField: 'location' } });
+    await prisma.fieldMapping.create({ data: { dataSourceId: dataSource.id, sourceField: 'Team', canonicalField: 'department', confirmedByUser: true } });
+    const again = await reimport(dataSource.id, 'remap.csv');
+    await run(again.id);
+
+    const after = await prisma.employee.findMany({ where: { dataSourceId: dataSource.id }, orderBy: { fullName: 'asc' } });
+    expect(after.map((e) => e.id)).toEqual(before.map((e) => e.id));
+    expect(after.map((e) => [e.fullName, e.department, e.location])).toEqual([
+      ['Amina Otieno', 'Engineering', 'Nairobi'],
+      ['Brian Kamau', 'Sales', 'Kampala'],
+      ['Chao Wei', 'Finance', 'Lagos'],
+    ]);
+
+    // Skipping a column clears what it filled.
+    await prisma.fieldMapping.updateMany({ where: { dataSourceId: dataSource.id, sourceField: 'Office' }, data: { canonicalField: '' } });
+    const third = await reimport(dataSource.id, 'remap.csv');
+    await run(third.id);
+    const cleared = await prisma.employee.findMany({ where: { dataSourceId: dataSource.id } });
+    expect(cleared).toHaveLength(3);
+    expect(cleared.every((e) => e.location === null)).toBe(true);
+  });
+
   it('reads the first sheet of an .xlsx file, including Excel serial dates', async () => {
     const { dataSource, importRun } = await setup('staff.xlsx', xlsxBuffer([
       ['Employee ID', 'Name', 'Hire Date'],

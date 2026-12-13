@@ -19,10 +19,18 @@ interface FieldMappingsResponse {
   sampleRows: Record<string, string[]>;
 }
 
+/** What saving a mapping returns: the mapping it replaced, for undo (F3.5). */
+export interface MappingSaved {
+  previous: ReturnType<typeof choicesPayload>;
+  importRunId?: string;
+}
+
 interface Props {
   dataSourceId: string;
+  /** `edit` changes the mapping of a source that already holds data. */
+  mode?: 'setup' | 'edit';
   onClose: () => void;
-  onConfirmed: () => void;
+  onConfirmed: (saved: MappingSaved) => void;
 }
 
 function ConfidenceBadge({ score }: { score: number }) {
@@ -50,7 +58,8 @@ function ConfidenceBadge({ score }: { score: number }) {
   );
 }
 
-export function MappingModal({ dataSourceId, onClose, onConfirmed }: Props) {
+export function MappingModal({ dataSourceId, mode = 'setup', onClose, onConfirmed }: Props) {
+  const editing = mode === 'edit';
   const [ready, setReady] = useState(false);
   const [fieldMappings, setFieldMappings] = useState<FieldMappingRow[]>([]);
   const [sampleRows, setSampleRows] = useState<Record<string, string[]>>({});
@@ -99,11 +108,9 @@ export function MappingModal({ dataSourceId, onClose, onConfirmed }: Props) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ mappings }),
       });
-      if (!res.ok) {
-        const body = (await res.json()) as { error?: string };
-        throw new Error(body.error ?? 'Failed to confirm mappings.');
-      }
-      onConfirmed();
+      const body = (await res.json().catch(() => ({}))) as { error?: string } & Partial<MappingSaved>;
+      if (!res.ok) throw new Error(body.error ?? 'Failed to confirm mappings.');
+      onConfirmed({ previous: body.previous ?? [], importRunId: body.importRunId });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Something went wrong.');
       setSubmitting(false);
@@ -118,11 +125,21 @@ export function MappingModal({ dataSourceId, onClose, onConfirmed }: Props) {
       >
         <div className="mb-4 flex items-start justify-between gap-4">
           <div>
-            <h2 className="text-base font-semibold text-white">Map your spreadsheet columns</h2>
-            <p className="mt-1 text-sm text-neutral-400">
-              Tell us which column holds each piece of information — this is what powers
-              headcount, department, and other dashboard metrics.
-            </p>
+            <h2 className="text-base font-semibold text-white">
+              {editing ? 'Edit column mapping' : 'Map your spreadsheet columns'}
+            </h2>
+            {editing ? (
+              <p className="mt-1 text-sm text-neutral-400">
+                Saving reads this source again with the new mapping. People already imported are
+                updated in place, matched by ID, email or name, so nobody is added twice. Values
+                in mapped columns replace edits made in Koora since the last import.
+              </p>
+            ) : (
+              <p className="mt-1 text-sm text-neutral-400">
+                Tell us which column holds each piece of information — this is what powers
+                headcount, department, and other dashboard metrics.
+              </p>
+            )}
           </div>
           <button onClick={onClose} className="text-neutral-400 hover:text-neutral-200">
             <svg className="h-4 w-4" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
@@ -145,7 +162,7 @@ export function MappingModal({ dataSourceId, onClose, onConfirmed }: Props) {
               <table className="min-w-full divide-y divide-neutral-800 text-sm">
                 <thead className="bg-neutral-950 text-xs uppercase tracking-wide text-neutral-500">
                   <tr>
-                    <th className="px-4 py-3 text-left font-semibold">Sheet column</th>
+                    <th className="px-4 py-3 text-left font-semibold">Column</th>
                     <th className="px-4 py-3 text-left font-semibold">Sample values</th>
                     <th className="px-4 py-3 text-left font-semibold">Confidence</th>
                     <th className="px-4 py-3 text-left font-semibold">Maps to</th>
@@ -199,7 +216,9 @@ export function MappingModal({ dataSourceId, onClose, onConfirmed }: Props) {
                 disabled={submitting}
                 className="rounded-full bg-teal-600 px-6 py-2 text-sm font-semibold text-white hover:bg-teal-500 disabled:opacity-50"
               >
-                {submitting ? 'Starting sync…' : 'Confirm & sync →'}
+                {submitting
+                  ? editing ? 'Saving…' : 'Starting sync…'
+                  : editing ? 'Save & re-import →' : 'Confirm & sync →'}
               </button>
               <p className="text-xs text-neutral-500">Columns set to &ldquo;Skip&rdquo; won&rsquo;t be imported.</p>
             </div>

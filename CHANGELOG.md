@@ -24,6 +24,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Privacy policy: Gemini row and AI section updated to describe the redaction.
 
 ### Added
+- Edit a mapping after import (F3.5). "Edit mapping" on the data sources page changes the column
+  mapping of an upload, Google Sheet or Airtable source and reads its data again, updating the
+  people already imported in place. Undo puts the previous mapping back.
 - Team invites and roles (F3.6). Owners and Admins invite people by email from Settings → Team
   as Owner, Admin or Member, change roles and remove people, each with undo. Invitees join when
   they first sign in with that email address. Members use dashboards, Ask Koora and the agent but
@@ -161,6 +164,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - `/api/health` is public; the worker loads `.env` in development.
 
 ### Fixed
+- Google Sheets sources without an ID column no longer add everyone again on every sync: rows now match existing people by ID, then email, then name (F3.5).
+- Re-importing a file with a column no longer mapped now clears the field it used to fill.
 - The app had no way to sign out; the top bar now has a Sign out button.
 - The Clerk `user.created` webhook acknowledges users that already exist instead of failing, so
   Clerk doesn't retry it forever.

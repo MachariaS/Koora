@@ -157,6 +157,29 @@ describe.skipIf(!hasTestDatabase)('google sheets sync', () => {
     ]);
   });
 
+  it('updates people in place on a re-sync of a sheet with no ID column, adding nobody twice', async () => {
+    const ds = await source(validCreds());
+    await googleSheetsConnector.sync(ds, prisma);
+    const before = await prisma.employee.findMany({ where: { dataSourceId: ds.id }, orderBy: { fullName: 'asc' } });
+
+    google.values = [
+      ['Full Name ', 'Email', 'Dept'],
+      ['Amina Otieno', 'AMINA@example.com', 'Platform'],
+      ['Brian Kamau', 'brian@example.com', 'Sales'],
+      ['Chao Wei', '', 'Finance'],
+    ];
+    const result = await googleSheetsConnector.sync(ds, prisma);
+    expect(result.rowsSynced).toBe(3);
+
+    const after = await prisma.employee.findMany({ where: { dataSourceId: ds.id }, orderBy: { fullName: 'asc' } });
+    expect(after.map((e) => [e.fullName, e.department])).toEqual([
+      ['Amina Otieno', 'Platform'],
+      ['Brian Kamau', 'Sales'],
+      ['Chao Wei', 'Finance'],
+    ]);
+    expect(after.slice(0, 2).map((e) => e.id)).toEqual(before.map((e) => e.id));
+  });
+
   it('records a row the database rejects and keeps going', async () => {
     const ds = await source(validCreds());
     await prisma.fieldMapping.create({ data: { dataSourceId: ds.id, canonicalField: 'startDate', sourceField: 'Start', confirmedByUser: true } });

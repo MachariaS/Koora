@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { MappingModal } from '@/components/data-sources/MappingModal';
+import { MappingModal, type MappingSaved } from '@/components/data-sources/MappingModal';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -697,6 +697,10 @@ export default function DataSourcesPage() {
   const [toast, setToast] = useState<string | null>(null);
   const [pollingIds, setPollingIds] = useState<Set<string>>(new Set());
   const [mappingTarget, setMappingTarget] = useState<string | null>(null);
+  const [mappingMode, setMappingMode] = useState<'setup' | 'edit'>('setup');
+  // The mapping a change replaced, so it can be put back (F3.5).
+  const [mappingUndo, setMappingUndo] = useState<{ dataSourceId: string; name: string; previous: MappingSaved['previous'] } | null>(null);
+  const [undoing, setUndoing] = useState(false);
   const autoOpenedRef = useRef<Set<string>>(new Set());
 
   const flashToast = useCallback((msg: string) => {
@@ -752,7 +756,7 @@ export default function DataSourcesPage() {
               changed = true;
               if (!autoOpenedRef.current.has(src.id)) {
                 autoOpenedRef.current.add(src.id);
-                setMappingTarget(src.id);
+                openMapping(src.id, 'setup');
               }
             }
           }
@@ -793,6 +797,34 @@ export default function DataSourcesPage() {
   function openRename(source: DataSourceRow) {
     setDisconnectTarget(source);
     setModal('rename');
+  }
+
+  function openMapping(id: string, mode: 'setup' | 'edit') {
+    setMappingMode(mode);
+    setMappingTarget(id);
+  }
+
+  /** Puts the previous mapping back, which reads the source again with it. */
+  async function undoMapping() {
+    if (!mappingUndo) return;
+    setUndoing(true);
+    try {
+      const res = await fetch(`/api/data-sources/${mappingUndo.dataSourceId}/field-mappings`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mappings: mappingUndo.previous }),
+      });
+      const body = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) {
+        flashToast(body.error ?? 'Could not restore the previous mapping.');
+        return;
+      }
+      setMappingUndo(null);
+      void fetchSources();
+      flashToast('Previous mapping restored — re-importing with it.');
+    } finally {
+      setUndoing(false);
+    }
   }
 
   function closeModal() {
@@ -843,13 +875,35 @@ export default function DataSourcesPage() {
       {mappingTarget && (
         <MappingModal
           dataSourceId={mappingTarget}
+          mode={mappingMode}
           onClose={() => setMappingTarget(null)}
-          onConfirmed={() => {
+          onConfirmed={(saved) => {
+            const source = sources.find((s) => s.id === mappingTarget);
+            if (mappingMode === 'edit' && saved.previous.length > 0) {
+              setMappingUndo({ dataSourceId: mappingTarget, name: source?.name ?? 'this source', previous: saved.previous });
+            }
             setMappingTarget(null);
             void fetchSources();
-            flashToast('Mapping confirmed — sync started.');
+            flashToast(mappingMode === 'edit' ? 'Mapping saved — re-importing with it.' : 'Mapping confirmed — sync started.');
           }}
         />
+      )}
+      {mappingUndo && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-neutral-900 px-4 py-3 text-sm text-neutral-300 ring-1 ring-neutral-800">
+          <span>Mapping of {mappingUndo.name} changed. Its data is being read again.</span>
+          <span className="flex items-center gap-2">
+            <button
+              onClick={undoMapping}
+              disabled={undoing}
+              className="rounded-lg border border-neutral-700 px-3 py-1.5 text-xs font-medium text-neutral-200 transition hover:border-teal-500 hover:text-teal-400 disabled:opacity-50"
+            >
+              {undoing ? 'Restoring…' : 'Undo'}
+            </button>
+            <button onClick={() => setMappingUndo(null)} className="text-xs text-neutral-500 hover:text-neutral-300">
+              Dismiss
+            </button>
+          </span>
+        </div>
       )}
 
       {/* Connected sources */}
@@ -877,6 +931,10 @@ export default function DataSourcesPage() {
             (src.kind === 'GOOGLE_SHEETS' || src.kind === 'AIRTABLE') &&
             src.fieldMappings.length > 0 &&
             !src.fieldMappings.some((fm) => fm.confirmedByUser);
+          // Sources whose columns were mapped by hand can have that mapping changed (F3.5).
+          const canEditMapping =
+            ['CSV', 'GOOGLE_SHEETS', 'AIRTABLE'].includes(src.kind) &&
+            src.fieldMappings.some((fm) => fm.confirmedByUser);
 
           return (
             <div
@@ -909,7 +967,7 @@ export default function DataSourcesPage() {
                 )}
                 {!detecting && needsMapping && (
                   <button
-                    onClick={() => setMappingTarget(src.id)}
+                    onClick={() => openMapping(src.id, 'setup')}
                     className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-1.5 text-xs font-medium text-amber-400 transition hover:bg-amber-500/20"
                   >
                     Map columns →
@@ -922,6 +980,14 @@ export default function DataSourcesPage() {
                     className="rounded-lg border border-neutral-700 px-3 py-1.5 text-xs font-medium text-neutral-300 transition hover:border-teal-500 hover:text-teal-400 disabled:opacity-50"
                   >
                     {syncing.has(src.id) ? 'Syncing…' : 'Sync now'}
+                  </button>
+                )}
+                {!detecting && !needsMapping && canEditMapping && (
+                  <button
+                    onClick={() => openMapping(src.id, 'edit')}
+                    className="rounded-lg border border-neutral-800 px-3 py-1.5 text-xs font-medium text-neutral-400 transition hover:border-neutral-600 hover:text-neutral-200"
+                  >
+                    Edit mapping
                   </button>
                 )}
                 <button

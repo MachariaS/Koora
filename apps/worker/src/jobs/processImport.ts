@@ -1,7 +1,7 @@
 import type { Job } from 'bullmq';
 import Papa from 'papaparse';
 import * as XLSX from 'xlsx';
-import { buildAttributes, ensureFieldDefinitions, prisma, recordActivation, recordEnumValues } from '@koora/db';
+import { buildAttributes, employeeMatcherFor, ensureFieldDefinitions, prisma, recordActivation, recordEnumValues, saveEmployeeRow } from '@koora/db';
 import { Prisma } from '@prisma/client';
 import { readImportFile } from '@koora/storage';
 import type { EmploymentType, EmployeeStatus } from '@prisma/client';
@@ -194,6 +194,10 @@ export async function processImportProcessor(job: Job<ProcessImportJobData>): Pr
   const isXlsx = meta.ext === 'xlsx' || fileKey.endsWith('.xlsx');
   const rows = isXlsx ? parseXlsxFull(data) : parseCsvFull(data.toString('utf-8'));
 
+  // Rows update the people this source already holds (by ID, email, then name), so
+  // reading the file again after its mapping changed (F3.5) never adds everyone twice.
+  const matcher = await employeeMatcherFor(prisma, dataSource.id);
+
   let rowsProcessed = 0;
   let rowsFailed = 0;
   const errorLog: { row: number; error: string }[] = [];
@@ -221,33 +225,21 @@ export async function processImportProcessor(job: Job<ProcessImportJobData>): Pr
         organisationId,
         dataSourceId: dataSource.id,
         fullName: emp.fullName,
-        email: emp.email,
-        department: emp.department,
-        jobTitle: emp.jobTitle,
-        level: emp.level,
-        location: emp.location,
-        employmentType: emp.employmentType,
+        // The file is the source of truth: a column no longer mapped clears the field (F3.5).
+        email: emp.email ?? null,
+        department: emp.department ?? null,
+        jobTitle: emp.jobTitle ?? null,
+        level: emp.level ?? null,
+        location: emp.location ?? null,
+        employmentType: emp.employmentType ?? null,
         status: emp.status ?? 'ACTIVE',
-        startDate: emp.startDate,
-        endDate: emp.endDate,
+        startDate: emp.startDate ?? null,
+        endDate: emp.endDate ?? null,
         // Only touched when the source has custom columns, so older imports keep theirs.
         ...(customColumns.length ? { attributes: attributes ?? Prisma.DbNull } : {}),
       };
 
-      if (emp.externalId) {
-        await prisma.employee.upsert({
-          where: {
-            dataSourceId_externalId: {
-              dataSourceId: dataSource.id,
-              externalId: emp.externalId,
-            },
-          },
-          create: { ...sharedData, externalId: emp.externalId },
-          update: sharedData,
-        });
-      } else {
-        await prisma.employee.create({ data: sharedData });
-      }
+      await saveEmployeeRow(prisma, matcher, { ...sharedData, externalId: emp.externalId ?? null });
 
       rowsProcessed++;
     } catch (err) {

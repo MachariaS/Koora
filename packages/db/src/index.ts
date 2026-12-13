@@ -19,3 +19,4 @@ export type { ActivationStep } from '@prisma/client';
 export * from './customFields';
 export * from './datasets';
 export * from './dimensions';
+export * from './employeeMatch';

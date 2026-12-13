@@ -5,7 +5,7 @@ import { googleSheetsConnector, airtableConnector } from '@koora/connectors';
 import type { ConnectorAdapter } from '@koora/connectors';
 import { getImportQueue, IMPORT_JOB_OPTIONS } from '@/lib/queues';
 import { confirmMappingsSchema, parseBody } from '@/lib/validation';
-import { MappingError, saveMappingChoices } from '@/lib/mappings';
+import { MappingError, currentChoices, saveMappingChoices } from '@/lib/mappings';
 import { requireManager } from '@/lib/agent/session';
 
 function resolveDetectColumnsConnector(kind: string): ConnectorAdapter | null {
@@ -64,6 +64,13 @@ export async function GET(
   return NextResponse.json({ ready, fieldMappings, sampleRows });
 }
 
+/**
+ * Saves a source's column mapping and reads its data again with it (F3.5):
+ * a sheet or Airtable base syncs, an upload's file is processed again. People
+ * the source already holds are updated in place, matched by ID, email or name.
+ * The response carries the previous mapping, so the change can be undone by
+ * posting it back.
+ */
 export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> },
@@ -82,6 +89,37 @@ export async function POST(
   if ('error' in parsed) return parsed.error;
   const { mappings } = parsed.data;
 
+  // An upload is read again from its file, so there must be one, and no import of it running.
+  let file: Record<string, unknown> | null = null;
+  if (dataSource.kind === 'CSV') {
+    const runs = await prisma.importRun.findMany({
+      where: { dataSourceId },
+      orderBy: { createdAt: 'desc' },
+      select: { status: true, metadata: true },
+      take: 20,
+    });
+    if (runs.some((r) => r.status !== 'COMPLETE' && r.status !== 'FAILED')) {
+      return NextResponse.json(
+        { error: 'This file is still being imported. Change the mapping when the import finishes.' },
+        { status: 409 },
+      );
+    }
+    const latest = runs.find((r) => (r.metadata as Record<string, unknown> | null)?.fileKey);
+    const meta = (latest?.metadata ?? null) as Record<string, unknown> | null;
+    if (!meta) {
+      return NextResponse.json({ error: 'This upload has no file to read again. Upload it again instead.' }, { status: 409 });
+    }
+    if (meta.datasetTarget) {
+      return NextResponse.json(
+        { error: 'This file was imported as a dataset, which has no column mapping to change.' },
+        { status: 409 },
+      );
+    }
+    file = { fileName: meta.fileName, fileSize: meta.fileSize, fileKey: meta.fileKey, ext: meta.ext, remap: true };
+  }
+
+  const previous = await currentChoices(dataSourceId);
+
   // Only mappings of this data source are touched.
   try {
     await saveMappingChoices(dataSourceId, mappings);
@@ -90,7 +128,15 @@ export async function POST(
     throw err;
   }
 
+  if (file) {
+    const importRun = await prisma.importRun.create({
+      data: { dataSourceId, status: 'QUEUED', startedAt: new Date(), metadata: JSON.parse(JSON.stringify(file)) },
+    });
+    await getImportQueue().add('process-import', { importRunId: importRun.id }, IMPORT_JOB_OPTIONS);
+    return NextResponse.json({ ok: true, previous, importRunId: importRun.id });
+  }
+
   await getImportQueue().add('connector-sync', { dataSourceId }, IMPORT_JOB_OPTIONS);
 
-  return NextResponse.json({ ok: true });
+  return NextResponse.json({ ok: true, previous });
 }
