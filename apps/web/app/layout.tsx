@@ -14,7 +14,6 @@ export const metadata: Metadata = {
   title: { default: 'Koora — People Analytics', template: '%s · Koora' },
   description: DESCRIPTION,
   applicationName: 'Koora',
-  alternates: { canonical: '/' },
   openGraph: {
     type: 'website',
     siteName: 'Koora',
@@ -24,7 +23,6 @@ export const metadata: Metadata = {
     locale: 'en_GB',
   },
   twitter: { card: 'summary_large_image', title: 'Koora — People Analytics', description: DESCRIPTION },
-  robots: { index: true, follow: true },
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {

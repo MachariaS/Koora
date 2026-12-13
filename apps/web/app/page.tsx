@@ -1,7 +1,10 @@
+import type { Metadata } from 'next';
 import Image from 'next/image';
 import Link from 'next/link';
 import { SignInButton, SignUpButton } from '@clerk/nextjs';
 import { auth } from '@clerk/nextjs/server';
+
+export const metadata: Metadata = { alternates: { canonical: '/' } };
 
 // ── Connectors ────────────────────────────────────────────────────────────────
 
