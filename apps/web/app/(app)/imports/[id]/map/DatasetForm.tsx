@@ -1,0 +1,265 @@
+'use client';
+
+import { useMemo, useState } from 'react';
+import { useRouter } from 'next/navigation';
+
+export interface DraftColumn {
+  sourceField: string;
+  label: string;
+  type: 'string' | 'number' | 'date' | 'enum';
+  sensitiveCategory: string | null;
+  sampleValues: string[];
+}
+
+export interface ExistingDataset {
+  id: string;
+  name: string;
+}
+
+interface Props {
+  importRunId: string;
+  draft: {
+    name: string;
+    description: string | null;
+    timeColumn: string | null;
+    grain: string;
+    aiSuggested: boolean;
+  };
+  columns: DraftColumn[];
+  datasets: ExistingDataset[];
+}
+
+const TYPES = [
+  { value: 'string', label: 'Text' },
+  { value: 'number', label: 'Number' },
+  { value: 'date', label: 'Date / period' },
+  { value: 'enum', label: 'Category' },
+] as const;
+
+const GRAINS = [
+  { value: 'day', label: 'Day' },
+  { value: 'week', label: 'Week' },
+  { value: 'month', label: 'Month' },
+  { value: 'quarter', label: 'Quarter' },
+  { value: 'year', label: 'Year' },
+];
+
+interface ColumnState {
+  label: string;
+  type: DraftColumn['type'];
+  include: boolean;
+}
+
+/**
+ * Imports a file as a custom dataset (F3.2): rows that are not people, such
+ * as visits by clinic by month. Columns become fields for cards and metrics.
+ */
+export function DatasetForm({ importRunId, draft, columns, datasets }: Props) {
+  const router = useRouter();
+  const [datasetId, setDatasetId] = useState('');
+  const [name, setName] = useState(draft.name);
+  const [description, setDescription] = useState(draft.description ?? '');
+  const [timeColumn, setTimeColumn] = useState(draft.timeColumn ?? '');
+  const [grain, setGrain] = useState(draft.grain);
+  const [state, setState] = useState<Record<string, ColumnState>>(() =>
+    Object.fromEntries(
+      columns.map((c) => [c.sourceField, { label: c.label, type: c.type, include: !c.sensitiveCategory }]),
+    ),
+  );
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const dateColumns = useMemo(
+    () => columns.filter((c) => state[c.sourceField]?.include && state[c.sourceField]?.type === 'date'),
+    [columns, state],
+  );
+  const existing = datasets.find((d) => d.id === datasetId);
+
+  function update(sourceField: string, patch: Partial<ColumnState>) {
+    setState((prev) => ({ ...prev, [sourceField]: { ...prev[sourceField]!, ...patch } }));
+  }
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setIsSubmitting(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/imports/${importRunId}/dataset`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ...(datasetId ? { datasetId } : {}),
+          name: existing?.name ?? name,
+          description: description || null,
+          timeColumn: dateColumns.some((c) => c.sourceField === timeColumn) ? timeColumn : null,
+          grain,
+          columns: columns
+            .filter((c) => !c.sensitiveCategory)
+            .map((c) => ({ sourceField: c.sourceField, ...state[c.sourceField]! })),
+        }),
+      });
+      if (!res.ok) {
+        const body = (await res.json()) as { error?: string };
+        throw new Error(body.error ?? 'Could not start the import.');
+      }
+      router.push(`/imports/${importRunId}`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Something went wrong.');
+      setIsSubmitting(false);
+    }
+  }
+
+  const input =
+    'w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500';
+
+  return (
+    <form onSubmit={handleSubmit} className="space-y-6">
+      <div className="grid gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:grid-cols-2">
+        {datasets.length > 0 && (
+          <label className="space-y-1 text-sm sm:col-span-2">
+            <span className="font-medium text-slate-700">Add to</span>
+            <select className={input} value={datasetId} onChange={(e) => setDatasetId(e.target.value)}>
+              <option value="">A new dataset</option>
+              {datasets.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.name} (add rows)
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {!existing && (
+          <>
+            <label className="space-y-1 text-sm">
+              <span className="font-medium text-slate-700">Dataset name</span>
+              <input className={input} value={name} maxLength={60} required onChange={(e) => setName(e.target.value)} />
+            </label>
+            <label className="space-y-1 text-sm">
+              <span className="font-medium text-slate-700">Description (optional)</span>
+              <input className={input} value={description} maxLength={160} onChange={(e) => setDescription(e.target.value)} />
+            </label>
+            <label className="space-y-1 text-sm">
+              <span className="font-medium text-slate-700">Time column</span>
+              <select className={input} value={timeColumn} onChange={(e) => setTimeColumn(e.target.value)}>
+                <option value="">None</option>
+                {dateColumns.map((c) => (
+                  <option key={c.sourceField} value={c.sourceField}>
+                    {state[c.sourceField]?.label ?? c.sourceField}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="space-y-1 text-sm">
+              <span className="font-medium text-slate-700">Chart by</span>
+              <select className={input} value={grain} onChange={(e) => setGrain(e.target.value)}>
+                {GRAINS.map((g) => (
+                  <option key={g.value} value={g.value}>
+                    {g.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </>
+        )}
+        {draft.aiSuggested && !existing && (
+          <p className="text-xs text-slate-400 sm:col-span-2">
+            Name and labels suggested by AI from the column names and a few redacted sample values. Check them before you import.
+          </p>
+        )}
+      </div>
+
+      <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+        <table className="min-w-full divide-y divide-slate-100 text-sm">
+          <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
+            <tr>
+              <th className="px-5 py-3 text-left font-semibold">Import</th>
+              <th className="px-5 py-3 text-left font-semibold">Source column</th>
+              <th className="px-5 py-3 text-left font-semibold">Sample values</th>
+              <th className="px-5 py-3 text-left font-semibold">Label</th>
+              <th className="px-5 py-3 text-left font-semibold">Type</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100">
+            {columns.map((c) => {
+              const s = state[c.sourceField]!;
+              return (
+                <tr key={c.sourceField} className={s.include ? '' : 'bg-slate-50 text-slate-400'}>
+                  <td className="px-5 py-3">
+                    <input
+                      type="checkbox"
+                      aria-label={`Import ${c.sourceField}`}
+                      checked={s.include}
+                      disabled={!!c.sensitiveCategory}
+                      onChange={(e) => update(c.sourceField, { include: e.target.checked })}
+                    />
+                  </td>
+                  <td className="px-5 py-3 font-mono text-slate-800">
+                    {c.sourceField}
+                    {c.sensitiveCategory && (
+                      <span className="ml-2 rounded-full bg-red-50 px-2 py-0.5 font-sans text-xs text-red-700">
+                        {c.sensitiveCategory} data, not imported
+                      </span>
+                    )}
+                  </td>
+                  <td className="px-5 py-3 text-slate-500">
+                    {c.sampleValues.length > 0 && !c.sensitiveCategory ? (
+                      <span className="space-x-1">
+                        {c.sampleValues.map((v, i) => (
+                          <span key={i} className="inline-block rounded bg-slate-100 px-1.5 py-0.5 font-mono text-xs">
+                            {v.length > 20 ? v.slice(0, 20) + '…' : v}
+                          </span>
+                        ))}
+                      </span>
+                    ) : (
+                      <span className="italic text-slate-300">—</span>
+                    )}
+                  </td>
+                  <td className="px-5 py-3">
+                    <input
+                      className={input}
+                      value={s.label}
+                      maxLength={80}
+                      disabled={!s.include}
+                      aria-label={`Label for ${c.sourceField}`}
+                      onChange={(e) => update(c.sourceField, { label: e.target.value })}
+                    />
+                  </td>
+                  <td className="px-5 py-3">
+                    <select
+                      className={input}
+                      value={s.type}
+                      disabled={!s.include}
+                      aria-label={`Type of ${c.sourceField}`}
+                      onChange={(e) => update(c.sourceField, { type: e.target.value as DraftColumn['type'] })}
+                    >
+                      {TYPES.map((t) => (
+                        <option key={t.value} value={t.value}>
+                          {t.label}
+                        </option>
+                      ))}
+                    </select>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+
+      {error && (
+        <p className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>
+      )}
+
+      <div className="flex items-center gap-4">
+        <button
+          type="submit"
+          disabled={isSubmitting}
+          className="rounded-full bg-teal-600 px-8 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-teal-700 disabled:opacity-60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-600"
+        >
+          {isSubmitting ? 'Starting import…' : 'Import dataset →'}
+        </button>
+        <p className="text-xs text-slate-400">Each row becomes one dataset row. Use it in custom cards and metrics.</p>
+      </div>
+    </form>
+  );
+}

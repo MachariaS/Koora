@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { prisma } from '@koora/db';
+import { prisma, isDatasetGrain, periodLabel, type DatasetGrain } from '@koora/db';
 
 // ── Field registry ───────────────────────────────────────────────────────────
 // Whitelist of fields that the custom-card metric engine is allowed to query.
@@ -7,7 +7,9 @@ import { prisma } from '@koora/db';
 // query is built — `field`, `groupBy`, `dateField` and every `filters[].field`
 // must resolve here and (except for `field` itself) belong to the same model.
 
-export type MetricModel = 'employee' | 'pipelineRole' | 'application' | 'offer';
+export type CoreModel = 'employee' | 'pipelineRole' | 'application' | 'offer';
+/** A core record type, or a custom dataset's key such as "ds_clinic_visits" (F3.2). */
+export type MetricModel = CoreModel | `ds_${string}`;
 export type FieldValueType = 'number' | 'string' | 'enum' | 'date';
 export type Aggregation = 'count' | 'sum' | 'average' | 'min' | 'max' | 'rate' | 'distinct_count' | 'ratio';
 
@@ -31,6 +33,10 @@ export interface MetricField {
   attribute?: string;
   /** Visible only to Owner and Admin once roles ship (F3.6). */
   restricted?: boolean;
+  /** The dataset's name, for fields of a custom dataset (F3.2). */
+  modelLabel?: string;
+  /** For a dataset's time column: breakdowns group rows into periods of this size. */
+  grain?: DatasetGrain;
 }
 
 /** A registry of fields: the built-in METRIC_FIELDS plus an organisation's custom fields. */
@@ -77,7 +83,24 @@ export function withDistinctCount(fields: MetricFieldRegistry): MetricFieldRegis
 // live in JSON, which Prisma cannot group or aggregate, so any metric that
 // touches one runs through runAttributeMetric below.
 
-const MODELS: MetricModel[] = ['employee', 'pipelineRole', 'application', 'offer'];
+const MODELS: CoreModel[] = ['employee', 'pipelineRole', 'application', 'offer'];
+
+export const CORE_MODEL_LABELS: Record<CoreModel, string> = {
+  employee: 'Employees',
+  pipelineRole: 'Open roles',
+  application: 'Applications',
+  offer: 'Offers',
+};
+
+export function isDatasetModel(model: string): model is `ds_${string}` {
+  return /^ds_[a-z][a-z0-9_]{0,39}$/.test(model);
+}
+
+/** "Employees", or a custom dataset's name. */
+export function modelLabelFor(model: MetricModel, fields: MetricFieldRegistry = METRIC_FIELDS): string {
+  if (!isDatasetModel(model)) return CORE_MODEL_LABELS[model as CoreModel];
+  return fields[`${model}.count`]?.modelLabel ?? model.slice(3).replace(/_/g, ' ');
+}
 
 export function customFieldKey(model: string, key: string): string {
   return `${model}.attr.${key}`;
@@ -92,20 +115,50 @@ export interface FieldDefinitionLike {
   restricted: boolean;
 }
 
-/** Registry entries for an organisation's field definitions. Pure. */
-export function fieldsFromDefinitions(defs: FieldDefinitionLike[]): MetricFieldRegistry {
+export interface DatasetLike {
+  key: string;
+  name: string;
+  timeColumn: string | null;
+  grain: string | null;
+}
+
+/**
+ * Registry entries for an organisation's field definitions and datasets. Pure.
+ * A dataset adds "<key>.count" (its rows) and "<key>.attr.<column>" for each
+ * column; its time column can be used as a breakdown, by period.
+ */
+export function fieldsFromDefinitions(defs: FieldDefinitionLike[], datasets: DatasetLike[] = []): MetricFieldRegistry {
   const out: MetricFieldRegistry = {};
+  const byKey = new Map(datasets.filter((d) => isDatasetModel(d.key)).map((d) => [d.key, d]));
+  for (const ds of byKey.values()) {
+    out[`${ds.key}.count`] = {
+      label: `${ds.name} rows`,
+      model: ds.key as MetricModel,
+      modelLabel: ds.name,
+      column: null,
+      type: 'number',
+      aggregations: ['count', 'rate'],
+      groupable: false,
+      filterable: false,
+      format: 'number',
+    };
+  }
   for (const d of defs) {
-    if (!MODELS.includes(d.entity as MetricModel)) continue;
+    const dataset = byKey.get(d.entity);
+    if (!dataset && !MODELS.includes(d.entity as CoreModel)) continue;
     const type: FieldValueType = d.type === 'number' || d.type === 'date' || d.type === 'enum' ? d.type : 'string';
+    const timeColumn = Boolean(dataset && type === 'date' && dataset.timeColumn === d.key);
     out[customFieldKey(d.entity, d.key)] = {
+      ...(dataset ? { modelLabel: dataset.name } : {}),
+      ...(timeColumn ? { grain: isDatasetGrain(dataset!.grain) ? dataset!.grain : 'month' } : {}),
       label: d.label,
       model: d.entity as MetricModel,
       column: null,
       attribute: d.key,
       type,
-      aggregations: type === 'number' ? ['sum', 'average', 'min', 'max'] : type === 'string' || type === 'enum' ? ['distinct_count'] : [],
-      groupable: type === 'string' || type === 'enum',
+      aggregations:
+        type === 'number' ? ['sum', 'average', 'min', 'max'] : type === 'string' || type === 'enum' || timeColumn ? ['distinct_count'] : [],
+      groupable: type === 'string' || type === 'enum' || timeColumn,
       filterable: true,
       ...(type === 'enum' && d.allowedValues.length ? { enumValues: d.allowedValues } : {}),
       ...(d.restricted ? { restricted: true } : {}),
@@ -114,28 +167,35 @@ export function fieldsFromDefinitions(defs: FieldDefinitionLike[]): MetricFieldR
   return out;
 }
 
-/** The fields an organisation's metrics can use: built-ins plus its custom fields. */
-export async function getMetricFields(organisationId: string): Promise<MetricFieldRegistry> {
-  const defs = await prisma.fieldDefinition.findMany({
-    where: { organisationId },
-    orderBy: [{ entity: 'asc' }, { label: 'asc' }],
-  });
-  return { ...METRIC_FIELDS, ...fieldsFromDefinitions(defs) };
+async function loadCustomFields(organisationId: string): Promise<MetricFieldRegistry> {
+  const [defs, datasets] = await Promise.all([
+    prisma.fieldDefinition.findMany({
+      where: { organisationId },
+      orderBy: [{ entity: 'asc' }, { label: 'asc' }],
+    }),
+    prisma.dataset.findMany({
+      where: { organisationId },
+      select: { key: true, name: true, timeColumn: true, grain: true },
+      orderBy: { name: 'asc' },
+    }),
+  ]);
+  return fieldsFromDefinitions(defs, datasets);
 }
 
-/** Only the custom fields, for screens that list them. */
+/** The fields an organisation's metrics can use: built-ins, custom fields and custom datasets. */
+export async function getMetricFields(organisationId: string): Promise<MetricFieldRegistry> {
+  return { ...METRIC_FIELDS, ...(await loadCustomFields(organisationId)) };
+}
+
+/** Only the custom fields and dataset fields, for screens that list them. */
 export async function getCustomMetricFields(organisationId: string): Promise<MetricFieldRegistry> {
-  const defs = await prisma.fieldDefinition.findMany({
-    where: { organisationId },
-    orderBy: [{ entity: 'asc' }, { label: 'asc' }],
-  });
-  return fieldsFromDefinitions(defs);
+  return loadCustomFields(organisationId);
 }
 
 /** The dataset a field key belongs to, even when the key is not in the registry. */
 export function modelOfFieldKey(key: string): MetricModel | null {
-  const model = key.split('.')[0] as MetricModel;
-  return MODELS.includes(model) ? model : null;
+  const model = key.split('.')[0]!;
+  return MODELS.includes(model as CoreModel) || isDatasetModel(model) ? (model as MetricModel) : null;
 }
 
 // ── MetricConfig / MetricResult ─────────────────────────────────────────────
@@ -200,6 +260,8 @@ export interface MetricResult {
   value: number | null;
   formattedValue: string;
   breakdown?: Array<{ label: string; value: number }>;
+  /** "time" when the breakdown is by period, oldest first (F3.2). */
+  breakdownKind?: 'time';
   comparison?: {
     type: 'previous_period' | 'target';
     previousValue: number;
@@ -344,6 +406,7 @@ function applyDateWindow(
 
 /** Rows of a dataset that belong to the organisation. */
 function scopeWhere(organisationId: string, model: MetricModel): Record<string, unknown> {
+  if (isDatasetModel(model)) return { organisationId, dataset: { organisationId, key: model } };
   return model === 'application' ? { pipelineRole: { organisationId } } : { organisationId };
 }
 
@@ -681,6 +744,7 @@ export function resolveMetricWindow(config: MetricConfig): { start: Date; end: D
 }
 
 function delegateFor(model: MetricModel): any {
+  if (isDatasetModel(model)) return prisma.datasetRow;
   switch (model) {
     case 'employee':
       return prisma.employee;
@@ -724,7 +788,8 @@ export async function executeMetric(
   let registry = fields;
   if (!registry) {
     const parsed = metricConfigSchema.safeParse(rawConfig);
-    const needsCustom = parsed.success && fieldsUsedBy(parsed.data).some((k) => k.includes('.attr.'));
+    const needsCustom =
+      parsed.success && fieldsUsedBy(parsed.data).some((k) => k.includes('.attr.') || isDatasetModel(k.split('.')[0]!));
     registry = needsCustom ? await getMetricFields(organisationId) : METRIC_FIELDS;
   }
   const checked = validateMetricConfig(rawConfig, registry);
@@ -740,7 +805,8 @@ function runSimple(
   fields: MetricFieldRegistry,
 ): Promise<MetricResult> {
   const delegate = delegateFor(field.model);
-  if (fieldsUsedBy(config).some((k) => fields[k]?.attribute)) {
+  // Dataset rows keep every value in JSON, so they always take the in-memory path.
+  if (isDatasetModel(field.model) || fieldsUsedBy(config).some((k) => fields[k]?.attribute)) {
     return runAttributeMetric(delegate, field, config, scopeWhere(organisationId, field.model), fields);
   }
   return runMetricQuery(delegate, field, config, buildWhere(organisationId, field.model, config, fields), fields);
@@ -801,7 +867,7 @@ async function runRatio(organisationId: string, config: MetricConfig, fields: Me
         const v = divide(tops.get(b.label) ?? 0, b.value);
         return v === null ? [] : [{ label: b.label, value: v }];
       })
-      .sort((a, b) => b.value - a.value);
+      .sort(den.breakdownKind === 'time' ? (a, b) => a.label.localeCompare(b.label) : (a, b) => b.value - a.value);
   }
 
   let comparison: MetricResult['comparison'];
@@ -843,6 +909,7 @@ async function runRatio(organisationId: string, config: MetricConfig, fields: Me
     value,
     formattedValue: format(value),
     ...(breakdown ? { breakdown } : {}),
+    ...(breakdown && den.breakdownKind ? { breakdownKind: den.breakdownKind } : {}),
     ...(comparison ? { comparison } : {}),
   };
 }
@@ -985,12 +1052,14 @@ async function runAttributeMetric(
     for (const r of current) {
       const g = readValue(r, groupField);
       if (g == null || g === '') continue;
-      const label = g instanceof Date ? g.toISOString().slice(0, 10) : String(g);
-      groups.set(label, [...(groups.get(label) ?? []), r]);
+      const label = g instanceof Date ? periodLabel(g, groupField.grain ?? 'day') : String(g);
+      const list = groups.get(label);
+      if (list) list.push(r);
+      else groups.set(label, [r]);
     }
     breakdown = [...groups.entries()]
       .map(([label, rows]) => ({ label, value: round2(measure(rows, field, config, fields)) }))
-      .sort((a, b) => b.value - a.value);
+      .sort(groupField.grain ? (a, b) => a.label.localeCompare(b.label) : (a, b) => b.value - a.value);
   }
 
   let comparison: MetricResult['comparison'];
@@ -1018,6 +1087,7 @@ async function runAttributeMetric(
     value,
     formattedValue: formatValue(field, value, config.aggregation),
     ...(breakdown ? { breakdown } : {}),
+    ...(breakdown && fields[config.groupBy!]?.grain ? { breakdownKind: 'time' as const } : {}),
     ...(comparison ? { comparison } : {}),
   };
 }

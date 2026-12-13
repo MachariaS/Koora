@@ -104,6 +104,8 @@ model Organisation {
   orgMetrics        OrgMetric[]
   digestSettings    DigestSettings?
   fieldDefinitions  FieldDefinition[]
+  datasets          Dataset[]
+  datasetRows       DatasetRow[]
 
   /// Autonomy a member gets until they choose their own (F2.3).
   defaultAutonomy AutonomyLevel @default(ASK_FIRST)
@@ -162,6 +164,7 @@ model DataSource {
   importRuns    ImportRun[]
   employees     Employee[]
   pipelineRoles PipelineRole[]
+  datasetRows   DatasetRow[]
 
   @@index([organisationId])
   @@index([status])
@@ -567,4 +570,48 @@ model FieldDefinition {
 
   @@unique([organisationId, entity, key])
   @@index([organisationId])
+}
+
+// ── Custom datasets (F3.2) ────────────────────────────────────────────────────
+// Non-person data such as clinic visits, sales or payroll totals. A dataset's
+// columns are FieldDefinition rows whose entity is the dataset's key; each row
+// keeps its values in `attributes`, like custom fields on core records.
+
+model Dataset {
+  id             String   @id @default(cuid())
+  organisationId String
+  /// "ds_" + lower snake case, unique per organisation. Metric field keys start with it.
+  key            String
+  name           String
+  description    String?
+  /// FieldDefinition key of the column that says when each row happened.
+  timeColumn     String?
+  /// day, week, month, quarter or year
+  grain          String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organisation Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  rows         DatasetRow[]
+
+  @@unique([organisationId, key])
+  @@index([organisationId])
+}
+
+model DatasetRow {
+  id             String   @id @default(cuid())
+  organisationId String
+  datasetId      String
+  /// The upload or connector the row came from; rows go with it on purge.
+  dataSourceId   String?
+  importRunId    String?
+  attributes     Json
+  createdAt      DateTime @default(now())
+
+  organisation Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  dataset      Dataset      @relation(fields: [datasetId], references: [id], onDelete: Cascade)
+  dataSource   DataSource?  @relation(fields: [dataSourceId], references: [id], onDelete: SetNull)
+
+  @@index([organisationId, datasetId])
+  @@index([dataSourceId])
 }

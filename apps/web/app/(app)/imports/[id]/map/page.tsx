@@ -1,12 +1,16 @@
 import { auth } from '@clerk/nextjs/server';
 import { redirect, notFound } from 'next/navigation';
-import { prisma } from '@koora/db';
+import { prisma, type DatasetDraft } from '@koora/db';
+import { DatasetForm } from './DatasetForm';
+import { ImportTarget } from './ImportTarget';
 import { MappingForm } from './MappingForm';
 import { WaitingForReady } from './WaitingForReady';
 
 interface ImportRunMetadata {
   fileName?: string;
   sampleRows?: Record<string, string | number | boolean | null>[];
+  suggestedTarget?: 'people' | 'dataset';
+  datasetDraft?: DatasetDraft;
 }
 
 export default async function MapPage({
@@ -70,34 +74,69 @@ export default async function MapPage({
   }
 
   const { fieldMappings } = importRun.dataSource;
+  const draft = meta.datasetDraft;
+  const datasets = draft
+    ? await prisma.dataset.findMany({
+        where: { organisationId: importRun.dataSource.organisationId },
+        select: { id: true, name: true },
+        orderBy: { name: 'asc' },
+      })
+    : [];
   const sampleRows = ((meta.sampleRows ?? []) as Record<string, string | number | boolean | null>[]).slice(0, 3);
+
+  const mappingForm = (
+    <MappingForm
+      importRunId={importRunId}
+      fieldMappings={fieldMappings.map((fm) => ({
+        id: fm.id,
+        sourceField: fm.sourceField,
+        canonicalField: fm.canonicalField,
+        confidence: fm.confidence,
+        confirmedByUser: fm.confirmedByUser,
+        customLabel: fm.customLabel,
+        customType: fm.customType,
+        sensitiveCategory: fm.sensitiveCategory,
+        sampleValues: sampleRows
+          .map((row) => String(row[fm.sourceField] ?? ''))
+          .filter(Boolean),
+      }))}
+    />
+  );
 
   return (
     <main className="space-y-8">
       <section>
         <h2 className="text-2xl font-bold">Map columns</h2>
         <p className="mt-2 text-slate-600">
-          Review the suggested column mappings for <strong>{fileName}</strong>. Adjust anything
-          that looks wrong, then click <em>Run import</em>.
+          Review how <strong>{fileName}</strong> will be imported. Adjust anything that looks
+          wrong, then run the import.
         </p>
       </section>
 
-      <MappingForm
-        importRunId={importRunId}
-        fieldMappings={fieldMappings.map((fm) => ({
-          id: fm.id,
-          sourceField: fm.sourceField,
-          canonicalField: fm.canonicalField,
-          confidence: fm.confidence,
-          confirmedByUser: fm.confirmedByUser,
-          customLabel: fm.customLabel,
-          customType: fm.customType,
-          sensitiveCategory: fm.sensitiveCategory,
-          sampleValues: sampleRows
-            .map((row) => String(row[fm.sourceField] ?? ''))
-            .filter(Boolean),
-        }))}
-      />
+      {draft ? (
+        <ImportTarget
+          suggested={meta.suggestedTarget ?? 'people'}
+          people={mappingForm}
+          dataset={
+            <DatasetForm
+              importRunId={importRunId}
+              draft={draft}
+              datasets={datasets}
+              columns={draft.columns.map((c) => ({
+                sourceField: c.sourceField,
+                label: c.label,
+                type: c.type as 'string' | 'number' | 'date' | 'enum',
+                sensitiveCategory: c.sensitiveCategory,
+                sampleValues: c.sensitiveCategory
+                  ? []
+                  : sampleRows.map((row) => String(row[c.sourceField] ?? '')).filter(Boolean),
+              }))}
+            />
+          }
+        />
+      ) : (
+        mappingForm
+      )}
     </main>
   );
 }

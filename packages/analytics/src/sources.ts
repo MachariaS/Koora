@@ -5,6 +5,8 @@ import {
   METRIC_FIELDS,
   fieldsUsedBy,
   getMetricFields,
+  isDatasetModel,
+  modelLabelFor,
   resolveMetricWindow,
   type MetricFieldRegistry,
   validateMetricConfig,
@@ -77,12 +79,6 @@ export class MetricSourceError extends Error {
   }
 }
 
-const DATASET_LABELS: Record<MetricModel, string> = {
-  employee: 'Employees',
-  pipelineRole: 'Open roles',
-  application: 'Applications',
-  offer: 'Offers',
-};
 
 const DATE_WINDOW_LABELS: Record<string, string> = {
   last_7: 'Last 7 days',
@@ -125,7 +121,7 @@ function describePart(
   fields: MetricFieldRegistry,
 ): string {
   const field = fields[fieldKey];
-  const rows = field ? DATASET_LABELS[field.model].toLowerCase() : fieldKey;
+  const rows = field ? modelLabelFor(field.model, fields).toLowerCase() : fieldKey;
   const where = filters.length ? ` where ${filters.map((f) => describeFilter(f, fields)).join(' and ')}` : '';
   switch (aggregation) {
     case 'count':
@@ -166,7 +162,7 @@ export function describeMetricConfig(
   fields: MetricFieldRegistry = METRIC_FIELDS,
 ): Pick<MetricSource, 'formula' | 'details' | 'filters' | 'window' | 'notes'> {
   const field = fields[config.field]!;
-  const rows = DATASET_LABELS[field.model].toLowerCase();
+  const rows = modelLabelFor(field.model, fields).toLowerCase();
   const filters = config.filters.map((f) => describeFilter(f, fields));
   const scope = filters.length ? ` matching the filters` : '';
 
@@ -177,7 +173,7 @@ export function describeMetricConfig(
       break;
     case 'rate': {
       const num = config.rateFilters.map((f) => describeFilter(f, fields)).join(' and ') || 'all rows';
-      formula = `${DATASET_LABELS[field.model]} where ${num}, divided by all ${rows}${scope}, × 100.`;
+      formula = `${modelLabelFor(field.model, fields)} where ${num}, divided by all ${rows}${scope}, × 100.`;
       break;
     }
     case 'distinct_count':
@@ -305,6 +301,7 @@ function describeBuiltin(metric: BuiltinSourceMetric, from: Date, to: Date, depa
 }
 
 async function datasetRows(organisationId: string, model: MetricModel): Promise<number> {
+  if (isDatasetModel(model)) return prisma.datasetRow.count({ where: { organisationId, dataset: { organisationId, key: model } } });
   switch (model) {
     case 'employee':
       return prisma.employee.count({ where: { organisationId } });
@@ -335,7 +332,16 @@ async function sourceRows(organisationId: string, models: MetricModel[]): Promis
     const groups = await prisma.employee.groupBy({ by: ['dataSourceId'], where: { organisationId }, _count: { _all: true } });
     add(groups);
   }
-  if (models.some((m) => m !== 'employee')) {
+  const custom = models.filter(isDatasetModel);
+  if (custom.length) {
+    const groups = await prisma.datasetRow.groupBy({
+      by: ['dataSourceId'],
+      where: { organisationId, dataset: { organisationId, key: { in: custom } } },
+      _count: { _all: true },
+    });
+    add(groups);
+  }
+  if (models.some((m) => m !== 'employee' && !isDatasetModel(m))) {
     const groups = await prisma.pipelineRole.groupBy({ by: ['dataSourceId'], where: { organisationId }, _count: { _all: true } });
     add(groups);
   }
@@ -345,6 +351,7 @@ async function sourceRows(organisationId: string, models: MetricModel[]): Promis
 /** Describes where a dashboard number comes from, scoped to one organisation. */
 export async function describeMetricSource(organisationId: string, request: MetricSourceRequest): Promise<MetricSource> {
   let described: BuiltinDescription;
+  let fields: MetricFieldRegistry = METRIC_FIELDS;
 
   if (request.kind === 'builtin') {
     const to = request.to ?? new Date();
@@ -359,7 +366,7 @@ export async function describeMetricSource(organisationId: string, request: Metr
       raw = preset.config;
       title ??= preset.label;
     }
-    const fields = await getMetricFields(organisationId);
+    fields = await getMetricFields(organisationId);
     const checked = validateMetricConfig(raw, fields);
     if (!checked.ok) throw new MetricSourceError(checked.error);
     described = {
@@ -405,7 +412,7 @@ export async function describeMetricSource(organisationId: string, request: Metr
     filters: described.filters,
     window: described.window,
     notes: described.notes,
-    datasets: models.map((model, i) => ({ model, label: DATASET_LABELS[model], rows: counts[i] })),
+    datasets: models.map((model, i) => ({ model, label: modelLabelFor(model, fields), rows: counts[i] })),
     sources,
     unlinkedRows: rows.unlinked,
     lastSyncedAt,

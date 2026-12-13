@@ -1,0 +1,120 @@
+// What a file becomes on import (F3.2): people records, or a custom dataset.
+//
+// A file with a confident name, email or employee ID column is people data.
+// Anything else is proposed as a dataset: a name, a type for each column, a
+// time column and its grain. The proposal starts from rules and the AI
+// refines it; the AI never sees health, religion or biometric columns, and
+// every answer it gives is checked against the file's real columns.
+
+import {
+  customKeyFor,
+  customLabelFor,
+  datasetNameFor,
+  inferCustomType,
+  inferGrain,
+  isCustomFieldType,
+  isDatasetGrain,
+  parsePeriod,
+  sensitiveCategoryOf,
+  type DatasetDraft,
+  type DatasetDraftColumn,
+} from '@koora/db';
+import { adviseDataset } from './ai/datasetAdvisor.js';
+import type { ColumnSuggestion } from './mappingSuggestions.js';
+
+const IDENTITY_FIELDS = new Set(['fullName', 'email', 'externalId']);
+/** A period cell, including an xlsx day serial. */
+export function readPeriod(raw: unknown): Date | null {
+  if (typeof raw === 'number' || (typeof raw === 'string' && /^\d{5}(\.\d+)?$/.test(raw.trim()))) {
+    const serial = Number(raw);
+    if (serial > 20_000 && serial < 80_000) return new Date(Math.round((serial - 25_569) * 86_400_000));
+  }
+  return parsePeriod(raw);
+}
+
+const TIME_NAMES = /^(date|month|period|week|day|year|quarter|time|timestamp)$|(^|[_\s])(date|month|period|week|quarter)$/i;
+
+/** True when the mapping found a confident name, email or employee ID column. */
+export function looksLikePeople(suggestions: ColumnSuggestion[]): boolean {
+  return suggestions.some((s) => IDENTITY_FIELDS.has(s.canonicalField) && s.confidence >= 0.7);
+}
+
+type Row = Record<string, unknown>;
+
+function valuesOf(rows: Row[], col: string): string[] {
+  return rows.map((r) => r[col]).filter((v) => v != null && String(v).trim() !== '').map((v) => String(v));
+}
+
+/** A dataset proposal from rules alone. Pure. */
+export function draftDataset(fileName: string, columns: string[], rows: Row[]): DatasetDraft {
+  const used = new Set<string>();
+  const draftColumns: DatasetDraftColumn[] = columns.map((sourceField) => {
+    const sensitive = sensitiveCategoryOf(sourceField);
+    let key = customKeyFor(sourceField);
+    for (let n = 2; used.has(key); n += 1) key = `${customKeyFor(sourceField).slice(0, 44)}_${n}`;
+    used.add(key);
+    const values = valuesOf(rows, sourceField);
+    let type: string = sensitive ? 'string' : inferCustomType(values.slice(0, 50));
+    // Few repeated text values read as categories, e.g. clinic or region.
+    // xlsx keeps dates as day serials (45658 is 2025-01-01).
+    if (type === 'number' && TIME_NAMES.test(sourceField.trim()) && values.length > 0 && values.every((v) => Number(v) > 20_000 && Number(v) < 80_000)) type = 'date';
+    if (type === 'string' && values.length >= 4 && new Set(values).size <= Math.max(2, Math.min(20, values.length / 2))) type = 'enum';
+    return { sourceField, key, label: customLabelFor(sourceField), type, sensitiveCategory: sensitive };
+  });
+
+  const dates = draftColumns.filter((c) => c.type === 'date' && !c.sensitiveCategory);
+  const time = dates.find((c) => TIME_NAMES.test(c.sourceField.trim())) ?? dates[0] ?? null;
+  const parsed = time ? valuesOf(rows, time.sourceField).map(readPeriod).filter((d): d is Date => d !== null) : [];
+
+  return {
+    name: datasetNameFor(fileName),
+    description: null,
+    timeColumn: time?.sourceField ?? null,
+    grain: inferGrain(parsed),
+    columns: draftColumns,
+    aiSuggested: false,
+  };
+}
+
+const TOKEN = /\[[A-Z]+_\d+\]/;
+
+function cleanText(v: unknown, max: number): string | null {
+  if (typeof v !== 'string') return null;
+  const s = v.replace(/\s+/g, ' ').trim();
+  return s && !TOKEN.test(s) && !sensitiveCategoryOf(s) ? s.slice(0, max) : null;
+}
+
+/** The rules-based draft, refined by the AI where its answer holds up. */
+export async function suggestDataset(params: {
+  organisationId: string;
+  fileName: string;
+  columns: string[];
+  rows: Row[];
+}): Promise<DatasetDraft> {
+  const draft = draftDataset(params.fileName, params.columns, params.rows);
+  const open = draft.columns.filter((c) => !c.sensitiveCategory);
+  const advice = await adviseDataset({
+    organisationId: params.organisationId,
+    fileName: params.fileName,
+    columns: open.map((c) => ({ name: c.sourceField, type: c.type, sampleValues: valuesOf(params.rows, c.sourceField).slice(0, 3) })),
+  });
+  if (!advice) return draft;
+
+  const name = cleanText(advice.name, 60);
+  if (name) draft.name = name;
+  draft.description = cleanText(advice.description, 160);
+  for (const a of Array.isArray(advice.columns) ? advice.columns : []) {
+    const col = open.find((c) => c.sourceField === a?.sourceField);
+    if (!col) continue;
+    const label = cleanText(a.label, 80);
+    if (label) col.label = label;
+    // A date the rules could not read stays text: the import could not read it either.
+    if (isCustomFieldType(a.type) && (a.type !== 'date' || col.type === 'date')) col.type = a.type;
+  }
+  if (advice.timeColumn === null) draft.timeColumn = null;
+  else if (open.some((c) => c.sourceField === advice.timeColumn && c.type === 'date')) draft.timeColumn = advice.timeColumn!;
+  if (draft.timeColumn && !draft.columns.some((c) => c.sourceField === draft.timeColumn && c.type === 'date')) draft.timeColumn = null;
+  if (isDatasetGrain(advice.grain)) draft.grain = advice.grain;
+  draft.aiSuggested = true;
+  return draft;
+}

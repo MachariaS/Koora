@@ -5,7 +5,7 @@ import { WIDGET_REGISTRY } from '@/lib/widgets/registry';
 import type { WidgetInstance, WidgetConfig } from '@/lib/widgets/registry';
 import {
   CLIENT_METRIC_FIELDS,
-  MODEL_LABELS,
+  modelLabel,
   AGGREGATION_LABELS,
   OPERATOR_LABELS,
   DATE_WINDOW_LABELS,
@@ -42,7 +42,7 @@ const FIELD_CLASS =
   'w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-2 text-sm text-white focus:border-teal-500 focus:outline-none';
 const CHIP_CLASS =
   'rounded border border-neutral-700 bg-neutral-800 px-2 py-1 text-xs text-white focus:border-teal-500 focus:outline-none';
-const MODELS: MetricModel[] = ['employee', 'pipelineRole', 'application', 'offer'];
+const CORE_MODELS: MetricModel[] = ['employee', 'pipelineRole', 'application', 'offer'];
 
 type FieldRegistry = Record<string, MetricField>;
 
@@ -251,6 +251,11 @@ export function CustomCardBuilder({ widget, onApply, onClose }: Props) {
 
   const currentField = fields[field];
   const model = currentField?.model;
+  // Core datasets first, then the organisation's own datasets (F3.2).
+  const models = useMemo(
+    () => [...CORE_MODELS, ...[...new Set(Object.values(fields).map((f) => f.model))].filter((m) => !CORE_MODELS.includes(m)).sort()],
+    [fields],
+  );
 
   const fieldsForModel = useMemo(
     () => Object.entries(fields).filter(([, f]) => f.model === model),
@@ -447,11 +452,11 @@ export function CustomCardBuilder({ widget, onApply, onClose }: Props) {
               <label className="block space-y-1.5">
                 <span className="text-xs font-medium text-neutral-400">Field</span>
                 <select value={field} onChange={(e) => handleFieldChange(e.target.value)} className={FIELD_CLASS}>
-                  {MODELS.map((m) => {
+                  {models.map((m) => {
                     const opts = measurableFields.filter(([, f]) => f.model === m);
                     if (opts.length === 0) return null;
                     return (
-                      <optgroup key={m} label={MODEL_LABELS[m]}>
+                      <optgroup key={m} label={modelLabel(m, fields)}>
                         {opts.map(([key, f]) => (
                           <option key={key} value={key}>{f.label}</option>
                         ))}
@@ -540,11 +545,11 @@ export function CustomCardBuilder({ widget, onApply, onClose }: Props) {
                   <label className="block space-y-1.5">
                     <span className="text-xs font-medium text-neutral-400">Field</span>
                     <select value={denField} onChange={(e) => handleDenFieldChange(e.target.value)} className={FIELD_CLASS}>
-                      {MODELS.map((m) => {
+                      {models.map((m) => {
                         const opts = denominatorMeasurable.filter(([, f]) => f.model === m);
                         if (opts.length === 0) return null;
                         return (
-                          <optgroup key={m} label={MODEL_LABELS[m]}>
+                          <optgroup key={m} label={modelLabel(m, fields)}>
                             {opts.map(([key, f]) => (
                               <option key={key} value={key}>{f.label}</option>
                             ))}
@@ -614,7 +619,7 @@ export function CustomCardBuilder({ widget, onApply, onClose }: Props) {
                 <select value={groupBy} onChange={(e) => setGroupBy(e.target.value)} className={FIELD_CLASS}>
                   <option value="">None</option>
                   {groupableFields.map(([key, f]) => (
-                    <option key={key} value={key}>{f.label}</option>
+                    <option key={key} value={key}>{f.grain ? `${f.label} (by ${f.grain})` : f.label}</option>
                   ))}
                 </select>
               </label>

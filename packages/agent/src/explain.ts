@@ -12,9 +12,10 @@ import {
   modelOfFieldKey,
   executeMetric,
   getHeadcount,
+  isDatasetModel,
   metricConfigSchema,
+  type CoreModel,
   type MetricConfig,
-  type MetricModel,
   type MetricResult,
 } from '@koora/analytics';
 import type { LoopTool } from '@platform/ai';
@@ -30,7 +31,7 @@ const HIRES: MetricConfig = { field: 'employee.count', aggregation: 'count', fil
 const LEAVERS: MetricConfig = { field: 'employee.count', aggregation: 'count', filters: [], rateFilters: [], dateField: 'employee.endDate' };
 
 /** Dimensions a change is broken down by, per dataset. People are never a dimension. */
-const DIMENSIONS: Record<MetricModel, string[]> = {
+const DIMENSIONS: Record<CoreModel, string[]> = {
   employee: ['employee.department', 'employee.location'],
   pipelineRole: ['pipelineRole.department'],
   application: ['application.source', 'application.stage'],
@@ -173,7 +174,8 @@ export async function explainChange(
     // A ratio across two datasets (F3.4) has no shared dimension to break down by.
     const crossDataset = config.aggregation === 'ratio' && config.denominator && modelOfFieldKey(config.denominator.field) !== model;
     breakdowns = await Promise.all(
-      (crossDataset ? [] : DIMENSIONS[model]).map(async (dimension) => {
+      // A custom dataset (F3.2) has no standard dimensions.
+      (crossDataset || isDatasetModel(model) ? [] : DIMENSIONS[model as CoreModel]).map(async (dimension) => {
         const [c, p] = await Promise.all([
           run(organisationId, windowed(config, from, now, dimension)).then(asMap),
           run(organisationId, windowed(config, previousFrom, from, dimension)).then(asMap),
@@ -247,13 +249,13 @@ export interface AuditIssue {
 
 export interface AuditFacts {
   /** Rows per dataset in the organisation. */
-  datasetRows: Record<MetricModel, number>;
+  datasetRows: Record<CoreModel, number>;
   /** Result for each custom card, by widget id. */
   customResults: Record<string, MetricResult>;
 }
 
 /** The dataset behind each built-in widget, used to spot widgets with nothing to show. */
-const WIDGET_DATASET: Record<string, MetricModel> = {
+const WIDGET_DATASET: Record<string, CoreModel> = {
   'kpi-headcount': 'employee',
   'kpi-hires': 'employee',
   'kpi-attrition': 'employee',
@@ -278,7 +280,7 @@ const BETTER_CHART: Record<string, { widgetType: string; config: WidgetConfig }>
   'application.stage': { widgetType: 'chart-pipeline-funnel', config: {} },
 };
 
-const DATASET_NAMES: Record<MetricModel, string> = {
+const DATASET_NAMES: Record<CoreModel, string> = {
   employee: 'employee',
   pipelineRole: 'open role',
   application: 'application',

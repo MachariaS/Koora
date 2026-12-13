@@ -8,6 +8,7 @@ import {
   detectAnomalies,
   getHeadcount,
   getMetricFields,
+  modelLabelFor,
   metricConfigSchema,
   ANOMALY_THRESHOLD_PCT,
   type MetricConfig,
@@ -20,7 +21,7 @@ import { getAIClient, AIRateLimitError, AIAuthError, parseAIError, logPrompt } f
 import type { ProviderName } from '@platform/ai';
 import type { ChatCompletionMessageParam } from 'openai/resources/chat/completions';
 import { createOrgRedactor } from '@/lib/ai/privacy';
-import { DATE_WINDOW_LABELS, MODEL_LABELS } from '@/lib/widgets/metricFieldOptions';
+import { DATE_WINDOW_LABELS } from '@/lib/widgets/metricFieldOptions';
 import type { WidgetInstance } from '@/lib/widgets/registry';
 
 // ── Shared helpers ────────────────────────────────────────────────────────────
@@ -244,7 +245,7 @@ function buildSuggestSystemPrompt(fields: MetricFieldRegistry): string {
   const fieldsDescription = Object.entries(fields)
     .filter(([, field]) => !field.restricted)
     .map(([key, field]) => {
-      const bits = [`${key} — ${field.label} (${MODEL_LABELS[field.model]})`];
+      const bits = [`${key} — ${field.label} (${modelLabelFor(field.model, fields)})`];
       if (field.aggregations.length) bits.push(`aggregations: ${field.aggregations.join(', ')}`);
       if (field.groupable) bits.push('groupable');
       if (field.filterable) bits.push('filterable');

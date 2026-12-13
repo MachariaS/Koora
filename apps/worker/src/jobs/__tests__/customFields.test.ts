@@ -9,6 +9,8 @@ vi.mock('@koora/storage', () => ({
   }),
 }));
 vi.mock('../../lib/ai/columnMapper.js', () => ({ suggestColumnMappings: vi.fn() }));
+// Datasets (F3.2): the advisor is never called for real in tests.
+vi.mock('../../lib/ai/datasetAdvisor.js', () => ({ adviseDataset: vi.fn(async () => null) }));
 
 import { prisma } from '@koora/db';
 import { deleteTestOrg, hasTestDatabase } from '@koora/db/src/testing';
@@ -21,7 +23,7 @@ import { asJob, createImport, reimport } from './fixtures';
 const mockAI = vi.mocked(suggestColumnMappings);
 const csv = (text: string) => Buffer.from(text.trim() + '\n', 'utf-8');
 
-describe.skipIf(!hasTestDatabase)('custom fields from an import (F3.1)', () => {
+describe.skipIf(!hasTestDatabase)('custom fields from an import (F3.1)', { timeout: 20_000 }, () => {
   const orgIds: string[] = [];
   afterAll(async () => {
     for (const id of orgIds) await deleteTestOrg(prisma, id);

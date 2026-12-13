@@ -22,6 +22,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Privacy policy: Gemini row and AI section updated to describe the redaction.
 
 ### Added
+- Custom datasets (F3.2). Upload data that isn't about people, such as clinic visits by month,
+  sales or payroll totals, and Koora suggests importing it as a dataset with a name, column types
+  and a time column. Change anything before importing, or add the rows to a dataset you already
+  have. Each dataset's columns appear in custom cards and Ask Koora; a breakdown by its time column
+  is drawn as a chart over time. Health, religion and biometric columns are never imported or
+  sent to the AI.
 - Ratios and distinct counts in custom metrics (F3.4). Divide one number by another, within one
   dataset or across two (for example applications per open role), optionally as a percentage, and
   count how many different values a field has. Rates over a period work too: the new Attrition

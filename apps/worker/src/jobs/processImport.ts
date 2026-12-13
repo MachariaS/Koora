@@ -5,6 +5,8 @@ import { buildAttributes, ensureFieldDefinitions, prisma, recordActivation, reco
 import { Prisma } from '@prisma/client';
 import { readImportFile } from '@koora/storage';
 import type { EmploymentType, EmployeeStatus } from '@prisma/client';
+import type { DatasetTarget } from '@koora/db';
+import { processDatasetImport } from './processDatasetImport.js';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -152,12 +154,25 @@ export async function processImportProcessor(job: Job<ProcessImportJobData>): Pr
 
   if (!importRun) throw new Error(`ImportRun ${importRunId} not found`);
 
-  const meta = (importRun.metadata ?? {}) as { fileKey?: string; ext?: string };
+  const meta = (importRun.metadata ?? {}) as { fileKey?: string; ext?: string; datasetTarget?: DatasetTarget };
   const fileKey = meta.fileKey;
   if (!fileKey) throw new Error('No fileKey in ImportRun metadata');
 
   const { dataSource } = importRun;
   const organisationId = dataSource.organisation.id;
+
+  // A file the user chose to import as a custom dataset (F3.2).
+  if (meta.datasetTarget) {
+    const file = await readImportFile(fileKey);
+    const xlsx = meta.ext === 'xlsx' || fileKey.endsWith('.xlsx');
+    return processDatasetImport({
+      importRunId,
+      organisationId,
+      dataSourceId: dataSource.id,
+      target: meta.datasetTarget,
+      rows: xlsx ? parseXlsxFull(file) : parseCsvFull(file.toString('utf-8')),
+    });
+  }
 
   // Build sourceField → canonicalField lookup
   const columnMap = new Map<string, string>(

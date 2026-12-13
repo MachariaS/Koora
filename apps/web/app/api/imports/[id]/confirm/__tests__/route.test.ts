@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const { db, queue } = vi.hoisted(() => ({
   db: {
     user: { findUnique: vi.fn() },
-    importRun: { findUnique: vi.fn() },
+    importRun: { findUnique: vi.fn(), update: vi.fn() },
     fieldMapping: { findMany: vi.fn(), update: vi.fn() },
     $transaction: vi.fn(),
   },
@@ -117,5 +117,17 @@ describe('POST /api/imports/[id]/confirm', () => {
   it('refuses another organisation’s import', async () => {
     db.importRun.findUnique.mockResolvedValue({ id: 'run1', dataSourceId: 'ds9', dataSource: { organisationId: 'org2' } });
     expect((await POST(post([{ fieldMappingId: 'm1', canonicalField: 'email' }]), params)).status).toBe(404);
+  });
+
+  it('importing as people drops an earlier dataset choice (F3.2)', async () => {
+    db.importRun.findUnique.mockResolvedValue({
+      id: 'run1',
+      dataSourceId: 'ds1',
+      metadata: { fileKey: 'f.csv', datasetTarget: { datasetId: 'set1', columns: [] } },
+      dataSource: { organisationId: 'org1' },
+    });
+    db.fieldMapping.findMany.mockResolvedValue([row('m1', 'Email')]);
+    expect((await POST(post([{ fieldMappingId: 'm1', canonicalField: 'email' }]), params)).status).toBe(200);
+    expect(db.importRun.update).toHaveBeenCalledWith({ where: { id: 'run1' }, data: { metadata: { fileKey: 'f.csv' } } });
   });
 });

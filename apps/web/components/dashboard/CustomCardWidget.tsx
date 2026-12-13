@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import type { MetricResult } from '@koora/analytics';
+import { CustomCardTimeChart } from './CustomCardTimeChart';
 
 interface Props {
   title: string;
@@ -118,7 +119,9 @@ export function CustomCardWidget({ title, data, loading = false, cardId, layoutI
         </div>
       )}
 
-      {breakdown.length > 0 && (
+      {breakdown.length > 0 && data.breakdownKind === 'time' && <CustomCardTimeChart data={breakdown} />}
+
+      {breakdown.length > 0 && data.breakdownKind !== 'time' && (
         <div className="mt-4 flex-1 space-y-2 overflow-auto">
           {breakdown.slice(0, 6).map((b, i) => (
             <div key={b.label} className="flex items-center gap-2">

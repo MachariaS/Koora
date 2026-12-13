@@ -9,9 +9,12 @@
 // through '@koora/db/src/customFields'.
 
 import type { PrismaClient } from '@prisma/client';
+import { parsePeriod } from './datasets';
 
 export const CUSTOM_ENTITIES = ['employee', 'pipelineRole', 'application', 'offer'] as const;
 export type CustomEntity = (typeof CUSTOM_ENTITIES)[number];
+/** A core record type, or a custom dataset's key (F3.2). */
+export type FieldEntity = CustomEntity | `ds_${string}`;
 
 export const CUSTOM_FIELD_TYPES = ['string', 'number', 'date', 'enum'] as const;
 export type CustomFieldType = (typeof CUSTOM_FIELD_TYPES)[number];
@@ -121,7 +124,7 @@ export function inferCustomType(samples: Array<string | number | null | undefine
   // Real sheets have the odd bad cell: two thirds of the samples decide.
   const most = (test: (v: string) => boolean) => values.filter(test).length >= Math.ceil((values.length * 2) / 3);
   if (most((v) => /^-?[\d,]*\.?\d+$/.test(v.replace(/^[A-Z]{3}\s?/, '')))) return 'number';
-  if (most((v) => DATE_LIKE.test(v) && !Number.isNaN(new Date(v).getTime()))) return 'date';
+  if (most((v) => (DATE_LIKE.test(v) && !Number.isNaN(new Date(v).getTime())) || parsePeriod(v) !== null)) return 'date';
   return 'string';
 }
 
@@ -144,7 +147,8 @@ export function coerceCustomValue(raw: unknown, type: CustomFieldType): string |
       return Number.isFinite(n) ? n : undefined;
     }
     case 'date': {
-      const d = raw instanceof Date ? raw : new Date(String(raw));
+      // Months and quarters ("2026-01", "Jan 2026", "2026-Q1") become the start of the period.
+      const d = parsePeriod(raw) ?? (raw instanceof Date ? raw : new Date(String(raw)));
       return Number.isNaN(d.getTime()) ? undefined : d.toISOString();
     }
     default: {
@@ -182,7 +186,7 @@ export async function ensureFieldDefinitions(
   prisma: PrismaClient,
   params: {
     organisationId: string;
-    entity: CustomEntity;
+    entity: FieldEntity;
     dataSourceId: string;
     mappings: MappingLike[];
     source?: 'import' | 'connector';
@@ -244,7 +248,7 @@ export function buildAttributes(
 export async function recordEnumValues(
   prisma: PrismaClient,
   organisationId: string,
-  entity: CustomEntity,
+  entity: FieldEntity,
   columns: CustomColumn[],
   rows: Array<Record<string, string | number> | undefined>,
 ): Promise<void> {

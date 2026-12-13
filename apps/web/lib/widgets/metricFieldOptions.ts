@@ -9,7 +9,7 @@
 //
 // Keep in sync with packages/analytics/src/metrics.ts's METRIC_FIELDS.
 
-import type { MetricField, MetricModel, FieldValueType, Aggregation, MetricOperator } from '@koora/analytics';
+import type { CoreModel, MetricField, MetricModel, FieldValueType, Aggregation, MetricOperator } from '@koora/analytics';
 
 export const CLIENT_METRIC_FIELDS: Record<string, MetricField> = {
   'employee.count': { label: 'Employee count', model: 'employee', column: null, type: 'number', aggregations: ['count', 'rate'], groupable: false, filterable: false, format: 'number' },
@@ -37,12 +37,17 @@ export const CLIENT_METRIC_FIELDS: Record<string, MetricField> = {
   'offer.extendedAt': { label: 'Offer extended date', model: 'offer', column: 'extendedAt', type: 'date', aggregations: [], groupable: false, filterable: true },
 };
 
-export const MODEL_LABELS: Record<MetricModel, string> = {
+export const MODEL_LABELS: Record<CoreModel, string> = {
   employee: 'Employees',
   pipelineRole: 'Pipeline Roles',
   application: 'Applications',
   offer: 'Offers',
 };
+
+/** A dataset's name: a core label, or a custom dataset's own name (F3.2). */
+export function modelLabel(model: MetricModel, fields: Record<string, MetricField>): string {
+  return (MODEL_LABELS as Record<string, string>)[model] ?? fields[`${model}.count`]?.modelLabel ?? model;
+}
 
 export const AGGREGATION_LABELS: Record<Aggregation, string> = {
   count: 'Count',

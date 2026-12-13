@@ -203,7 +203,11 @@ export function buildTools(ctx: AgentContext): LoopTool[] {
       'describe_fields',
       'Describes the fields a custom metric can measure, filter, group and date by. Use before building a metricConfig.',
       z.object({
-        model: z.enum(['employee', 'pipelineRole', 'application', 'offer']).optional().describe('Limit to one dataset'),
+        model: z
+          .string()
+          .max(60)
+          .optional()
+          .describe('Limit to one dataset: employee, pipelineRole, application, offer, or a custom dataset key such as ds_clinic_visits'),
       }),
       // Includes the organisation's custom fields (F3.1): their names, never their values.
       async ({ model }) =>
@@ -213,7 +217,9 @@ export function buildTools(ctx: AgentContext): LoopTool[] {
             key,
             label: f.label,
             model: f.model,
+            ...(f.modelLabel ? { dataset: f.modelLabel } : {}),
             type: f.type,
+            ...(f.grain ? { timeColumn: true, grain: f.grain } : {}),
             aggregations: f.aggregations,
             groupable: f.groupable,
             filterable: f.filterable,

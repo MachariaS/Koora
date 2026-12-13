@@ -47,7 +47,7 @@ export async function PATCH(
 
 /**
  * Delete a data source. Field mappings and import history cascade.
- * With ?purge=1 the employee and pipeline records imported from it are
+ * With ?purge=1 the employee, pipeline and dataset records imported from it are
  * deleted too; otherwise they are kept and simply unlinked.
  */
 export async function DELETE(
@@ -69,6 +69,7 @@ export async function DELETE(
       ? [
           prisma.pipelineRole.deleteMany({ where: { dataSourceId } }),
           prisma.employee.deleteMany({ where: { dataSourceId } }),
+          prisma.datasetRow.deleteMany({ where: { dataSourceId } }),
         ]
       : []),
     prisma.dataSource.delete({ where: { id: dataSourceId } }),

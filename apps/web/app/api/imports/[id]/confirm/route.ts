@@ -41,6 +41,13 @@ export async function POST(
     throw err;
   }
 
+  // Importing as people wins over an earlier choice to import a dataset (F3.2).
+  const meta = (importRun.metadata ?? {}) as Record<string, unknown>;
+  if (meta.datasetTarget) {
+    const { datasetTarget: _dropped, ...rest } = meta;
+    await prisma.importRun.update({ where: { id: importRunId }, data: { metadata: JSON.parse(JSON.stringify(rest)) } });
+  }
+
   // Enqueue the processing job
   await getImportQueue().add('process-import', { importRunId }, IMPORT_JOB_OPTIONS);
 

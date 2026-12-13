@@ -57,6 +57,28 @@ export const confirmMappingsSchema = z.object({
     .min(1, 'mappings array is required.'),
 });
 
+/** Import a file as a custom dataset (F3.2): a new one, or rows added to an existing one. */
+export const datasetImportSchema = z
+  .object({
+    datasetId: z.string().min(1).max(40).optional(),
+    name: z.string().trim().min(1, 'Give the dataset a name.').max(60),
+    description: z.string().trim().max(160).nullable().optional(),
+    timeColumn: z.string().max(200).nullable(),
+    grain: z.enum(['day', 'week', 'month', 'quarter', 'year']),
+    columns: z
+      .array(
+        z.object({
+          sourceField: z.string().min(1).max(200),
+          label: z.string().trim().min(1).max(80),
+          type: z.enum(['string', 'number', 'date', 'enum']),
+          include: z.boolean(),
+        }),
+      )
+      .min(1)
+      .max(100),
+  })
+  .strict();
+
 // ── Helper ────────────────────────────────────────────────────────────────────
 
 export async function parseBody<T extends z.ZodTypeAny>(
