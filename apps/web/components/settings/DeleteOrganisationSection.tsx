@@ -40,9 +40,11 @@ export function DeleteOrganisationSection() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ confirmName: typed }),
       });
-      const data = (await res.json().catch(() => ({}))) as { error?: string };
+      const data = (await res.json().catch(() => ({}))) as { error?: string; switchedTo?: string | null };
       if (!res.ok) throw new Error(data.error ?? 'Could not delete the organisation.');
-      await signOut({ redirectUrl: '/' });
+      // Still in another organisation: carry on there instead of signing out.
+      if (data.switchedTo) window.location.assign('/dashboard');
+      else await signOut({ redirectUrl: '/' });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not delete the organisation.');
       setBusy(false);
@@ -55,7 +57,7 @@ export function DeleteOrganisationSection() {
         <h2 className="text-lg font-semibold text-white">Delete organisation</h2>
         <p className="text-sm text-neutral-400">
           Removes {org.name} from Koora: every uploaded file, person, dashboard, metric and setting, and the Koora
-          accounts of everyone in it. This cannot be undone. Download what you need from Data sources first.
+          accounts of everyone in it who belongs to no other organisation. This cannot be undone. Download what you need from Data sources first.
         </p>
       </div>
       {!open ? (

@@ -28,15 +28,20 @@ export async function importFileKeys(
 
 /**
  * Deletes the organisation, all of its data and its members' accounts in
- * Koora. A member is kept, without an organisation, only when they still own
- * dashboards elsewhere. Signing in again starts a new, empty organisation.
+ * Koora. A member who belongs to another organisation (F4.2) keeps their
+ * account and moves to the newest of those. Anyone else is kept, without an
+ * organisation, only when they still own dashboards elsewhere; signing in
+ * again starts a new, empty organisation.
  */
 export async function deleteOrganisationRecords(
   prisma: PrismaClient,
   organisationId: string,
 ): Promise<{ usersDeleted: number }> {
   return prisma.$transaction(async (tx) => {
-    const members = await tx.user.findMany({ where: { organisationId }, select: { id: true } });
+    const members = await tx.user.findMany({
+      where: { OR: [{ organisationId }, { memberships: { some: { organisationId } } }] },
+      select: { id: true },
+    });
     const memberIds = members.map((m) => m.id);
 
     // Rows whose link to the organisation does not cascade, children first.
@@ -53,8 +58,18 @@ export async function deleteOrganisationRecords(
       where: { removedFromOrganisationId: organisationId },
       data: { removedFromOrganisationId: null },
     });
+    // Memberships cascaded with the organisation. Anyone left without an
+    // active organisation moves to their newest remaining one.
+    const stranded = await tx.user.findMany({
+      where: { id: { in: memberIds }, organisationId: null },
+      select: { id: true, memberships: { orderBy: { createdAt: 'desc' }, take: 1, select: { organisationId: true, role: true } } },
+    });
+    for (const user of stranded) {
+      const next = user.memberships[0];
+      if (next) await tx.user.update({ where: { id: user.id }, data: { organisationId: next.organisationId, role: next.role } });
+    }
     const deleted = await tx.user.deleteMany({
-      where: { id: { in: memberIds }, dashboardLayouts: { none: {} } },
+      where: { id: { in: memberIds }, organisationId: null, memberships: { none: {} }, dashboardLayouts: { none: {} } },
     });
     return { usersDeleted: deleted.count };
   }, { timeout: 60_000 });

@@ -1,18 +1,24 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
-import { prisma } from '@koora/db';
+import { listMemberships, prisma, switchOrganisation } from '@koora/db';
 import { createTestOrg, deleteTestOrg, hasTestDatabase } from '@koora/db/src/testing';
 import type { Role } from '@prisma/client';
 import {
+  acceptInvitation,
   acceptInvite,
+  brandingSchema,
   canManage,
   changeMemberRole,
+  createOrganisation,
+  createOrganisationSchema,
+  invitationsFor,
   inviteMember,
   inviteSchema,
   listFieldAccess,
   listTeam,
   removeMember,
   restoreMember,
+  setBranding,
   setFieldRestricted,
   setInviteRevoked,
   TeamError,
@@ -38,12 +44,20 @@ describe.skipIf(!hasTestDatabase)('team members and invites', { timeout: 20_000 
   let orgId: string;
   let otherOrgId: string;
   const userIds: string[] = [];
+  const createdOrgIds: string[] = [];
   const tag = randomUUID().slice(0, 8);
   const email = (name: string) => `${name}-${tag}@example.test`;
 
   async function user(name: string, organisationId: string | null, role: Role = 'MEMBER') {
     const u = await prisma.user.create({
-      data: { clerkId: `user_${name}_${tag}`, email: email(name), name, organisationId, role },
+      data: {
+        clerkId: `user_${name}_${tag}`,
+        email: email(name),
+        name,
+        organisationId,
+        role,
+        ...(organisationId ? { memberships: { create: { organisationId, role } } } : {}),
+      },
     });
     userIds.push(u.id);
     return u;
@@ -79,7 +93,7 @@ describe.skipIf(!hasTestDatabase)('team members and invites', { timeout: 20_000 
 
   afterAll(async () => {
     await prisma.user.deleteMany({ where: { id: { in: userIds } } });
-    for (const id of [orgId, otherOrgId]) if (id) await deleteTestOrg(prisma, id);
+    for (const id of [...createdOrgIds, orgId, otherOrgId]) if (id) await deleteTestOrg(prisma, id);
   });
 
   it('lists the organisation’s members, Owners first, and no one else', async () => {
@@ -118,11 +132,81 @@ describe.skipIf(!hasTestDatabase)('team members and invites', { timeout: 20_000 
     expect(await acceptInvite(late.id, [email('late')])).toBe(orgId);
   });
 
-  it('refuses invites from Members, Owner invites from Admins, and people already in an organisation', async () => {
+  it('refuses invites from Members, Owner invites from Admins, and people already on the team', async () => {
     await expectTeamError(inviteMember(member, { email: email('x'), role: 'MEMBER' }), 403);
     await expectTeamError(inviteMember(admin, { email: email('x'), role: 'OWNER' }), 403);
     await expectTeamError(inviteMember(owner, { email: email('member'), role: 'MEMBER' }), 409, /already on the team/);
-    await expectTeamError(inviteMember(owner, { email: email('outsider'), role: 'MEMBER' }), 409, /another Koora organisation/);
+  });
+
+  it('lets someone in another organisation join as well, and keeps them there (F4.2)', async () => {
+    const consultant = await user('consultant', otherOrgId, 'OWNER');
+    const { invite } = await inviteMember(owner, { email: email('consultant'), role: 'MEMBER' });
+
+    // Only the invited address sees it, and only while it is pending.
+    expect(await invitationsFor(member.id, [email('member')])).toEqual([]);
+    expect((await invitationsFor(consultant.id, [email('consultant')])).map((i) => i.id)).toEqual([invite.id]);
+    await expectTeamError(acceptInvitation(consultant.id, invite.id, [email('someone-else')]), 404);
+
+    expect(await acceptInvitation(consultant.id, invite.id, [email('consultant')])).toBe(orgId);
+    await expectTeamError(acceptInvitation(consultant.id, invite.id, [email('consultant')]), 409);
+    expect(await prisma.user.findUniqueOrThrow({ where: { id: consultant.id } })).toMatchObject({ organisationId: orgId, role: 'MEMBER' });
+    const memberships = await listMemberships(prisma, consultant.id);
+    expect(memberships.map((m) => [m.organisationId, m.role, m.active])).toEqual([
+      [orgId, 'MEMBER', true],
+      [otherOrgId, 'OWNER', false],
+    ]);
+    // Both teams list them, each with its own role.
+    expect((await listTeam(orgId)).members.find((m) => m.id === consultant.id)?.role).toBe('MEMBER');
+    expect((await listTeam(otherOrgId)).members.find((m) => m.id === consultant.id)?.role).toBe('OWNER');
+
+    // Switching needs a membership, and carries the role with it.
+    expect(await switchOrganisation(prisma, consultant.id, otherOrgId)).toBe('OWNER');
+    expect(await switchOrganisation(prisma, member.id, otherOrgId)).toBeNull();
+    expect((await prisma.user.findUniqueOrThrow({ where: { id: member.id } })).organisationId).toBe(orgId);
+    expect(await switchOrganisation(prisma, consultant.id, orgId)).toBe('MEMBER');
+
+    // Removed from the active one, they land in the one they still belong to.
+    await removeMember(owner, consultant.id);
+    expect(await prisma.user.findUniqueOrThrow({ where: { id: consultant.id } })).toMatchObject({
+      organisationId: otherOrgId,
+      role: 'OWNER',
+      removedFromOrganisationId: orgId,
+    });
+    // Undo brings the membership back without moving them.
+    await restoreMember(owner, consultant.id, 'MEMBER');
+    expect((await listMemberships(prisma, consultant.id)).map((m) => m.organisationId).sort()).toEqual([orgId, otherOrgId].sort());
+    expect((await prisma.user.findUniqueOrThrow({ where: { id: consultant.id } })).organisationId).toBe(otherOrgId);
+  });
+
+  it('starts a client organisation managed by the agency, only for its Owners and Admins (F4.2)', async () => {
+    const agent = await user('agent', orgId, 'ADMIN');
+    const client = await createOrganisation(actor(agent), createOrganisationSchema.parse({ name: 'Client Co' }));
+    createdOrgIds.push(client.id);
+    expect(client.managedBy).toMatch(/^Team/);
+    const after = await prisma.user.findUniqueOrThrow({ where: { id: agent.id } });
+    expect(after).toMatchObject({ organisationId: client.id, role: 'OWNER' });
+    // Still an Admin at the agency.
+    expect((await listMemberships(prisma, agent.id)).find((m) => m.organisationId === orgId)?.role).toBe('ADMIN');
+    // Managing gives the agency no access by itself: its other people are not members.
+    expect((await listTeam(client.id)).members.map((m) => m.id)).toEqual([agent.id]);
+
+    const plain = await createOrganisation(actor(await user('starter', orgId, 'MEMBER')), { name: 'Side project', managed: true });
+    createdOrgIds.push(plain.id);
+    expect(plain.managedBy).toBeNull();
+
+    expect(createOrganisationSchema.safeParse({ name: 'x' }).success).toBe(false);
+    expect(createOrganisationSchema.safeParse({ name: 'Fine', extra: 1 }).success).toBe(false);
+  });
+
+  it('sets a report logo for Owners and Admins, https only, with undo (F4.2)', async () => {
+    expect(brandingSchema.safeParse({ brandLogoUrl: 'http://example.com/logo.png' }).success).toBe(false);
+    expect(brandingSchema.safeParse({ brandLogoUrl: 'javascript:alert(1)' }).success).toBe(false);
+    expect(brandingSchema.safeParse({ brandLogoUrl: null }).success).toBe(true);
+    await expectTeamError(setBranding(member, { brandLogoUrl: 'https://cdn.example.com/a.png' }), 403);
+    const set = await setBranding(admin, { brandLogoUrl: 'https://cdn.example.com/a.png' });
+    expect(set).toEqual({ brandLogoUrl: 'https://cdn.example.com/a.png', previous: null });
+    await setBranding(admin, { brandLogoUrl: set.previous });
+    expect((await prisma.organisation.findUniqueOrThrow({ where: { id: orgId } })).brandLogoUrl).toBeNull();
   });
 
   it('never touches another organisation’s invites or members', async () => {

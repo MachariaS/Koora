@@ -1,4 +1,4 @@
-import { prisma } from '@koora/db';
+import { memberOfOrganisation, prisma } from '@koora/db';
 import { createRedactor, type Redactor } from '@platform/ai';
 
 /**
@@ -20,7 +20,7 @@ export async function createOrgRedactor(organisationId: string): Promise<Redacto
       distinct: ['candidateName'],
     }),
     prisma.user.findMany({
-      where: { organisationId },
+      where: memberOfOrganisation(organisationId),
       select: { name: true },
     }),
   ]);

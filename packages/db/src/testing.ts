@@ -6,7 +6,7 @@
 // setup copies it into DATABASE_URL before the Prisma client is created.
 
 import { randomUUID } from 'node:crypto';
-import type { PrismaClient } from '@prisma/client';
+import type { PrismaClient, Role } from '@prisma/client';
 
 /** True when a test database is configured. DB-backed suites skip without one. */
 export const hasTestDatabase = Boolean(process.env.TEST_DATABASE_URL);
@@ -30,6 +30,28 @@ export function useTestDatabase(): void {
 export async function createTestOrg(prisma: PrismaClient, name = 'Test Org') {
   return prisma.organisation.create({
     data: { name, slug: `test-${randomUUID()}` },
+  });
+}
+
+/**
+ * Creates a user working in the organisation, with the membership that puts
+ * them in it (F4.2).
+ */
+export async function createTestUser(
+  prisma: PrismaClient,
+  data: { organisationId: string; role?: Role; email?: string; clerkId?: string; name?: string | null },
+) {
+  const tag = randomUUID();
+  const role = data.role ?? 'MEMBER';
+  return prisma.user.create({
+    data: {
+      clerkId: data.clerkId ?? `test-${tag}`,
+      email: data.email ?? `${tag}@test.koora`,
+      name: data.name ?? null,
+      organisationId: data.organisationId,
+      role,
+      memberships: { create: { organisationId: data.organisationId, role } },
+    },
   });
 }
 

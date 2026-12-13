@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useMemo } from 'react';
 import { SignOutButton, useUser } from '@clerk/nextjs';
+import { OrganisationSwitcher } from '@/components/OrganisationSwitcher';
 
 const links = [
   {
@@ -72,6 +73,8 @@ export function Nav() {
         <Link href="/" aria-label="Koora home" title="Koora home" className="shrink-0 transition-opacity hover:opacity-80">
           <Image src="/logo-dark.svg" alt="Koora" width={83} height={18} priority />
         </Link>
+
+        <OrganisationSwitcher />
 
         <nav className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
           {links.map((link) => {

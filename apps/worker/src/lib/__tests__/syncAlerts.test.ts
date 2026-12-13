@@ -30,7 +30,13 @@ describe.skipIf(!hasTestDatabase)('sync failure alerts', () => {
       [otherOrgId, 'OWNER', 'other'],
     ] as const) {
       const u = await prisma.user.create({
-        data: { clerkId: `${name}-${tag}`, email: `${name}-${tag}@test.koora`, organisationId, role },
+        data: {
+          clerkId: `${name}-${tag}`,
+          email: `${name}-${tag}@test.koora`,
+          organisationId,
+          role,
+          memberships: { create: { organisationId, role } },
+        },
       });
       userIds.push(u.id);
     }

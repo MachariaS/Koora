@@ -5,7 +5,7 @@
 // render the same thing. People are never named; only metrics are.
 
 import { z } from 'zod';
-import { prisma } from '@koora/db';
+import { memberOfOrganisation, prisma } from '@koora/db';
 import { Prisma, type DigestSettings } from '@prisma/client';
 import { CUSTOM_CARD_PRESETS, detectAnomalies, getHeadcount, type AnomalyCandidate, type MetricConfig } from '@koora/analytics';
 import { registerProposalHandler, VersionError } from './versions';
@@ -54,7 +54,7 @@ export function nextWeeklyTime(dayOfWeek: number, hour: number, from: Date): Dat
 
 async function memberEmails(organisationId: string): Promise<Map<string, { email: string; name: string | null }>> {
   const users = await prisma.user.findMany({
-    where: { organisationId },
+    where: memberOfOrganisation(organisationId),
     select: { email: true, name: true },
     orderBy: { email: 'asc' },
   });
@@ -193,6 +193,8 @@ export interface DigestChange {
 
 export interface Digest {
   organisationName: string;
+  /** The agency managing the organisation (F4.2), whose name and logo brand the report. */
+  agency: { name: string; logoUrl: string | null } | null;
   periodLabel: string;
   generatedAt: string;
   headline: { label: string; value: number; previousValue: number; change: number };
@@ -280,7 +282,10 @@ async function contributorSentence(organisationId: string, config: MetricConfig,
 
 /** The digest for one organisation: the biggest moves this period, explained. */
 export async function buildDigest(organisationId: string, now: Date = new Date()): Promise<Digest> {
-  const org = await prisma.organisation.findUniqueOrThrow({ where: { id: organisationId }, select: { name: true } });
+  const org = await prisma.organisation.findUniqueOrThrow({
+    where: { id: organisationId },
+    select: { name: true, managedBy: { select: { name: true, brandLogoUrl: true } } },
+  });
   const { candidates, sources } = await gatherCandidates(organisationId);
   const moves = (await detectAnomalies(organisationId, candidates, DIGEST_MIN_CHANGE_PCT)).slice(0, DIGEST_MAX_CHANGES);
 
@@ -312,6 +317,7 @@ export async function buildDigest(organisationId: string, now: Date = new Date()
 
   return {
     organisationName: org.name,
+    agency: org.managedBy ? { name: org.managedBy.name, logoUrl: org.managedBy.brandLogoUrl } : null,
     periodLabel: `Week to ${day(new Date(now.getTime() - HOUR_MS))}`,
     generatedAt: now.toISOString(),
     headline: { label: 'Headcount', value: headcount, previousValue: headcountWeekAgo, change: headcount - headcountWeekAgo },

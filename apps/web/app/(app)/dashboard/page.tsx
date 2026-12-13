@@ -97,6 +97,15 @@ export default async function DashboardPage({
 
   // Fetch the active layout, the sidebar list of dashboards, and departments
   // for the filter bar — all in parallel.
+  // Other organisations this person manages, to copy the dashboard to (F4.2).
+  const copyTargets = (
+    await prisma.membership.findMany({
+      where: { userId: user.id, role: { in: ['OWNER', 'ADMIN'] }, organisationId: { not: organisationId } },
+      select: { organisationId: true, organisation: { select: { name: true } } },
+      orderBy: { organisation: { name: 'asc' } },
+    })
+  ).map((m) => ({ id: m.organisationId, name: m.organisation.name }));
+
   const [savedLayout, sidebarLayouts, deptBreakdown] = await Promise.all([
     (async () => {
       if (requestedLayoutId) {
@@ -162,6 +171,7 @@ export default async function DashboardPage({
         updatedAt={new Date().toISOString()}
         layouts={sidebarLayouts.map((l) => ({ ...l, updatedAt: l.updatedAt.toISOString() }))}
         canShare={user.role === 'OWNER' || user.role === 'ADMIN'}
+        copyTargets={copyTargets}
       />
     </main>
   );

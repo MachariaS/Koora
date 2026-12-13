@@ -7,6 +7,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ## [Unreleased]
 
 ### Security
+- Membership of an organisation now comes from its own table (F4.2). Being an organisation's
+  managing agency gives no access to its data; copying a dashboard needs Owner or Admin in every
+  organisation it is copied to.
 - Share links store only a hash of their token; shared widget queries are built on the server
   from the saved layout with Member access, so a link cannot query anything the dashboard does
   not show (F4.3).
@@ -28,6 +31,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Privacy policy: Gemini row and AI section updated to describe the redaction.
 
 ### Added
+- Agency workspaces (F4.2). One login can belong to several organisations, each with its own
+  role, and switch between them from the organisation menu at the top. Someone already using
+  Koora can be invited to another organisation and joins from that menu. Owners and Admins can
+  start a client organisation managed by theirs, copy a dashboard to client organisations they
+  manage (with undo), and set a logo for the weekly report, which then says "Prepared by" the
+  agency. Deleting an organisation keeps members who belong to another one and moves them there.
 - Export and share (F4.3). **Export PDF** on a dashboard opens a print-ready page to save as a
   PDF. Owners and Admins can share a dashboard as a read-only link that expires after 1, 7, 30 or
   90 days, with an optional password; links can be turned off and back on, and lock after ten

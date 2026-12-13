@@ -5,6 +5,7 @@ import { AUTONOMY_INFO, AUTONOMY_LEVELS, autonomyRank, type AutonomyLevel } from
 import { DimensionsSection } from '@/components/settings/DimensionsSection';
 import { TeamSection } from '@/components/settings/TeamSection';
 import { DeleteOrganisationSection } from '@/components/settings/DeleteOrganisationSection';
+import { BrandingSection } from '@/components/settings/BrandingSection';
 
 interface AutonomyState {
   level: AutonomyLevel;
@@ -166,6 +167,8 @@ export default function SettingsPage() {
       <TeamSection onError={setError} />
 
       <DigestSection onError={setError} />
+
+      <BrandingSection onError={setError} />
 
       <MetricsSection onError={setError} />
 

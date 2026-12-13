@@ -1,6 +1,6 @@
 import type OpenAI from 'openai';
 import type { ChatCompletionMessageParam } from 'openai/resources/chat/completions';
-import { prisma } from '@koora/db';
+import { memberOfOrganisation, prisma } from '@koora/db';
 import {
   runToolLoop,
   DEFAULT_MAX_STEPS,
@@ -84,7 +84,7 @@ export async function runAgent(params: RunAgentParams): Promise<AgentRunResult> 
 
   const [orgMetrics, members] = await Promise.all([
     loadApprovedMetrics(organisationId),
-    prisma.user.findMany({ where: { organisationId }, select: { email: true } }),
+    prisma.user.findMany({ where: memberOfOrganisation(organisationId), select: { email: true } }),
   ]);
 
   const layoutBefore: LayoutConfig = { widgets: params.layout.widgets.map((w) => ({ ...w })) };

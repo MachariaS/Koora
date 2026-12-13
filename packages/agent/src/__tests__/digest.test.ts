@@ -45,8 +45,8 @@ describe.skipIf(!hasTestDatabase)('digest settings', () => {
     const tag = randomUUID().slice(0, 8);
     email = `d-${tag}@test.koora`;
     otherEmail = `o-${tag}@test.koora`;
-    userId = (await prisma.user.create({ data: { clerkId: `d-${tag}`, email, organisationId: orgId } })).id;
-    otherUserId = (await prisma.user.create({ data: { clerkId: `o-${tag}`, email: otherEmail, organisationId: otherOrgId } })).id;
+    userId = (await prisma.user.create({ data: { clerkId: `d-${tag}`, email, organisationId: orgId, memberships: { create: { organisationId: orgId } } } })).id;
+    otherUserId = (await prisma.user.create({ data: { clerkId: `o-${tag}`, email: otherEmail, organisationId: otherOrgId, memberships: { create: { organisationId: otherOrgId } } } })).id;
     layoutId = (
       await prisma.dashboardLayout.create({ data: { organisationId: orgId, createdByUserId: userId, name: 'Main', layoutConfig: { widgets: [] } } })
     ).id;
@@ -112,7 +112,7 @@ describe.skipIf(!hasTestDatabase)('buildDigest', () => {
     orgId = await seedAnalyticsOrg();
     noiseOrgId = await seedNoiseOrg();
     const tag = randomUUID().slice(0, 8);
-    userId = (await prisma.user.create({ data: { clerkId: `b-${tag}`, email: `b-${tag}@test.koora`, organisationId: orgId } })).id;
+    userId = (await prisma.user.create({ data: { clerkId: `b-${tag}`, email: `b-${tag}@test.koora`, organisationId: orgId, memberships: { create: { organisationId: orgId } } } })).id;
     const engineeringHiresYear = {
       field: 'employee.count',
       aggregation: 'count',

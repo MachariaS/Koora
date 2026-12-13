@@ -178,6 +178,11 @@ export default function PrivacyPage() {
             off. Shared views never show restricted fields or lists of people by name.
           </p>
           <p>
+            An organisation can be managed by another, such as an HR agency running it for a client. That
+            gives the agency no access by itself: only people the client has as members can see its data.
+            The client&rsquo;s weekly report can carry the agency&rsquo;s name and logo.
+          </p>
+          <p>
             We may also disclose data if the law requires it, to protect people&rsquo;s rights and safety, or as
             part of a merger or sale of the business, in which case this policy will continue to apply.
           </p>
@@ -196,7 +201,7 @@ export default function PrivacyPage() {
             <li>Workforce data is kept while your organisation uses Koora, until it is deleted in the app or on request.</li>
             <li>Deleting a data source deletes its mappings, import history and stored credentials, and you can choose to delete the employee records it imported.</li>
             <li>Uploaded files are kept in our file storage for 30 days after they were last imported, so a mapping can be corrected, and are deleted sooner when their data source or your organisation is deleted.</li>
-            <li>The Owner of an organisation can delete it in Settings, which deletes its data, files and members&rsquo; Koora accounts straight away.</li>
+            <li>The Owner of an organisation can delete it in Settings, which deletes its data and files, and the Koora accounts of members who belong to no other organisation, straight away.</li>
             <li>When an account is closed we delete its data within 30 days, except where the law requires us to keep it.</li>
           </List>
         </Section>

@@ -110,6 +110,15 @@ model Organisation {
   dimensionAliases  DimensionAlias[]
   invites           Invite[]
   shareLinks        ShareLink[]
+  memberships       Membership[]
+
+  /// The agency organisation that manages this one (F4.2). Gives the agency
+  /// no access by itself: people reach a client only through a Membership.
+  managedByOrganisationId String?
+  managedBy               Organisation?  @relation("ManagedClients", fields: [managedByOrganisationId], references: [id], onDelete: SetNull)
+  clients                 Organisation[] @relation("ManagedClients")
+  /// HTTPS address of the organisation's logo, shown on reports it brands (F4.2).
+  brandLogoUrl            String?
 
   /// Autonomy a member gets until they choose their own (F2.3).
   defaultAutonomy AutonomyLevel @default(ASK_FIRST)
@@ -134,6 +143,7 @@ model User {
   agentTasks       AgentTask[]
   invitesSent      Invite[]
   shareLinks       ShareLink[]
+  memberships      Membership[]
 
   /// The member's own choice; null follows the organisation default.
   autonomyLevel AutonomyLevel?
@@ -149,6 +159,22 @@ model User {
 // An Owner or Admin invites an email address with a role. The invite is taken
 // up the first time someone signs in with that verified address and has no
 // organisation yet; until then it can be revoked. It lapses at expiresAt.
+
+/// Every organisation a person belongs to, with their role in it (F4.2).
+/// User.organisationId and User.role mirror the one they are working in.
+model Membership {
+  id             String   @id @default(cuid())
+  userId         String
+  organisationId String
+  role           Role     @default(MEMBER)
+  createdAt      DateTime @default(now())
+
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organisation Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, organisationId])
+  @@index([organisationId])
+}
 
 model Invite {
   id             String    @id @default(cuid())

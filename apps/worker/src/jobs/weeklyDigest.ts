@@ -1,5 +1,5 @@
 import type { Job } from 'bullmq';
-import { prisma } from '@koora/db';
+import { memberOfOrganisation, prisma } from '@koora/db';
 import { buildDigest, nextWeeklyTime, type Digest } from '@koora/agent';
 import { appUrl, escapeHtml, sendEmail, type EmailMessage, type EmailResult } from '../lib/email.js';
 
@@ -17,10 +17,14 @@ const signed = (n: number) => (n > 0 ? `+${n}` : n < 0 ? `−${Math.abs(n)}` : '
 export function renderDigestEmail(digest: Digest): Omit<EmailMessage, 'to'> {
   const { headline, changes } = digest;
   const headlineText = `${headline.label}: ${headline.value} (${signed(headline.change)} on last week)`;
-  const subject = `Koora weekly digest for ${digest.organisationName}: ${digest.periodLabel}`;
+  const { agency } = digest;
+  const subject = agency
+    ? `${agency.name} weekly report for ${digest.organisationName}: ${digest.periodLabel}`
+    : `Koora weekly digest for ${digest.organisationName}: ${digest.periodLabel}`;
   const dashboard = appUrl('/dashboard');
 
   const textLines = [
+    ...(agency ? [`Prepared by ${agency.name}`] : []),
     `${digest.organisationName}: ${digest.periodLabel}`,
     '',
     headlineText,
@@ -43,6 +47,11 @@ export function renderDigestEmail(digest: Digest): Omit<EmailMessage, 'to'> {
     .join('');
   const html =
     `<div style="font-family:system-ui,sans-serif;max-width:560px">` +
+    (agency
+      ? `<div style="margin:0 0 16px">` +
+        (agency.logoUrl ? `<img src="${escapeHtml(agency.logoUrl)}" alt="${escapeHtml(agency.name)}" style="max-height:40px;max-width:200px;display:block;margin-bottom:6px">` : '') +
+        `<span style="color:#666;font-size:12px">Prepared by ${escapeHtml(agency.name)}</span></div>`
+      : '') +
     `<p style="color:#666;margin:0">${escapeHtml(digest.organisationName)} · ${escapeHtml(digest.periodLabel)}</p>` +
     `<h2 style="margin:8px 0 16px">${escapeHtml(headlineText)}</h2>` +
     (changes.length
@@ -78,7 +87,7 @@ export async function weeklyDigestProcessor(_job: Job | null, now = new Date(), 
 
     let status: string;
     try {
-      const members = await prisma.user.findMany({ where: { organisationId: settings.organisationId }, select: { email: true } });
+      const members = await prisma.user.findMany({ where: memberOfOrganisation(settings.organisationId), select: { email: true } });
       const current = new Set(members.map((m) => m.email.toLowerCase()));
       const to = settings.recipients.filter((r) => current.has(r.toLowerCase()));
       if (to.length === 0) {

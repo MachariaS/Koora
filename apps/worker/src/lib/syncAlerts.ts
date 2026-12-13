@@ -2,7 +2,7 @@
 // the people who run the organisation get one email when a source starts
 // failing, not one per retry or per day it stays broken.
 
-import { prisma } from '@koora/db';
+import { memberOfOrganisation, prisma } from '@koora/db';
 import { appUrl, escapeHtml, sendEmail, type EmailResult } from './email.js';
 
 export async function recordSyncSuccess(dataSourceId: string, at = new Date()): Promise<void> {
@@ -33,12 +33,12 @@ export async function recordSyncFailure(dataSourceId: string, error: string, at 
 
 async function alertRecipients(organisationId: string): Promise<string[]> {
   const admins = await prisma.user.findMany({
-    where: { organisationId, role: { in: ['OWNER', 'ADMIN'] } },
+    where: memberOfOrganisation(organisationId, ['OWNER', 'ADMIN']),
     select: { email: true },
   });
   const people = admins.length
     ? admins
-    : await prisma.user.findMany({ where: { organisationId }, select: { email: true } });
+    : await prisma.user.findMany({ where: memberOfOrganisation(organisationId), select: { email: true } });
   return [...new Set(people.map((p) => p.email).filter(Boolean))];
 }
 

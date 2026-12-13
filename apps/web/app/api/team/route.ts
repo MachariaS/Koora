@@ -37,8 +37,8 @@ export async function POST(request: NextRequest) {
     const email = await sendEmail({
       to: [invite.email],
       subject: `You're invited to ${orgName} on Koora`,
-      text: `You've been invited to join ${orgName} on Koora as ${role}.\n\nSign up with this email address to join: ${signUpUrl}\n\nThe invite lasts 14 days.`,
-      html: `<p>You've been invited to join <strong>${escapeHtml(orgName)}</strong> on Koora as ${role}.</p><p><a href="${escapeHtml(signUpUrl)}">Sign up with this email address</a> to join.</p><p>The invite lasts 14 days.</p>`,
+      text: `You've been invited to join ${orgName} on Koora as ${role}.\n\nSign up with this email address to join: ${signUpUrl}\n\nAlready use Koora with this address? Sign in and choose Join in the organisation menu at the top.\n\nThe invite lasts 14 days.`,
+      html: `<p>You've been invited to join <strong>${escapeHtml(orgName)}</strong> on Koora as ${role}.</p><p><a href="${escapeHtml(signUpUrl)}">Sign up with this email address</a> to join.</p><p>Already use Koora with this address? Sign in and choose Join in the organisation menu at the top.</p><p>The invite lasts 14 days.</p>`,
     });
     return NextResponse.json({ invite, created, emailed: email.sent, signUpUrl }, { status: created ? 201 : 200 });
   } catch (err) {

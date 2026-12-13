@@ -248,13 +248,8 @@ export async function runScheduledTask(taskId: string, deps: TaskRunDeps): Promi
     where: { id: taskId },
     include: {
       layout: { select: { name: true, layoutConfig: true, organisationId: true } },
-      user: {
-        select: {
-          autonomyLevel: true,
-          organisationId: true,
-          organisation: { select: { defaultAutonomy: true, maxAutonomy: true } },
-        },
-      },
+      user: { select: { autonomyLevel: true, memberships: { select: { organisationId: true } } } },
+      organisation: { select: { defaultAutonomy: true, maxAutonomy: true } },
     },
   });
   if (!task) return { status: 'skipped', message: 'Task not found.' };
@@ -267,8 +262,10 @@ export async function runScheduledTask(taskId: string, deps: TaskRunDeps): Promi
     return result;
   };
 
-  const org = task.user.organisation;
-  if (!org || task.user.organisationId !== task.organisationId || task.layout.organisationId !== task.organisationId) {
+  // The owner may be working in another organisation (F4.2); what counts is that they still belong to this one.
+  const org = task.organisation;
+  const stillMember = task.user.memberships.some((m) => m.organisationId === task.organisationId);
+  if (!stillMember || task.layout.organisationId !== task.organisationId) {
     return finish({ status: 'skipped', message: 'Skipped: the task owner left the organisation.' });
   }
   const level = effectiveAutonomy({ userLevel: task.user.autonomyLevel, orgDefault: org.defaultAutonomy, orgMax: org.maxAutonomy });

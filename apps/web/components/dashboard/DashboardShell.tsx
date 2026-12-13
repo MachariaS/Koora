@@ -14,6 +14,7 @@ import { buildPreview } from '@koora/agent/layout';
 import { ChangePreview } from './ChangePreview';
 import { VersionHistory } from './VersionHistory';
 import { ShareDialog } from './ShareDialog';
+import { CopyDashboardDialog, type CopyTarget } from './CopyDashboardDialog';
 import { filtersToQuery } from '@/lib/widgets/query';
 import {
   applyChanges,
@@ -34,6 +35,8 @@ interface Props {
   layouts: SidebarLayout[];
   /** Owners and Admins can create share links (F4.3). */
   canShare?: boolean;
+  /** Other organisations the person manages, to copy this dashboard to (F4.2). */
+  copyTargets?: CopyTarget[];
 }
 
 const STARTER_WIDGETS = ['kpi-headcount', 'chart-headcount-trend', 'chart-department-breakdown'] as const;
@@ -47,6 +50,7 @@ export function DashboardShell({
   updatedAt,
   layouts,
   canShare = false,
+  copyTargets = [],
 }: Props) {
   const router = useRouter();
   const [filters, setFilters] = useState<FilterValues>(initialFilters);
@@ -67,6 +71,7 @@ export function DashboardShell({
   const [historyOpen, setHistoryOpen] = useState(false);
   const [historyKey, setHistoryKey] = useState(0);
   const [shareOpen, setShareOpen] = useState(false);
+  const [copyOpen, setCopyOpen] = useState(false);
 
   const preview = useMemo(() => {
     if (!proposal) return null;
@@ -315,6 +320,15 @@ export function DashboardShell({
           Share
         </button>
       )}
+      {copyTargets.length > 0 && (
+        <button
+          onClick={() => setCopyOpen(true)}
+          title="Use this dashboard as a template in other organisations you manage"
+          className="flex h-[38px] items-center gap-1.5 rounded-xl border border-neutral-800 bg-neutral-900/80 px-3 text-xs font-medium text-neutral-300 transition hover:border-neutral-700 hover:text-white"
+        >
+          Copy to…
+        </button>
+      )}
     </>
   );
 
@@ -413,6 +427,14 @@ export function DashboardShell({
             dashboardName={layouts.find((l) => l.id === currentLayoutId)?.name ?? 'Dashboard'}
             filters={filters}
             onClose={() => setShareOpen(false)}
+          />
+        )}
+        {copyOpen && currentLayoutId && (
+          <CopyDashboardDialog
+            layoutId={currentLayoutId}
+            dashboardName={layouts.find((l) => l.id === currentLayoutId)?.name ?? 'Dashboard'}
+            targets={copyTargets}
+            onClose={() => setCopyOpen(false)}
           />
         )}
       </div>

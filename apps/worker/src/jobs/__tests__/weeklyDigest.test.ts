@@ -11,6 +11,7 @@ const now = new Date('2026-05-13T06:10:00Z'); // a Wednesday
 describe('renderDigestEmail', () => {
   const digest: Digest = {
     organisationName: 'Acme <Ltd>',
+    agency: null,
     periodLabel: 'Week to May 13',
     generatedAt: now.toISOString(),
     headline: { label: 'Headcount', value: 42, previousValue: 40, change: 2 },
@@ -40,6 +41,14 @@ describe('renderDigestEmail', () => {
     expect(email.html).not.toContain('Acme <Ltd>');
   });
 
+  it('carries the managing agency\'s name and logo on a client report (F4.2)', () => {
+    const email = renderDigestEmail({ ...digest, agency: { name: 'Talent & Co', logoUrl: 'https://cdn.example.com/logo.png?a=1&b="x"' } });
+    expect(email.subject).toBe('Talent & Co weekly report for Acme <Ltd>: Week to May 13');
+    expect(email.text.split('\n')[0]).toBe('Prepared by Talent & Co');
+    expect(email.html).toContain('src="https://cdn.example.com/logo.png?a=1&amp;b=&quot;x&quot;"');
+    expect(email.html).toContain('Prepared by Talent &amp; Co');
+  });
+
   it('says so when nothing moved', () => {
     expect(renderDigestEmail({ ...digest, changes: [] }).text).toContain('No metric moved noticeably');
   });
@@ -58,7 +67,7 @@ describe.skipIf(!hasTestDatabase)('weeklyDigestProcessor', () => {
     orgIds.push(a.id, b.id, c.id);
     const tag = randomUUID().slice(0, 8);
     member = `m-${tag}@test.koora`;
-    userIds.push((await prisma.user.create({ data: { clerkId: `m-${tag}`, email: member, organisationId: a.id } })).id);
+    userIds.push((await prisma.user.create({ data: { clerkId: `m-${tag}`, email: member, organisationId: a.id, memberships: { create: { organisationId: a.id } } } })).id);
     const make = async (key: string, organisationId: string, data: Record<string, unknown>) => {
       ids[key] = (await prisma.digestSettings.create({ data: { organisationId, enabled: true, dayOfWeek: 3, hour: 6, ...data } })).id;
     };

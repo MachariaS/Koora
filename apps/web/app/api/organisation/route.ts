@@ -59,5 +59,7 @@ export async function DELETE(request: NextRequest) {
   }
 
   await deleteOrganisationRecords(prisma, organisationId);
-  return NextResponse.json({ ok: true });
+  // Someone who belongs to another organisation (F4.2) has moved to it and keeps their account.
+  const after = await prisma.user.findUnique({ where: { id: user.id }, select: { organisationId: true } });
+  return NextResponse.json({ ok: true, switchedTo: after?.organisationId ?? null });
 }

@@ -21,3 +21,4 @@ export * from './datasets';
 export * from './dimensions';
 export * from './employeeMatch';
 export * from './organisationDeletion';
+export * from './memberships';

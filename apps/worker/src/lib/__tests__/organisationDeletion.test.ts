@@ -8,7 +8,14 @@ const uid = () => randomUUID().slice(0, 8);
 async function user(organisationId: string | null, role: 'OWNER' | 'MEMBER' = 'MEMBER', extra: Record<string, unknown> = {}) {
   const id = uid();
   return prisma.user.create({
-    data: { clerkId: `user_${id}`, email: `${id}@example.com`, organisationId, role, ...extra },
+    data: {
+      clerkId: `user_${id}`,
+      email: `${id}@example.com`,
+      organisationId,
+      role,
+      ...(organisationId ? { memberships: { create: { organisationId, role } } } : {}),
+      ...extra,
+    },
   });
 }
 
@@ -99,6 +106,24 @@ describe.skipIf(!hasTestDatabase)('deleting an organisation (F3.9)', () => {
 
     expect(result.usersDeleted).toBe(1);
     expect((await prisma.user.findUniqueOrThrow({ where: { id: c.member.id } })).organisationId).toBeNull();
+  });
+
+  it('keeps someone who belongs to another organisation too, and moves them there (F4.2)', async () => {
+    const d = await populatedOrg(`del-d-${uid()}`);
+    cleanup.users.push(d.owner.id, d.member.id);
+    await prisma.membership.create({ data: { userId: d.member.id, organisationId: b.org.id, role: 'ADMIN' } });
+    // Someone active in B who also belongs to D.
+    const visitor = await user(b.org.id, 'MEMBER');
+    cleanup.users.push(visitor.id);
+    await prisma.membership.create({ data: { userId: visitor.id, organisationId: d.org.id, role: 'OWNER' } });
+
+    const result = await deleteOrganisationRecords(prisma, d.org.id);
+
+    expect(result.usersDeleted).toBe(1);
+    expect(await prisma.user.findUnique({ where: { id: d.owner.id } })).toBeNull();
+    expect(await prisma.user.findUniqueOrThrow({ where: { id: d.member.id } })).toMatchObject({ organisationId: b.org.id, role: 'ADMIN' });
+    expect(await prisma.user.findUniqueOrThrow({ where: { id: visitor.id } })).toMatchObject({ organisationId: b.org.id, role: 'MEMBER' });
+    expect(await prisma.membership.count({ where: { organisationId: d.org.id } })).toBe(0);
   });
 });
 

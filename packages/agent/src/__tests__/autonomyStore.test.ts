@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
-import { prisma } from '@koora/db';
+import { addMembership, prisma } from '@koora/db';
 import { createTestOrg, deleteTestOrg, hasTestDatabase } from '@koora/db/src/testing';
 import {
   createTask,
@@ -56,7 +56,7 @@ describe.skipIf(!hasTestDatabase)('autonomy settings and scheduled tasks', () =>
   async function user(organisationId: string, role: 'OWNER' | 'MEMBER') {
     const tag = randomUUID().slice(0, 8);
     return (
-      await prisma.user.create({ data: { clerkId: `a-${tag}`, email: `a-${tag}@test.koora`, organisationId, role } })
+      await prisma.user.create({ data: { clerkId: `a-${tag}`, email: `a-${tag}@test.koora`, organisationId, role, memberships: { create: { organisationId, role } } } })
     ).id;
   }
 
@@ -189,5 +189,21 @@ describe.skipIf(!hasTestDatabase)('autonomy settings and scheduled tasks', () =>
     const result = await runScheduledTask(task.id, { client, model: 'test' });
     expect(result.status).toBe('skipped');
     expect(create).not.toHaveBeenCalled();
+  });
+
+  it('runs while the owner works in another organisation, and stops once they leave this one (F4.2)', async () => {
+    const task = await prisma.agentTask.findFirstOrThrow({ where: { userId: ownerId } });
+    await updateAutonomy({ organisationId: orgId, userId: ownerId, role: 'OWNER' }, { userLevel: 'SCHEDULED' });
+    await addMembership(prisma, ownerId, otherOrgId, 'MEMBER', { activate: true });
+
+    const away = scriptedClient([{ content: 'Nothing to change.' }]);
+    expect((await runScheduledTask(task.id, { client: away.client, model: 'test' })).status).not.toBe('skipped');
+    expect(away.create).toHaveBeenCalled();
+
+    await prisma.membership.delete({ where: { userId_organisationId: { userId: ownerId, organisationId: orgId } } });
+    const gone = scriptedClient([{ content: 'unused' }]);
+    const result = await runScheduledTask(task.id, { client: gone.client, model: 'test' });
+    expect(result).toMatchObject({ status: 'skipped', message: 'Skipped: the task owner left the organisation.' });
+    expect(gone.create).not.toHaveBeenCalled();
   });
 });

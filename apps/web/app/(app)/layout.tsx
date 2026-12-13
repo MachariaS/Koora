@@ -64,7 +64,14 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         org = await prisma.organisation.findUniqueOrThrow({ where: { slug } });
       }
       // Conditional, so an invite accepted by a request at the same moment is not overwritten.
-      await prisma.user.updateMany({ where: { id: user.id, organisationId: null }, data: { organisationId: org.id, role: 'OWNER' } });
+      const claimed = await prisma.user.updateMany({ where: { id: user.id, organisationId: null }, data: { organisationId: org.id, role: 'OWNER' } });
+      if (claimed.count > 0) {
+        await prisma.membership.upsert({
+          where: { userId_organisationId: { userId: user.id, organisationId: org.id } },
+          create: { userId: user.id, organisationId: org.id, role: 'OWNER' },
+          update: {},
+        });
+      }
       await recordActivation(prisma, org.id, 'SIGNED_UP', org.createdAt);
     }
   }
