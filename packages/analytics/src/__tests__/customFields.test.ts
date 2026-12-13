@@ -22,7 +22,7 @@ describe('custom field registry', () => {
   };
 
   it('turns definitions into fields with the right roles', () => {
-    expect(fields['employee.attr.cost_centre']).toMatchObject({ groupable: true, filterable: true, enumValues: ['A', 'B'], aggregations: [] });
+    expect(fields['employee.attr.cost_centre']).toMatchObject({ groupable: true, filterable: true, enumValues: ['A', 'B'], aggregations: ['distinct_count'] });
     expect(fields['employee.attr.bonus']).toMatchObject({ groupable: false, aggregations: ['sum', 'average', 'min', 'max'], restricted: true });
     expect(fields['employee.attr.review_date']).toMatchObject({ type: 'date', groupable: false });
     expect(fields['nonsense.attr.x']).toBeUndefined();
@@ -134,6 +134,30 @@ describe.skipIf(!hasTestDatabase)('metrics on custom fields', () => {
     });
     expect(windowed.value).toBe(1);
     expect(windowed.comparison).toMatchObject({ previousValue: 1, direction: 'flat' });
+  });
+
+  it('counts distinct custom values and divides by a custom-field part', async () => {
+    const distinct = await executeMetric(orgId, { field: 'employee.attr.cost_centre', aggregation: 'distinct_count' });
+    expect(distinct.value).toBe(2);
+
+    const perDept = await executeMetric(orgId, {
+      field: 'employee.attr.cost_centre',
+      aggregation: 'distinct_count',
+      groupBy: 'employee.department',
+    });
+    expect(perDept.breakdown).toEqual([
+      { label: 'Eng', value: 1 },
+      { label: 'Ops', value: 1 },
+    ]);
+
+    // Bonus paid per person with a cost centre: 450 / 4.
+    const ratio = await executeMetric(orgId, {
+      field: 'employee.attr.bonus',
+      aggregation: 'ratio',
+      measure: 'sum',
+      denominator: { field: 'employee.count', filters: [{ field: 'employee.attr.cost_centre', operator: 'is_not_null' }] },
+    });
+    expect(ratio.value).toBe(112.5);
   });
 
   it('never reads another organisation', async () => {

@@ -13,27 +13,27 @@ import type { MetricField, MetricModel, FieldValueType, Aggregation, MetricOpera
 
 export const CLIENT_METRIC_FIELDS: Record<string, MetricField> = {
   'employee.count': { label: 'Employee count', model: 'employee', column: null, type: 'number', aggregations: ['count', 'rate'], groupable: false, filterable: false, format: 'number' },
-  'employee.department': { label: 'Department', model: 'employee', column: 'department', type: 'string', aggregations: [], groupable: true, filterable: true },
-  'employee.level': { label: 'Level', model: 'employee', column: 'level', type: 'string', aggregations: [], groupable: true, filterable: true },
-  'employee.location': { label: 'Location', model: 'employee', column: 'location', type: 'string', aggregations: [], groupable: true, filterable: true },
-  'employee.employmentType': { label: 'Employment type', model: 'employee', column: 'employmentType', type: 'enum', aggregations: [], groupable: true, filterable: true, enumValues: ['FULL_TIME', 'PART_TIME', 'CONTRACTOR', 'INTERN'] },
-  'employee.status': { label: 'Employee status', model: 'employee', column: 'status', type: 'enum', aggregations: [], groupable: true, filterable: true, enumValues: ['ACTIVE', 'INACTIVE', 'ON_LEAVE'] },
+  'employee.department': { label: 'Department', model: 'employee', column: 'department', type: 'string', aggregations: ['distinct_count'], groupable: true, filterable: true },
+  'employee.level': { label: 'Level', model: 'employee', column: 'level', type: 'string', aggregations: ['distinct_count'], groupable: true, filterable: true },
+  'employee.location': { label: 'Location', model: 'employee', column: 'location', type: 'string', aggregations: ['distinct_count'], groupable: true, filterable: true },
+  'employee.employmentType': { label: 'Employment type', model: 'employee', column: 'employmentType', type: 'enum', aggregations: ['distinct_count'], groupable: true, filterable: true, enumValues: ['FULL_TIME', 'PART_TIME', 'CONTRACTOR', 'INTERN'] },
+  'employee.status': { label: 'Employee status', model: 'employee', column: 'status', type: 'enum', aggregations: ['distinct_count'], groupable: true, filterable: true, enumValues: ['ACTIVE', 'INACTIVE', 'ON_LEAVE'] },
   'employee.startDate': { label: 'Start date', model: 'employee', column: 'startDate', type: 'date', aggregations: [], groupable: false, filterable: true },
   'employee.endDate': { label: 'End date', model: 'employee', column: 'endDate', type: 'date', aggregations: [], groupable: false, filterable: true },
 
   'pipelineRole.count': { label: 'Open role count', model: 'pipelineRole', column: null, type: 'number', aggregations: ['count', 'rate'], groupable: false, filterable: false, format: 'number' },
-  'pipelineRole.status': { label: 'Role status', model: 'pipelineRole', column: 'status', type: 'enum', aggregations: [], groupable: true, filterable: true, enumValues: ['OPEN', 'FILLED', 'CLOSED', 'ON_HOLD'] },
-  'pipelineRole.department': { label: 'Role department', model: 'pipelineRole', column: 'department', type: 'string', aggregations: [], groupable: true, filterable: true },
+  'pipelineRole.status': { label: 'Role status', model: 'pipelineRole', column: 'status', type: 'enum', aggregations: ['distinct_count'], groupable: true, filterable: true, enumValues: ['OPEN', 'FILLED', 'CLOSED', 'ON_HOLD'] },
+  'pipelineRole.department': { label: 'Role department', model: 'pipelineRole', column: 'department', type: 'string', aggregations: ['distinct_count'], groupable: true, filterable: true },
   'pipelineRole.openedAt': { label: 'Role opened date', model: 'pipelineRole', column: 'openedAt', type: 'date', aggregations: [], groupable: false, filterable: true },
 
   'application.count': { label: 'Application count', model: 'application', column: null, type: 'number', aggregations: ['count', 'rate'], groupable: false, filterable: false, format: 'number' },
-  'application.stage': { label: 'Pipeline stage', model: 'application', column: 'stage', type: 'string', aggregations: [], groupable: true, filterable: true },
-  'application.status': { label: 'Application status', model: 'application', column: 'status', type: 'enum', aggregations: [], groupable: true, filterable: true, enumValues: ['ACTIVE', 'HIRED', 'REJECTED', 'WITHDRAWN'] },
-  'application.source': { label: 'Source', model: 'application', column: 'source', type: 'string', aggregations: [], groupable: true, filterable: true },
+  'application.stage': { label: 'Pipeline stage', model: 'application', column: 'stage', type: 'string', aggregations: ['distinct_count'], groupable: true, filterable: true },
+  'application.status': { label: 'Application status', model: 'application', column: 'status', type: 'enum', aggregations: ['distinct_count'], groupable: true, filterable: true, enumValues: ['ACTIVE', 'HIRED', 'REJECTED', 'WITHDRAWN'] },
+  'application.source': { label: 'Source', model: 'application', column: 'source', type: 'string', aggregations: ['distinct_count'], groupable: true, filterable: true },
 
   'offer.count': { label: 'Offer count', model: 'offer', column: null, type: 'number', aggregations: ['count', 'rate'], groupable: false, filterable: false, format: 'number' },
   'offer.baseSalary': { label: 'Offer base salary', model: 'offer', column: 'baseSalary', type: 'number', aggregations: ['sum', 'average', 'min', 'max'], groupable: false, filterable: true, format: 'currency' },
-  'offer.status': { label: 'Offer status', model: 'offer', column: 'status', type: 'enum', aggregations: [], groupable: true, filterable: true, enumValues: ['PENDING', 'ACCEPTED', 'DECLINED', 'RESCINDED'] },
+  'offer.status': { label: 'Offer status', model: 'offer', column: 'status', type: 'enum', aggregations: ['distinct_count'], groupable: true, filterable: true, enumValues: ['PENDING', 'ACCEPTED', 'DECLINED', 'RESCINDED'] },
   'offer.extendedAt': { label: 'Offer extended date', model: 'offer', column: 'extendedAt', type: 'date', aggregations: [], groupable: false, filterable: true },
 };
 
@@ -51,6 +51,8 @@ export const AGGREGATION_LABELS: Record<Aggregation, string> = {
   min: 'Minimum',
   max: 'Maximum',
   rate: 'Rate (%)',
+  distinct_count: 'Distinct count',
+  ratio: 'Ratio (A ÷ B)',
 };
 
 export const OPERATOR_LABELS: Record<MetricOperator, string> = {

@@ -7,6 +7,7 @@
 import { z } from 'zod';
 import { prisma } from '@koora/db';
 import {
+  describeMetricConfig,
   getMetricFields,
   CUSTOM_CARD_PRESETS,
   executeMetric,
@@ -224,18 +225,28 @@ export function buildTools(ctx: AgentContext): LoopTool[] {
       'list_metrics',
       'Lists widget types that can be added to a dashboard, the preset metrics for custom cards, and metrics the organisation has approved.',
       z.object({}),
-      async () => ({
-        widgetTypes: Object.values(WIDGET_REGISTRY).map((d) => ({
-          widgetType: d.id,
-          name: d.name,
-          description: d.description,
-          category: d.category,
-          supportsDateRange: Boolean(d.configSchema.dateRange),
-          defaultSize: d.defaultSize,
-        })),
-        presetMetrics: Object.entries(CUSTOM_CARD_PRESETS).map(([key, p]) => ({ metricKey: key, name: p.label })),
-        approvedMetrics: ctx.orgMetrics.map((m) => ({ metricKey: m.key, name: m.name, description: m.description })),
-      }),
+      async () => {
+        const fields = await getMetricFields(ctx.organisationId);
+        const formula = (config: MetricConfig): string | undefined => {
+          try {
+            return describeMetricConfig(config, fields).formula;
+          } catch {
+            return undefined;
+          }
+        };
+        return {
+          widgetTypes: Object.values(WIDGET_REGISTRY).map((d) => ({
+            widgetType: d.id,
+            name: d.name,
+            description: d.description,
+            category: d.category,
+            supportsDateRange: Boolean(d.configSchema.dateRange),
+            defaultSize: d.defaultSize,
+          })),
+          presetMetrics: Object.entries(CUSTOM_CARD_PRESETS).map(([key, p]) => ({ metricKey: key, name: p.label, formula: formula(p.config) })),
+          approvedMetrics: ctx.orgMetrics.map((m) => ({ metricKey: m.key, name: m.name, description: m.description, formula: formula(m.config) })),
+        };
+      },
     ),
 
     defineTool(
@@ -418,6 +429,10 @@ export function metricFieldsUsed(config: MetricConfig): string[] {
     ...config.rateFilters.map((f) => f.field),
     config.groupBy,
     config.dateField,
+    // The bottom of a ratio (F3.4).
+    config.denominator?.field,
+    ...(config.denominator?.filters.map((f) => f.field) ?? []),
+    config.denominator?.dateField,
   ].filter((k): k is string => Boolean(k));
   return [...new Set(keys)];
 }

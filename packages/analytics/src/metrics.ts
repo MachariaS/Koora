@@ -9,7 +9,11 @@ import { prisma } from '@koora/db';
 
 export type MetricModel = 'employee' | 'pipelineRole' | 'application' | 'offer';
 export type FieldValueType = 'number' | 'string' | 'enum' | 'date';
-export type Aggregation = 'count' | 'sum' | 'average' | 'min' | 'max' | 'rate';
+export type Aggregation = 'count' | 'sum' | 'average' | 'min' | 'max' | 'rate' | 'distinct_count' | 'ratio';
+
+/** Aggregations one side of a ratio can use (F3.4). */
+export const SIMPLE_AGGREGATIONS = ['count', 'sum', 'average', 'min', 'max', 'distinct_count'] as const;
+export type SimpleAggregation = (typeof SIMPLE_AGGREGATIONS)[number];
 
 export interface MetricField {
   label: string;
@@ -32,7 +36,7 @@ export interface MetricField {
 /** A registry of fields: the built-in METRIC_FIELDS plus an organisation's custom fields. */
 export type MetricFieldRegistry = Record<string, MetricField>;
 
-export const METRIC_FIELDS: Record<string, MetricField> = {
+export const METRIC_FIELDS: Record<string, MetricField> = withDistinctCount({
   'employee.count': { label: 'Employee count', model: 'employee', column: null, type: 'number', aggregations: ['count', 'rate'], groupable: false, filterable: false, format: 'number' },
   'employee.department': { label: 'Department', model: 'employee', column: 'department', type: 'string', aggregations: [], groupable: true, filterable: true },
   'employee.level': { label: 'Level', model: 'employee', column: 'level', type: 'string', aggregations: [], groupable: true, filterable: true },
@@ -56,7 +60,17 @@ export const METRIC_FIELDS: Record<string, MetricField> = {
   'offer.baseSalary': { label: 'Offer base salary', model: 'offer', column: 'baseSalary', type: 'number', aggregations: ['sum', 'average', 'min', 'max'], groupable: false, filterable: true, format: 'currency' },
   'offer.status': { label: 'Offer status', model: 'offer', column: 'status', type: 'enum', aggregations: [], groupable: true, filterable: true, enumValues: ['PENDING', 'ACCEPTED', 'DECLINED', 'RESCINDED'] },
   'offer.extendedAt': { label: 'Offer extended date', model: 'offer', column: 'extendedAt', type: 'date', aggregations: [], groupable: false, filterable: true },
-};
+});
+
+/** Any field you can break down by can also be counted distinctly ("number of departments"). */
+export function withDistinctCount(fields: MetricFieldRegistry): MetricFieldRegistry {
+  return Object.fromEntries(
+    Object.entries(fields).map(([key, f]) => [
+      key,
+      f.groupable && !f.aggregations.includes('distinct_count') ? { ...f, aggregations: [...f.aggregations, 'distinct_count'] } : f,
+    ]),
+  );
+}
 
 // ── Custom fields (F3.1) ─────────────────────────────────────────────────────
 // Each FieldDefinition becomes "<model>.attr.<key>" in the registry. Values
@@ -90,7 +104,7 @@ export function fieldsFromDefinitions(defs: FieldDefinitionLike[]): MetricFieldR
       column: null,
       attribute: d.key,
       type,
-      aggregations: type === 'number' ? ['sum', 'average', 'min', 'max'] : [],
+      aggregations: type === 'number' ? ['sum', 'average', 'min', 'max'] : type === 'string' || type === 'enum' ? ['distinct_count'] : [],
       groupable: type === 'string' || type === 'enum',
       filterable: true,
       ...(type === 'enum' && d.allowedValues.length ? { enumValues: d.allowedValues } : {}),
@@ -152,9 +166,23 @@ export const metricComparisonSchema = z.object({
   target: z.number().optional(),
 });
 
+/** The bottom of a ratio (F3.4): its own field, aggregation, filters and, optionally, date field. */
+export const metricDenominatorSchema = z.object({
+  field: z.string(),
+  aggregation: z.enum(SIMPLE_AGGREGATIONS).default('count'),
+  filters: z.array(metricFilterSchema).default([]),
+  /** When set, the metric's date window applies to the denominator too. */
+  dateField: z.string().optional(),
+});
+
 export const metricConfigSchema = z.object({
   field: z.string(),
-  aggregation: z.enum(['count', 'sum', 'average', 'min', 'max', 'rate']),
+  aggregation: z.enum(['count', 'sum', 'average', 'min', 'max', 'rate', 'distinct_count', 'ratio']),
+  /** For a ratio: how the top (`field`, `filters`, `dateField`) is aggregated. Defaults to count. */
+  measure: z.enum(SIMPLE_AGGREGATIONS).optional(),
+  denominator: metricDenominatorSchema.optional(),
+  /** For a ratio: show it × 100 as a percentage. */
+  percent: z.boolean().optional(),
   filters: z.array(metricFilterSchema).default([]),
   // Additional filters applied on top of `filters` to compute the numerator
   // when `aggregation === 'rate'`; the denominator is `filters` alone.
@@ -335,6 +363,8 @@ function aggKeyFor(aggregation: Aggregation): '_count' | '_sum' | '_avg' | '_min
   switch (aggregation) {
     case 'count':
     case 'rate':
+    case 'distinct_count':
+    case 'ratio':
       return '_count';
     case 'sum':
       return '_sum';
@@ -388,6 +418,13 @@ async function computeScalarValue(
 
   if (aggregation === 'count') {
     return delegate.count({ where });
+  }
+
+  if (aggregation === 'distinct_count') {
+    // Empty values are not a value of their own. Dropped here, not in the
+    // query, because Prisma refuses `not: null` on required columns.
+    const groups: Array<Record<string, unknown>> = await delegate.groupBy({ by: [column], where });
+    return groups.filter((g) => g[column as string] != null).length;
   }
 
   const result = await delegate.aggregate({ where, [aggKeyFor(aggregation)]: { [column as string]: true } });
@@ -468,6 +505,18 @@ async function runMetricQuery(
           return { label, value: denom > 0 ? round2((num / denom) * 100) : 0 };
         })
         .sort((a, b) => b.value - a.value);
+    } else if (aggregation === 'distinct_count') {
+      const rows: Array<Record<string, any>> = await delegate.groupBy({
+        by: [groupColumn, column as string],
+        where,
+      });
+      const counts = new Map<string, number>();
+      for (const r of rows) {
+        if (r[groupColumn] == null || r[column as string] == null) continue;
+        const label = String(r[groupColumn]);
+        counts.set(label, (counts.get(label) ?? 0) + 1);
+      }
+      breakdown = [...counts.entries()].map(([label, value]) => ({ label, value })).sort((a, b) => b.value - a.value);
     } else {
       const aggArg =
         aggregation === 'count'
@@ -528,8 +577,18 @@ export function validateMetricConfig(
 
   const field = fields[config.field];
   if (!field) return errorResult(`Unknown field: ${config.field}`);
-  if (!field.aggregations.includes(config.aggregation)) {
-    return errorResult(`Aggregation "${config.aggregation}" is not supported for "${config.field}".`);
+
+  if (config.aggregation === 'ratio') {
+    const ratioError = validateRatio(config, field, fields);
+    if (ratioError) return errorResult(ratioError);
+  } else {
+    if (!field.aggregations.includes(config.aggregation)) {
+      return errorResult(`Aggregation "${config.aggregation}" is not supported for "${config.field}".`);
+    }
+    // Ratio-only settings mean nothing here.
+    delete config.measure;
+    delete config.denominator;
+    delete config.percent;
   }
 
   for (const filter of config.filters) {
@@ -574,7 +633,7 @@ export function validateMetricConfig(
       return errorResult('Comparison type "target" requires a target value.');
     }
     if (config.comparison.type === 'previous_period') {
-      if (!config.dateField) {
+      if (!config.dateField && !config.denominator?.dateField) {
         return errorResult('Comparison type "previous_period" requires a dateField.');
       }
       if (!getPeriodRange(config)) {
@@ -586,9 +645,39 @@ export function validateMetricConfig(
   return { ok: true, config, field };
 }
 
+function validateRatio(config: MetricConfig, field: MetricField, fields: MetricFieldRegistry): string | null {
+  const measure = config.measure ?? 'count';
+  if (!field.aggregations.includes(measure)) return `Aggregation "${measure}" is not supported for "${config.field}".`;
+  const d = config.denominator;
+  if (!d) return 'A ratio needs a denominator.';
+  const dField = fields[d.field];
+  if (!dField) return `Unknown denominator field: ${d.field}`;
+  if (!dField.aggregations.includes(d.aggregation)) {
+    return `Aggregation "${d.aggregation}" is not supported for "${d.field}".`;
+  }
+  for (const filter of d.filters) {
+    const filterField = fields[filter.field];
+    if (!filterField || !filterField.filterable || filterField.model !== dField.model) {
+      return `Invalid denominator filter field: ${filter.field}`;
+    }
+    const filterError = validateFilterValue(filter, filterField);
+    if (filterError) return filterError;
+  }
+  if (d.dateField) {
+    const dateField = fields[d.dateField];
+    if (!dateField || dateField.type !== 'date' || dateField.model !== dField.model) {
+      return `Invalid denominator date field: ${d.dateField}`;
+    }
+  }
+  if (config.groupBy && dField.model !== field.model) {
+    return 'A ratio across two datasets cannot be broken down yet; remove the breakdown.';
+  }
+  return null;
+}
+
 /** Resolves a config's date window to concrete dates, or null when it has none. */
 export function resolveMetricWindow(config: MetricConfig): { start: Date; end: Date } | null {
-  return config.dateField ? getPeriodRange(config) : null;
+  return config.dateField || config.denominator?.dateField ? getPeriodRange(config) : null;
 }
 
 function delegateFor(model: MetricModel): any {
@@ -612,6 +701,13 @@ export function fieldsUsedBy(config: MetricConfig): string[] {
     ...(config.aggregation === 'rate' ? config.rateFilters.map((f) => f.field) : []),
     ...(config.groupBy ? [config.groupBy] : []),
     ...(config.dateField ? [config.dateField] : []),
+    ...(config.aggregation === 'ratio' && config.denominator
+      ? [
+          config.denominator.field,
+          ...config.denominator.filters.map((f) => f.field),
+          ...(config.denominator.dateField ? [config.denominator.dateField] : []),
+        ]
+      : []),
   ];
 }
 
@@ -633,13 +729,122 @@ export async function executeMetric(
   }
   const checked = validateMetricConfig(rawConfig, registry);
   if (!checked.ok) return errorResult(checked.error);
-  const { config, field } = checked;
-  const delegate = delegateFor(field.model);
+  if (checked.config.aggregation === 'ratio') return runRatio(organisationId, checked.config, registry);
+  return runSimple(organisationId, checked.config, checked.field, registry);
+}
 
-  if (fieldsUsedBy(config).some((k) => registry[k]?.attribute)) {
-    return runAttributeMetric(delegate, field, config, scopeWhere(organisationId, field.model), registry);
+function runSimple(
+  organisationId: string,
+  config: MetricConfig,
+  field: MetricField,
+  fields: MetricFieldRegistry,
+): Promise<MetricResult> {
+  const delegate = delegateFor(field.model);
+  if (fieldsUsedBy(config).some((k) => fields[k]?.attribute)) {
+    return runAttributeMetric(delegate, field, config, scopeWhere(organisationId, field.model), fields);
   }
-  return runMetricQuery(delegate, field, config, buildWhere(organisationId, field.model, config, registry), registry);
+  return runMetricQuery(delegate, field, config, buildWhere(organisationId, field.model, config, fields), fields);
+}
+
+// ── Ratios (F3.4) ────────────────────────────────────────────────────────────
+// A ratio runs its top and bottom as two ordinary metrics, each checked
+// against the registry and scoped to the organisation, then divides.
+// "Rate over a period" is a ratio whose top has a date window and whose
+// bottom does not, e.g. leavers in the last year ÷ active headcount × 100.
+
+/** The top and bottom of a ratio as ordinary metric configs. */
+export function ratioParts(config: MetricConfig): { numerator: MetricConfig; denominator: MetricConfig } {
+  const d = config.denominator!;
+  const window = { dateWindow: config.dateWindow, dateFrom: config.dateFrom, dateTo: config.dateTo };
+  const numerator: MetricConfig = {
+    field: config.field,
+    aggregation: config.measure ?? 'count',
+    filters: config.filters,
+    rateFilters: [],
+    ...(config.groupBy ? { groupBy: config.groupBy } : {}),
+    ...(config.dateField ? { dateField: config.dateField, ...window } : {}),
+  };
+  const denominator: MetricConfig = {
+    field: d.field,
+    aggregation: d.aggregation,
+    filters: d.filters,
+    rateFilters: [],
+    ...(config.groupBy ? { groupBy: config.groupBy } : {}),
+    ...(d.dateField ? { dateField: d.dateField, ...window } : {}),
+  };
+  return { numerator, denominator };
+}
+
+async function runRatio(organisationId: string, config: MetricConfig, fields: MetricFieldRegistry): Promise<MetricResult> {
+  const parts = ratioParts(config);
+  const run = (part: MetricConfig): Promise<MetricResult> => {
+    const checked = validateMetricConfig(part, fields);
+    return checked.ok ? runSimple(organisationId, checked.config, checked.field, fields) : Promise.resolve(errorResult(checked.error));
+  };
+  const [num, den] = await Promise.all([run(parts.numerator), run(parts.denominator)]);
+  if (num.error) return num;
+  if (den.error) return den;
+
+  const scale = config.percent ? 100 : 1;
+  const divide = (n: number | null, d: number | null): number | null =>
+    n === null || d === null || d === 0 ? null : round2((n / d) * scale);
+  const format = (v: number | null): string =>
+    v === null ? '—' : config.percent ? `${round2(v)}%` : round2(v).toLocaleString();
+
+  const value = divide(num.value, den.value);
+
+  let breakdown: MetricResult['breakdown'];
+  if (config.groupBy) {
+    const tops = new Map((num.breakdown ?? []).map((b) => [b.label, b.value]));
+    breakdown = (den.breakdown ?? [])
+      .flatMap((b) => {
+        const v = divide(tops.get(b.label) ?? 0, b.value);
+        return v === null ? [] : [{ label: b.label, value: v }];
+      })
+      .sort((a, b) => b.value - a.value);
+  }
+
+  let comparison: MetricResult['comparison'];
+  if (config.comparison && value !== null) {
+    let previousValue: number | null = null;
+    if (config.comparison.type === 'target') previousValue = config.comparison.target ?? 0;
+    else {
+      const range = getPeriodRange(config);
+      if (range) {
+        const ms = range.end.getTime() - range.start.getTime();
+        const previous = await runRatio(
+          organisationId,
+          {
+            ...config,
+            groupBy: undefined,
+            comparison: undefined,
+            dateWindow: 'custom',
+            dateFrom: new Date(range.start.getTime() - ms).toISOString(),
+            dateTo: range.start.toISOString(),
+          },
+          fields,
+        );
+        previousValue = previous.value;
+      }
+    }
+    if (previousValue !== null) {
+      const changePercent =
+        previousValue === 0 ? (value === 0 ? 0 : 100) : round2(((value - previousValue) / previousValue) * 100);
+      comparison = {
+        type: config.comparison.type,
+        previousValue,
+        changePercent,
+        direction: changePercent > 0 ? 'up' : changePercent < 0 ? 'down' : 'flat',
+      };
+    }
+  }
+
+  return {
+    value,
+    formattedValue: format(value),
+    ...(breakdown ? { breakdown } : {}),
+    ...(comparison ? { comparison } : {}),
+  };
 }
 
 // ── Custom-field path ────────────────────────────────────────────────────────
@@ -723,6 +928,8 @@ function measure(rows: Row[], field: MetricField, config: MetricConfig, fields: 
   switch (config.aggregation) {
     case 'count':
       return rows.length;
+    case 'distinct_count':
+      return new Set(rows.map((r) => readValue(r, field)).filter((v) => v != null && v !== '').map((v) => (v instanceof Date ? v.toISOString() : String(v)))).size;
     case 'rate': {
       if (rows.length === 0) return 0;
       const hits = rows.filter((r) => config.rateFilters.every((f) => matchesFilter(r, f, fields))).length;
@@ -868,6 +1075,41 @@ export const CUSTOM_CARD_PRESETS: Record<string, { label: string; config: Metric
       aggregation: 'rate',
       filters: [],
       rateFilters: [{ field: 'offer.status', operator: 'equals', value: 'ACCEPTED' }],
+    },
+  },
+  // Rate over a period (F3.4): leavers in the last year ÷ active headcount today.
+  'attrition-rate-12m': {
+    label: 'Attrition Rate (Last 12 Months)',
+    config: {
+      field: 'employee.count',
+      aggregation: 'ratio',
+      measure: 'count',
+      filters: [],
+      rateFilters: [],
+      dateField: 'employee.endDate',
+      dateWindow: 'last_365',
+      denominator: {
+        field: 'employee.count',
+        aggregation: 'count',
+        filters: [{ field: 'employee.status', operator: 'equals', value: 'ACTIVE' }],
+      },
+      percent: true,
+    },
+  },
+  // A ratio across two datasets (F3.4).
+  'applications-per-open-role': {
+    label: 'Applications per Open Role',
+    config: {
+      field: 'application.count',
+      aggregation: 'ratio',
+      measure: 'count',
+      filters: [{ field: 'application.status', operator: 'equals', value: 'ACTIVE' }],
+      rateFilters: [],
+      denominator: {
+        field: 'pipelineRole.count',
+        aggregation: 'count',
+        filters: [{ field: 'pipelineRole.status', operator: 'equals', value: 'OPEN' }],
+      },
     },
   },
 };

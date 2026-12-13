@@ -150,6 +150,8 @@ export const WIDGET_REGISTRY: Record<string, WidgetDefinition> = {
           { value: 'avg-accepted-offer-salary', label: 'Avg Accepted Offer Salary' },
           { value: 'recent-hires-30d', label: 'Hires (Last 30 Days)' },
           { value: 'offer-acceptance-rate', label: 'Offer Acceptance Rate' },
+          { value: 'attrition-rate-12m', label: 'Attrition Rate (Last 12 Months)' },
+          { value: 'applications-per-open-role', label: 'Applications per Open Role' },
         ],
         defaultValue: 'active-headcount',
       },

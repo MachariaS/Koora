@@ -22,6 +22,13 @@ interface Props {
 type Mode = 'preset' | 'custom';
 type DateWindow = MetricConfig['dateWindow'];
 type ComparisonType = 'none' | 'previous_period' | 'target';
+type FilterTarget = 'filters' | 'rateFilters' | 'denominatorFilters';
+type SimpleAggregation = Exclude<Aggregation, 'rate' | 'ratio'>;
+
+/** Aggregations one side of a ratio can use. */
+function simpleAggregations(field: MetricField | undefined): SimpleAggregation[] {
+  return (field?.aggregations ?? []).filter((a): a is SimpleAggregation => a !== 'rate' && a !== 'ratio');
+}
 
 interface FilterDraft {
   field: string;
@@ -217,6 +224,13 @@ export function CustomCardBuilder({ widget, onApply, onClose }: Props) {
   const [dateTo, setDateTo] = useState(initialCustom?.dateTo ?? '');
   const [comparisonType, setComparisonType] = useState<ComparisonType>(initialCustom?.comparison?.type ?? 'none');
   const [comparisonTarget, setComparisonTarget] = useState(String(initialCustom?.comparison?.target ?? ''));
+  // Ratio (F3.4): the top is `field` + `filters` measured by `measure`; the bottom is its own metric.
+  const [measure, setMeasure] = useState<SimpleAggregation>(initialCustom?.measure ?? 'count');
+  const [denField, setDenField] = useState(initialCustom?.denominator?.field ?? 'employee.count');
+  const [denAggregation, setDenAggregation] = useState<SimpleAggregation>(initialCustom?.denominator?.aggregation ?? 'count');
+  const [denFilters, setDenFilters] = useState<FilterDraft[]>(() => (initialCustom?.denominator?.filters ?? []).map(filterToDraft));
+  const [denDateField, setDenDateField] = useState(initialCustom?.denominator?.dateField ?? '');
+  const [percent, setPercent] = useState(initialCustom?.percent ?? false);
 
   // Built-in fields, plus this organisation's custom fields (F3.1).
   const [fields, setFields] = useState<FieldRegistry>(CLIENT_METRIC_FIELDS);
@@ -247,15 +261,24 @@ export function CustomCardBuilder({ widget, onApply, onClose }: Props) {
     [fields],
   );
   const filterableFields = fieldsForModel.filter(([, f]) => f.filterable);
-  const groupableFields = fieldsForModel.filter(([, f]) => f.groupable);
   const dateFields = fieldsForModel.filter(([, f]) => f.type === 'date');
+
+  const isRatio = aggregation === 'ratio';
+  const denModel = fields[denField]?.model;
+  const denFieldsForModel = Object.entries(fields).filter(([, f]) => f.model === denModel);
+  const denFilterableFields = denFieldsForModel.filter(([, f]) => f.filterable);
+  const denDateFields = denFieldsForModel.filter(([, f]) => f.type === 'date');
+  // A ratio across two datasets has no shared breakdown yet.
+  const groupableFields = isRatio && denModel !== model ? [] : fieldsForModel.filter(([, f]) => f.groupable);
 
   function handleFieldChange(newField: string) {
     const f = fields[newField];
     if (!f) return;
     const modelChanged = f.model !== model;
     setField(newField);
-    if (!f.aggregations.includes(aggregation)) {
+    if (aggregation === 'ratio') {
+      if (!simpleAggregations(f).includes(measure)) setMeasure(simpleAggregations(f)[0] ?? 'count');
+    } else if (!f.aggregations.includes(aggregation)) {
       setAggregation(f.aggregations[0] ?? 'count');
     }
     if (modelChanged) {
@@ -266,22 +289,46 @@ export function CustomCardBuilder({ widget, onApply, onClose }: Props) {
     }
   }
 
-  function addFilter(target: 'filters' | 'rateFilters') {
-    if (!model) return;
-    const draft = defaultFilterDraft(model, fields);
+  function handleAggregationChange(next: Aggregation) {
+    setAggregation(next);
+    if (next === 'ratio') {
+      if (!simpleAggregations(currentField).includes(measure)) setMeasure(simpleAggregations(currentField)[0] ?? 'count');
+      if (fields[denField]?.model !== model) setGroupBy('');
+    }
+  }
+
+  function handleDenFieldChange(newField: string) {
+    const f = fields[newField];
+    if (!f) return;
+    setDenField(newField);
+    if (!simpleAggregations(f).includes(denAggregation)) setDenAggregation(simpleAggregations(f)[0] ?? 'count');
+    if (f.model !== denModel) {
+      setDenFilters([]);
+      setDenDateField('');
+    }
+    if (f.model !== model) setGroupBy('');
+  }
+
+  const setters: Record<FilterTarget, React.Dispatch<React.SetStateAction<FilterDraft[]>>> = {
+    filters: setFilters,
+    rateFilters: setRateFilters,
+    denominatorFilters: setDenFilters,
+  };
+
+  function addFilter(target: FilterTarget) {
+    const forModel = target === 'denominatorFilters' ? denModel : model;
+    if (!forModel) return;
+    const draft = defaultFilterDraft(forModel, fields);
     if (!draft) return;
-    if (target === 'filters') setFilters((prev) => [...prev, draft]);
-    else setRateFilters((prev) => [...prev, draft]);
+    setters[target]((prev) => [...prev, draft]);
   }
 
-  function updateFilter(target: 'filters' | 'rateFilters', index: number, draft: FilterDraft) {
-    const setter = target === 'filters' ? setFilters : setRateFilters;
-    setter((prev) => prev.map((f, i) => (i === index ? draft : f)));
+  function updateFilter(target: FilterTarget, index: number, draft: FilterDraft) {
+    setters[target]((prev) => prev.map((f, i) => (i === index ? draft : f)));
   }
 
-  function removeFilter(target: 'filters' | 'rateFilters', index: number) {
-    const setter = target === 'filters' ? setFilters : setRateFilters;
-    setter((prev) => prev.filter((_, i) => i !== index));
+  function removeFilter(target: FilterTarget, index: number) {
+    setters[target]((prev) => prev.filter((_, i) => i !== index));
   }
 
   function buildMetricConfig(): MetricConfig {
@@ -292,6 +339,16 @@ export function CustomCardBuilder({ widget, onApply, onClose }: Props) {
       rateFilters:
         aggregation === 'rate' ? rateFilters.map((d) => draftToFilter(d, fields)).filter((f): f is MetricFilter => f !== null) : [],
     };
+    if (aggregation === 'ratio') {
+      config.measure = measure;
+      config.denominator = {
+        field: denField,
+        aggregation: denAggregation,
+        filters: denFilters.map((d) => draftToFilter(d, fields)).filter((f): f is MetricFilter => f !== null),
+        ...(dateField && denDateField ? { dateField: denDateField } : {}),
+      };
+      if (percent) config.percent = true;
+    }
     if (groupBy) config.groupBy = groupBy;
     if (dateField) {
       config.dateField = dateField;
@@ -316,12 +373,15 @@ export function CustomCardBuilder({ widget, onApply, onClose }: Props) {
       return;
     }
     const metricConfig = buildMetricConfig();
-    const defaultTitle = `${AGGREGATION_LABELS[aggregation]} of ${currentField?.label ?? field}`;
+    const defaultTitle = isRatio
+      ? `${currentField?.label ?? field} per ${fields[denField]?.label ?? denField}`
+      : `${AGGREGATION_LABELS[aggregation]} of ${currentField?.label ?? field}`;
     onApply({ metricConfig, title: title.trim() || defaultTitle });
   }
 
   const showRateFilters = aggregation === 'rate';
   const canComparePeriod = Boolean(dateField) && dateWindow !== 'all_time';
+  const denominatorMeasurable = measurableFields.filter(([, f]) => simpleAggregations(f).length > 0);
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" onClick={onClose}>
@@ -405,15 +465,29 @@ export function CustomCardBuilder({ widget, onApply, onClose }: Props) {
                 <span className="text-xs font-medium text-neutral-400">Aggregation</span>
                 <select
                   value={aggregation}
-                  onChange={(e) => setAggregation(e.target.value as Aggregation)}
+                  onChange={(e) => handleAggregationChange(e.target.value as Aggregation)}
                   className={FIELD_CLASS}
                 >
                   {(currentField?.aggregations ?? []).map((agg) => (
                     <option key={agg} value={agg}>{AGGREGATION_LABELS[agg]}</option>
                   ))}
+                  {simpleAggregations(currentField).length > 0 && (
+                    <option value="ratio">{AGGREGATION_LABELS.ratio}</option>
+                  )}
                 </select>
               </label>
             </div>
+
+            {isRatio && (
+              <label className="block space-y-1.5">
+                <span className="text-xs font-medium text-neutral-400">Top (A): measure {currentField?.label.toLowerCase()} by</span>
+                <select value={measure} onChange={(e) => setMeasure(e.target.value as SimpleAggregation)} className={FIELD_CLASS}>
+                  {simpleAggregations(currentField).map((agg) => (
+                    <option key={agg} value={agg}>{AGGREGATION_LABELS[agg]}</option>
+                  ))}
+                </select>
+              </label>
+            )}
 
             {showRateFilters && (
               <div className="space-y-2">
@@ -439,7 +513,9 @@ export function CustomCardBuilder({ widget, onApply, onClose }: Props) {
 
             <div className="space-y-2">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-medium text-neutral-400">{showRateFilters ? 'Denominator: where…' : 'Filters'}</span>
+                <span className="text-xs font-medium text-neutral-400">
+                  {showRateFilters ? 'Denominator: where…' : isRatio ? 'Top (A): where…' : 'Filters'}
+                </span>
                 <button type="button" onClick={() => addFilter('filters')} className="text-xs text-teal-500 hover:underline">
                   + Add filter
                 </button>
@@ -456,6 +532,81 @@ export function CustomCardBuilder({ widget, onApply, onClose }: Props) {
                 />
               ))}
             </div>
+
+            {isRatio && (
+              <div className="space-y-3 rounded-lg border border-neutral-800 p-3">
+                <span className="text-xs font-semibold text-neutral-300">Divided by (B)</span>
+                <div className="grid grid-cols-2 gap-3">
+                  <label className="block space-y-1.5">
+                    <span className="text-xs font-medium text-neutral-400">Field</span>
+                    <select value={denField} onChange={(e) => handleDenFieldChange(e.target.value)} className={FIELD_CLASS}>
+                      {MODELS.map((m) => {
+                        const opts = denominatorMeasurable.filter(([, f]) => f.model === m);
+                        if (opts.length === 0) return null;
+                        return (
+                          <optgroup key={m} label={MODEL_LABELS[m]}>
+                            {opts.map(([key, f]) => (
+                              <option key={key} value={key}>{f.label}</option>
+                            ))}
+                          </optgroup>
+                        );
+                      })}
+                    </select>
+                  </label>
+                  <label className="block space-y-1.5">
+                    <span className="text-xs font-medium text-neutral-400">Aggregation</span>
+                    <select
+                      value={denAggregation}
+                      onChange={(e) => setDenAggregation(e.target.value as SimpleAggregation)}
+                      className={FIELD_CLASS}
+                    >
+                      {simpleAggregations(fields[denField]).map((agg) => (
+                        <option key={agg} value={agg}>{AGGREGATION_LABELS[agg]}</option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-medium text-neutral-400">B: where…</span>
+                    <button type="button" onClick={() => addFilter('denominatorFilters')} className="text-xs text-teal-500 hover:underline">
+                      + Add filter
+                    </button>
+                  </div>
+                  {denFilters.map((draft, i) => (
+                    <FilterRow
+                      fields={fields}
+                      key={i}
+                      draft={draft}
+                      fieldOptions={denFilterableFields}
+                      onChange={(d) => updateFilter('denominatorFilters', i, d)}
+                      onRemove={() => removeFilter('denominatorFilters', i)}
+                    />
+                  ))}
+                </div>
+
+                {dateField && denDateFields.length > 0 && (
+                  <label className="block space-y-1.5">
+                    <span className="text-xs font-medium text-neutral-400">Apply the date range to B too, using</span>
+                    <select value={denDateField} onChange={(e) => setDenDateField(e.target.value)} className={FIELD_CLASS}>
+                      <option value="">No: B counts every matching record today</option>
+                      {denDateFields.map(([key, f]) => (
+                        <option key={key} value={key}>{f.label}</option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+
+                <label className="flex items-center gap-2 text-xs text-neutral-300">
+                  <input type="checkbox" checked={percent} onChange={(e) => setPercent(e.target.checked)} />
+                  Show as a percentage (A ÷ B × 100)
+                </label>
+                {model && denModel && model !== denModel && (
+                  <p className="text-xs text-neutral-500">A and B come from different datasets, so this ratio has no breakdown.</p>
+                )}
+              </div>
+            )}
 
             {groupableFields.length > 0 && (
               <label className="block space-y-1.5">

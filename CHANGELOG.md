@@ -22,6 +22,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Privacy policy: Gemini row and AI section updated to describe the redaction.
 
 ### Added
+- Ratios and distinct counts in custom metrics (F3.4). Divide one number by another, within one
+  dataset or across two (for example applications per open role), optionally as a percentage, and
+  count how many different values a field has. Rates over a period work too: the new Attrition
+  Rate (Last 12 Months) preset divides leavers in the last year by today's active headcount. Every
+  metric's source panel explains both parts in plain English.
 - Custom fields (F3.1). Columns that don't match a built-in field are kept as custom fields
   instead of being dropped, with a name and type you can change on the mapping screen. Use them in
   custom cards and Ask Koora as filters, breakdowns and numbers to sum or average. Columns that

@@ -60,8 +60,12 @@ describe.skipIf(!hasTestDatabase)('agent tools', () => {
     const fields = (await tool(makeCtx(orgId), 'describe_fields')({ model: 'offer' })) as unknown as Array<{ key: string }>;
     expect(fields.map((f) => f.key)).toContain('offer.baseSalary');
     expect(fields.every((f) => f.key.startsWith('offer.'))).toBe(true);
-    const metrics = await tool(makeCtx(orgId), 'list_metrics')();
+    const metrics = (await tool(makeCtx(orgId), 'list_metrics')()) as unknown as {
+      presetMetrics: Array<{ metricKey: string; formula?: string }>;
+    };
     expect(JSON.stringify(metrics)).not.toContain('E One');
+    // Every preset says how it is worked out, ratios included (F3.4).
+    expect(metrics.presetMetrics.find((m) => m.metricKey === 'attrition-rate-12m')?.formula).toMatch(/divided by/);
   });
 
   it('adds, updates, reorders and removes widgets on the working layout', async () => {
@@ -120,6 +124,23 @@ describe.skipIf(!hasTestDatabase)('agent tools', () => {
     await expect(
       tool(ctx, 'propose_metric')({ name: 'Bad', description: 'x', metricConfig: { field: 'offer.baseSalary', aggregation: 'count' } }),
     ).rejects.toThrow('not valid');
+  });
+
+  it('propose_metric lists the fields both parts of a ratio read', async () => {
+    const result = await tool(makeCtx(orgId), 'propose_metric')({
+      name: 'Applications per open role',
+      description: 'Active applications for each open role',
+      metricConfig: {
+        field: 'application.count',
+        aggregation: 'ratio',
+        filters: [{ field: 'application.status', operator: 'equals', value: 'ACTIVE' }],
+        denominator: { field: 'pipelineRole.count', filters: [{ field: 'pipelineRole.status', operator: 'equals', value: 'OPEN' }] },
+      },
+    });
+    expect(result).toMatchObject({
+      currentValue: '2',
+      fieldsUsed: ['application.count', 'application.status', 'pipelineRole.count', 'pipelineRole.status'],
+    });
   });
 
   it('schedule_report only accepts the organisation’s own users', async () => {

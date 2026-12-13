@@ -38,6 +38,27 @@ describe('describing a metric config (no database needed)', () => {
     expect(describeFilter({ field: 'employee.status', operator: 'in', value: ['ACTIVE', 'ON_LEAVE'] })).toBe('Employee status is one of Active, On leave');
   });
 
+  it('describes a ratio by both parts, and says the bottom is not windowed', () => {
+    const config = metricConfigSchema.parse({
+      field: 'employee.count',
+      aggregation: 'ratio',
+      dateField: 'employee.endDate',
+      dateWindow: 'last_365',
+      denominator: { field: 'employee.count', filters: [{ field: 'employee.status', operator: 'equals', value: 'ACTIVE' }] },
+      percent: true,
+    });
+    const d = describeMetricConfig(config);
+    expect(d.formula).toBe('Number of employees, divided by the number of employees where Employee status is Active, × 100.');
+    expect(d.filters).toEqual(['Divisor: Employee status is Active']);
+    expect(d.details).toContainEqual({ label: 'Divisor window', value: expect.stringMatching(/Not limited by date/) });
+    expect(d.notes.join(' ')).toMatch(/divisor is zero/);
+  });
+
+  it('describes a distinct count', () => {
+    const config = metricConfigSchema.parse({ field: 'employee.department', aggregation: 'distinct_count' });
+    expect(describeMetricConfig(config).formula).toBe('Number of different department values across employees.');
+  });
+
   it('refuses a config the query engine would refuse', async () => {
     await expect(describeMetricSource('org_none', { kind: 'custom', config: { field: 'employee.salary', aggregation: 'count' } }))
       .rejects.toThrow(MetricSourceError);
@@ -96,6 +117,11 @@ describe.skipIf(!hasTestDatabase)('describeMetricSource against fixture data', (
     expect(s.sources).toEqual([]);
     expect(s.unlinkedRows).toBe(4);
     expect(s.lastSyncedAt).toBeNull();
+  });
+
+  it('lists both datasets for a ratio across two', async () => {
+    const s = await describeMetricSource(orgId, { kind: 'custom', metricKey: 'applications-per-open-role' });
+    expect(s.datasets.map((d) => d.model).sort()).toEqual(['application', 'pipelineRole']);
   });
 
   it('never counts rows or sources from another organisation', async () => {

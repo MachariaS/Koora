@@ -25,6 +25,13 @@ describe('executeMetric validation (no database needed)', () => {
     ['a custom window without dates', { field: 'employee.count', aggregation: 'count', dateField: 'employee.startDate', dateWindow: 'custom' }, /requires valid dateFrom/],
     ['a target comparison without a target', { field: 'employee.count', aggregation: 'count', comparison: { type: 'target' } }, /requires a target/],
     ['a previous-period comparison without a dateField', { field: 'employee.count', aggregation: 'count', comparison: { type: 'previous_period' } }, /requires a dateField/],
+    ['a ratio without a denominator', { field: 'employee.count', aggregation: 'ratio' }, /needs a denominator/],
+    ['a ratio over an unknown denominator', { field: 'employee.count', aggregation: 'ratio', denominator: { field: 'employee.salary' } }, /Unknown denominator field/],
+    ['a ratio whose top aggregation does not fit', { field: 'employee.count', aggregation: 'ratio', measure: 'sum', denominator: { field: 'employee.count' } }, /not supported/],
+    ['a denominator filter on another model', { field: 'employee.count', aggregation: 'ratio', denominator: { field: 'employee.count', filters: [{ field: 'offer.status', operator: 'equals', value: 'ACCEPTED' }] } }, /Invalid denominator filter/],
+    ['a denominator date field on another model', { field: 'employee.count', aggregation: 'ratio', denominator: { field: 'employee.count', dateField: 'offer.extendedAt' } }, /Invalid denominator date field/],
+    ['a breakdown of a ratio across two datasets', { field: 'application.count', aggregation: 'ratio', groupBy: 'application.status', denominator: { field: 'pipelineRole.count' } }, /cannot be broken down/],
+    ['a distinct count of a field that cannot be grouped', { field: 'employee.startDate', aggregation: 'distinct_count' }, /not supported/],
     ['a previous-period comparison over all time', { field: 'employee.count', aggregation: 'count', dateField: 'employee.startDate', dateWindow: 'all_time', comparison: { type: 'previous_period' } }, /requires a dateWindow/],
   ])('rejects %s', async (_name, config, message) => {
     const result = await run(config);
@@ -59,14 +66,15 @@ describe.skipIf(!hasTestDatabase)('executeMetric against fixture data', () => {
       'offer.baseSalary': { sum: 390_000, average: 97_500, min: 80_000, max: 120_000 },
     };
 
-    const measurable = Object.entries(METRIC_FIELDS).filter(([, f]) => f.aggregations.length > 0);
+    // distinct_count is checked against the groupable fields below.
+    const measurable = Object.entries(METRIC_FIELDS).filter(([, f]) => f.aggregations.some((a) => a !== 'distinct_count'));
 
     it('has an expectation for every measurable field', () => {
       expect(Object.keys(expected).sort()).toEqual(measurable.map(([k]) => k).sort());
     });
 
     for (const [key, field] of measurable) {
-      for (const aggregation of field.aggregations) {
+      for (const aggregation of field.aggregations.filter((a) => a !== 'distinct_count')) {
         it(`${key} · ${aggregation}`, async () => {
           const result = await run({ field: key, aggregation });
           expect(result.error).toBeUndefined();
@@ -106,7 +114,78 @@ describe.skipIf(!hasTestDatabase)('executeMetric against fixture data', () => {
         const values = result.breakdown!.map((b) => b.value);
         expect(values).toEqual([...values].sort((a, b) => b - a));
       });
+
+      it(`distinct count of ${key}`, async () => {
+        const result = await run({ field: key, aggregation: 'distinct_count' });
+        expect(result.error).toBeUndefined();
+        // Empty values are not a value of their own.
+        expect(result.value).toBe(Object.keys(expected[key]!).length);
+      });
     }
+  });
+
+  it('counts distinct values per group', async () => {
+    const result = await run({ field: 'employee.level', aggregation: 'distinct_count', groupBy: 'employee.department' });
+    expect(result.value).toBe(4);
+    expect(asMap(result.breakdown)).toEqual({ Engineering: 2, Sales: 2, Marketing: 1 });
+  });
+
+  describe('ratios', () => {
+    it('divides two parts of one dataset, overall and per group', async () => {
+      const config = {
+        field: 'employee.count',
+        aggregation: 'ratio',
+        filters: [{ field: 'employee.status', operator: 'equals', value: 'INACTIVE' }],
+        denominator: { field: 'employee.count' },
+        percent: true,
+      };
+      expect(await run(config)).toMatchObject({ value: 16.67, formattedValue: '16.67%' });
+
+      const grouped = await run({ ...config, groupBy: 'employee.department' });
+      expect(grouped.breakdown?.[0]).toEqual({ label: 'Sales', value: 50 });
+      expect(asMap(grouped.breakdown)).toEqual({ Sales: 50, Engineering: 0, Marketing: 0 });
+    });
+
+    it('divides across datasets', async () => {
+      const result = await run({
+        field: 'offer.baseSalary',
+        aggregation: 'ratio',
+        measure: 'sum',
+        filters: [{ field: 'offer.status', operator: 'equals', value: 'ACCEPTED' }],
+        denominator: { field: 'employee.count', filters: [{ field: 'employee.status', operator: 'equals', value: 'ACTIVE' }] },
+      });
+      // 220,000 accepted salary over 4 active people.
+      expect(result).toMatchObject({ value: 55_000, formattedValue: '55,000' });
+    });
+
+    it('shows a dash, not an error, when the bottom is zero', async () => {
+      const result = await run({
+        field: 'application.count',
+        aggregation: 'ratio',
+        denominator: { field: 'pipelineRole.count', filters: [{ field: 'pipelineRole.status', operator: 'equals', value: 'ON_HOLD' }] },
+      });
+      expect(result.error).toBeUndefined();
+      expect(result).toMatchObject({ value: null, formattedValue: '—' });
+    });
+
+    it('windows only the top unless the bottom names a date field, and compares periods', async () => {
+      const config = {
+        field: 'offer.count',
+        aggregation: 'ratio',
+        dateField: 'offer.extendedAt',
+        dateWindow: 'last_30',
+        denominator: { field: 'offer.count' },
+        comparison: { type: 'previous_period' },
+      };
+      // 3 offers in the last 30 days over all 4; 1 in the 30 before.
+      expect(await run(config)).toMatchObject({
+        value: 0.75,
+        comparison: { type: 'previous_period', previousValue: 0.25, changePercent: 200, direction: 'up' },
+      });
+
+      const both = await run({ ...config, comparison: undefined, denominator: { field: 'offer.count', dateField: 'offer.extendedAt' } });
+      expect(both.value).toBe(1);
+    });
   });
 
   it('runs every custom card preset', async () => {
@@ -118,6 +197,10 @@ describe.skipIf(!hasTestDatabase)('executeMetric against fixture data', () => {
     expect(asMap(results['headcount-by-level']!.breakdown)).toEqual({ L3: 2, L4: 1, L1: 1 });
     expect(results['avg-accepted-offer-salary']).toMatchObject({ value: 110_000, formattedValue: '$110,000' });
     expect(results['offer-acceptance-rate']).toMatchObject({ value: 50, formattedValue: '50%' });
+    // 1 leaver in the last year over 4 active people.
+    expect(results['attrition-rate-12m']).toMatchObject({ value: 25, formattedValue: '25%' });
+    // 2 active applications over 1 open role; the noise org's open role must not count.
+    expect(results['applications-per-open-role']).toMatchObject({ value: 2, formattedValue: '2' });
     // 2 hires in the last 30 days against 1 in the 30 before.
     expect(results['recent-hires-30d']).toMatchObject({
       value: 2,
@@ -225,13 +308,15 @@ describe.skipIf(!hasTestDatabase)('executeMetric against fixture data', () => {
       const anomalies = await detectAnomalies(orgId, [rolesOpened, notScannable]);
       expect(anomalies.map((a) => [a.key, a.changePercent, a.direction])).toEqual([
         ['recent-hires-30d', 100, 'up'],
+        // 1 leaver in the last year against none the year before.
+        ['attrition-rate-12m', 100, 'up'],
         ['roles-opened', -50, 'down'],
       ]);
     });
 
     it('respects a custom threshold', async () => {
       const anomalies = await detectAnomalies(orgId, [rolesOpened], 60);
-      expect(anomalies.map((a) => a.key)).toEqual(['recent-hires-30d']);
+      expect(anomalies.map((a) => a.key)).toEqual(['recent-hires-30d', 'attrition-rate-12m']);
     });
   });
 });

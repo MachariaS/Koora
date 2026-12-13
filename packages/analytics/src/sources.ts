@@ -113,7 +113,29 @@ const AGG_LABELS: Record<string, string> = {
   min: 'Minimum',
   max: 'Maximum',
   rate: 'Rate',
+  distinct_count: 'Distinct count',
+  ratio: 'Ratio',
 };
+
+/** One side of a formula, e.g. "number of employees where Status is Active". */
+function describePart(
+  aggregation: string,
+  fieldKey: string,
+  filters: MetricFilter[],
+  fields: MetricFieldRegistry,
+): string {
+  const field = fields[fieldKey];
+  const rows = field ? DATASET_LABELS[field.model].toLowerCase() : fieldKey;
+  const where = filters.length ? ` where ${filters.map((f) => describeFilter(f, fields)).join(' and ')}` : '';
+  switch (aggregation) {
+    case 'count':
+      return `number of ${rows}${where}`;
+    case 'distinct_count':
+      return `number of different ${field?.label.toLowerCase() ?? fieldKey} values across ${rows}${where}`;
+    default:
+      return `${(AGG_LABELS[aggregation] ?? aggregation).toLowerCase()} of ${field?.label.toLowerCase() ?? fieldKey} across ${rows}${where}`;
+  }
+}
 
 function day(d: Date): string {
   return d.toISOString().slice(0, 10);
@@ -158,6 +180,17 @@ export function describeMetricConfig(
       formula = `${DATASET_LABELS[field.model]} where ${num}, divided by all ${rows}${scope}, × 100.`;
       break;
     }
+    case 'distinct_count':
+      formula = `Number of different ${field.label.toLowerCase()} values across ${rows}${scope}.`;
+      break;
+    case 'ratio': {
+      const den = config.denominator!;
+      const top = describePart(config.measure ?? 'count', config.field, config.filters, fields);
+      const bottom = describePart(den.aggregation, den.field, den.filters, fields);
+      const sentence = `${top.charAt(0).toUpperCase()}${top.slice(1)}, divided by the ${bottom}${config.percent ? ', × 100' : ''}.`;
+      formula = sentence;
+      break;
+    }
     default:
       formula = `${AGG_LABELS[config.aggregation]} of ${field.label.toLowerCase()} across ${rows}${scope}.`;
   }
@@ -166,6 +199,14 @@ export function describeMetricConfig(
     { label: 'Aggregation', value: AGG_LABELS[config.aggregation] },
     { label: 'Field', value: field.label },
   ];
+  if (config.aggregation === 'ratio' && config.denominator) {
+    details.push({ label: 'Divided by', value: fields[config.denominator.field]?.label ?? config.denominator.field });
+    if (config.denominator.dateField) {
+      details.push({ label: 'Divisor date field', value: fields[config.denominator.dateField]?.label ?? config.denominator.dateField });
+    } else if (config.dateField) {
+      details.push({ label: 'Divisor window', value: 'Not limited by date: the divisor counts every matching row today' });
+    }
+  }
   if (config.groupBy) details.push({ label: 'Broken down by', value: fields[config.groupBy]?.label ?? config.groupBy });
   if (config.dateField) details.push({ label: 'Date field', value: fields[config.dateField]?.label ?? config.dateField });
   if (config.comparison?.type === 'previous_period') details.push({ label: 'Compared with', value: 'The previous period of the same length' });
@@ -181,7 +222,11 @@ export function describeMetricConfig(
   }
 
   const notes: string[] = [];
-  if (config.aggregation !== 'rate' && filters.length === 0) notes.push('No filters: every row in the dataset counts.');
+  if (config.aggregation === 'ratio' && config.denominator?.filters.length) {
+    filters.push(...config.denominator.filters.map((f) => `Divisor: ${describeFilter(f, fields)}`));
+  }
+  if (config.aggregation === 'ratio') notes.push('When the divisor is zero the result is shown as —.');
+  if (config.aggregation !== 'rate' && config.aggregation !== 'ratio' && filters.length === 0) notes.push('No filters: every row in the dataset counts.');
   const custom = [...new Set(fieldsUsedBy(config))].map((k) => fields[k]).filter((f) => f?.attribute);
   if (custom.length) {
     notes.push(
@@ -320,7 +365,12 @@ export async function describeMetricSource(organisationId: string, request: Metr
     described = {
       title: title ?? 'Custom metric',
       ...describeMetricConfig(checked.config, fields),
-      models: [checked.field.model],
+      models: [
+        ...new Set([
+          checked.field.model,
+          ...(checked.config.denominator ? [fields[checked.config.denominator.field]!.model] : []),
+        ]),
+      ],
     };
   }
 

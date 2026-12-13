@@ -170,8 +170,10 @@ export async function explainChange(
     // A custom field (F3.1) is not in METRIC_FIELDS: its dataset comes from its key.
     const model = modelOfFieldKey(config.field);
     if (!model) throw new Error(`"${name}" measures an unknown field.`);
+    // A ratio across two datasets (F3.4) has no shared dimension to break down by.
+    const crossDataset = config.aggregation === 'ratio' && config.denominator && modelOfFieldKey(config.denominator.field) !== model;
     breakdowns = await Promise.all(
-      DIMENSIONS[model].map(async (dimension) => {
+      (crossDataset ? [] : DIMENSIONS[model]).map(async (dimension) => {
         const [c, p] = await Promise.all([
           run(organisationId, windowed(config, from, now, dimension)).then(asMap),
           run(organisationId, windowed(config, previousFrom, from, dimension)).then(asMap),
