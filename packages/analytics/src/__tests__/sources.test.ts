@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { prisma } from '@koora/db';
 import { deleteTestOrg, hasTestDatabase } from '@koora/db/src/testing';
-import { MetricSourceError, describeFilter, describeMetricConfig, describeMetricSource, metricConfigSchema } from '..';
+import { FULL_ACCESS, MetricSourceError, RESTRICTED_FIELD_ERROR, describeFilter, describeMetricConfig, describeMetricSource, metricConfigSchema } from '..';
 import { daysAgo, seedAnalyticsOrg, seedNoiseOrg } from './fixtures';
 
 describe('describing a metric config (no database needed)', () => {
@@ -111,7 +111,10 @@ describe.skipIf(!hasTestDatabase)('describeMetricSource against fixture data', (
   });
 
   it('describes a custom preset and traces offers to the roles they came with', async () => {
-    const s = await describeMetricSource(orgId, { kind: 'custom', metricKey: 'avg-accepted-offer-salary' });
+    const request = { kind: 'custom' as const, metricKey: 'avg-accepted-offer-salary' };
+    // Salary is restricted (F3.6): members are refused, Owners and Admins see it.
+    await expect(describeMetricSource(orgId, request)).rejects.toThrow(RESTRICTED_FIELD_ERROR);
+    const s = await describeMetricSource(orgId, request, FULL_ACCESS);
     expect(s.title).toBe('Avg Accepted Offer Salary');
     expect(s.filters).toEqual(['Offer status is Accepted']);
     expect(s.sources).toEqual([]);

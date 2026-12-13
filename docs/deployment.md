@@ -321,6 +321,21 @@ To make a failing check block merges, turn on branch protection for `staging` an
 
 ---
 
+## Email
+
+The worker (sync failure alerts, weekly digests) and the web app (team invites) send email through
+Resend when `RESEND_API_KEY` and `EMAIL_FROM` are set. Without them nothing breaks: the worker logs
+"not sent", and the invite screen shows a sign-up link to send by hand.
+
+1. Verify a sending domain in Resend (free tier) and create an API key.
+2. Set the key without pasting it anywhere: `scripts/set-secret.sh RESEND_API_KEY` (web and worker).
+3. `printf 'Koora <alerts@your-domain>' | scripts/set-secret.sh EMAIL_FROM`, and on the worker
+   `heroku config:set APP_URL=https://<domain> -a koora-worker` for links in emails.
+4. Redeploy the web app so Vercel reads the new values.
+
+Invites carry no token: a person joins when they first sign in with a verified email address that
+has a waiting invite, so the sign-up link itself is not secret.
+
 ## Things to know
 
 - **Heroku Postgres credentials can rotate** during Heroku maintenance. Heroku updates its own `DATABASE_URL` automatically, but **Vercel's copy does not update**. If the web app suddenly can't reach the database, copy the new URL into Vercel and redeploy.

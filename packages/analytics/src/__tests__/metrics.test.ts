@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { prisma } from '@koora/db';
 import { deleteTestOrg, hasTestDatabase } from '@koora/db/src/testing';
-import { CUSTOM_CARD_PRESETS, METRIC_FIELDS, detectAnomalies, executeMetric } from '..';
+import { CUSTOM_CARD_PRESETS, FULL_ACCESS, METRIC_FIELDS, RESTRICTED_FIELD_ERROR, accessForRole, detectAnomalies, executeMetric, visibleFields } from '..';
 import { daysAgo, seedAnalyticsOrg, seedNoiseOrg } from './fixtures';
 
 const iso = (d: Date) => d.toISOString();
@@ -41,6 +41,15 @@ describe('executeMetric validation (no database needed)', () => {
   });
 });
 
+describe('restricted fields (F3.6)', () => {
+  it('marks salary restricted and hides it from members', () => {
+    expect(METRIC_FIELDS['offer.baseSalary']!.restricted).toBe(true);
+    expect(visibleFields(METRIC_FIELDS, accessForRole('MEMBER'))['offer.baseSalary']).toBeUndefined();
+    expect(visibleFields(METRIC_FIELDS, accessForRole('OWNER'))['offer.baseSalary']).toBeDefined();
+    expect(accessForRole(undefined).restricted).toBe(false);
+  });
+});
+
 describe.skipIf(!hasTestDatabase)('executeMetric against fixture data', () => {
   let orgId: string;
   let noiseOrgId: string;
@@ -54,7 +63,7 @@ describe.skipIf(!hasTestDatabase)('executeMetric against fixture data', () => {
     for (const id of [orgId, noiseOrgId]) if (id) await deleteTestOrg(prisma, id);
   });
 
-  const run = (config: Record<string, unknown>) => executeMetric(orgId, config);
+  const run = (config: Record<string, unknown>) => executeMetric(orgId, config, undefined, FULL_ACCESS);
 
   describe('every measurable field in the registry', () => {
     // Expected values for each [field, aggregation] the registry allows.
@@ -284,6 +293,21 @@ describe.skipIf(!hasTestDatabase)('executeMetric against fixture data', () => {
       field: 'employee.count', aggregation: 'count', dateField: 'employee.endDate', dateWindow: 'last_30',
       comparison: { type: 'previous_period' },
     })).comparison).toMatchObject({ previousValue: 0, changePercent: 100, direction: 'up' });
+  });
+
+  it('reads restricted fields only with full access (F3.6)', async () => {
+    const salary = { field: 'offer.baseSalary', aggregation: 'average' };
+    const member = await executeMetric(orgId, salary);
+    expect(member.value).toBeNull();
+    expect(member.error).toBe(RESTRICTED_FIELD_ERROR);
+    // A restricted field used only as a filter is refused too.
+    const filtered = await executeMetric(orgId, {
+      field: 'offer.count', aggregation: 'count', filters: [{ field: 'offer.baseSalary', operator: 'greater_than', value: 95_000 }],
+    });
+    expect(filtered.error).toBe(RESTRICTED_FIELD_ERROR);
+    expect((await executeMetric(orgId, salary, undefined, accessForRole('ADMIN'))).value).toBe(97_500);
+    expect((await executeMetric(orgId, salary, undefined, accessForRole('MEMBER'))).error).toBe(RESTRICTED_FIELD_ERROR);
+    expect((await executeMetric(orgId, { field: 'offer.count', aggregation: 'count' })).value).toBe(4);
   });
 
   it('never counts another organisation’s rows', async () => {

@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { prisma } from '@koora/db';
 import { isSyncableKind, nextSyncTime } from '@koora/connectors';
 import { parseBody } from '@/lib/validation';
-import { requireOrgUser } from '@/lib/agent/session';
+import { requireManager } from '@/lib/agent/session';
 
 const scheduleSchema = z.object({
   frequency: z.enum(['MANUAL', 'DAILY', 'WEEKLY']),
@@ -13,7 +13,7 @@ const scheduleSchema = z.object({
 
 /** Sets how often a connected source syncs on its own (F2.7). */
 export async function PUT(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  const user = await requireOrgUser();
+  const user = await requireManager();
   if (user instanceof NextResponse) return user;
   const parsed = await parseBody(request, scheduleSchema);
   if ('error' in parsed) return parsed.error;

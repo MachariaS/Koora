@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { addDimensionAlias, getDimensionSettings, linkDimensionField } from '@koora/analytics';
 import { dimensionWriteSchema, parseBody } from '@/lib/validation';
-import { requireOrgUser } from '@/lib/agent/session';
+import { requireOrgUser, requireManager } from '@/lib/agent/session';
 import { dimensionErrorResponse } from './errors';
 
 /** The organisation's shared dimensions (F3.3): linked fields, fields that could be linked, and aliases. */
@@ -13,7 +13,7 @@ export async function GET() {
 
 /** Links a field to a dimension, or adds an alias for one of its values. */
 export async function POST(request: NextRequest) {
-  const user = await requireOrgUser();
+  const user = await requireManager();
   if (user instanceof NextResponse) return user;
   const parsed = await parseBody(request, dimensionWriteSchema);
   if ('error' in parsed) return parsed.error;

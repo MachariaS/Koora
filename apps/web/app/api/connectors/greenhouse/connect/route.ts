@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { encryptCredentials, greenhouseConnector } from '@koora/connectors';
 import { prisma, recordActivation } from '@koora/db';
 import { parseBody } from '@/lib/validation';
+import { requireManager } from '@/lib/agent/session';
 
 const connectSchema = z.object({
   apiKey: z.string().trim().min(1, 'apiKey is required.'),
@@ -11,6 +12,9 @@ const connectSchema = z.object({
 });
 
 export async function POST(request: NextRequest) {
+  const manager = await requireManager();
+  if (manager instanceof NextResponse) return manager;
+
   const { userId: clerkId } = await auth();
   if (!clerkId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 

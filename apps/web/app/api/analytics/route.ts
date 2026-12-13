@@ -15,6 +15,7 @@ import {
   getHeadcountByLevel,
   getMonthlyHiresAndAttrition,
   executeMetric,
+  accessForRole,
   CUSTOM_CARD_PRESETS,
 } from '@koora/analytics';
 
@@ -38,12 +39,14 @@ export async function GET(request: NextRequest) {
 
   const user = await prisma.user.findUnique({
     where: { clerkId },
-    select: { organisationId: true },
+    select: { organisationId: true, role: true },
   });
   if (!user?.organisationId) {
     return NextResponse.json({ error: 'No organisation linked to this account.' }, { status: 400 });
   }
   const { organisationId } = user;
+  // Restricted fields (F3.6) only for Owners and Admins.
+  const access = accessForRole(user.role);
 
   const { searchParams } = request.nextUrl;
   const metric = searchParams.get('metric');
@@ -93,7 +96,7 @@ export async function GET(request: NextRequest) {
           } catch {
             return NextResponse.json({ error: 'Invalid metricConfig JSON.' }, { status: 400 });
           }
-          return NextResponse.json(await executeMetric(organisationId, rawConfig));
+          return NextResponse.json(await executeMetric(organisationId, rawConfig, undefined, access));
         }
 
         const metricKey = searchParams.get('metricKey') ?? 'active-headcount';
@@ -101,7 +104,7 @@ export async function GET(request: NextRequest) {
         if (!preset) {
           return NextResponse.json({ error: `Unknown metricKey: ${metricKey}` }, { status: 400 });
         }
-        return NextResponse.json(await executeMetric(organisationId, preset.config));
+        return NextResponse.json(await executeMetric(organisationId, preset.config, undefined, access));
       }
 
       case 'recentHires': {

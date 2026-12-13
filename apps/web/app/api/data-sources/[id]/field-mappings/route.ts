@@ -6,6 +6,7 @@ import type { ConnectorAdapter } from '@koora/connectors';
 import { getImportQueue, IMPORT_JOB_OPTIONS } from '@/lib/queues';
 import { confirmMappingsSchema, parseBody } from '@/lib/validation';
 import { MappingError, saveMappingChoices } from '@/lib/mappings';
+import { requireManager } from '@/lib/agent/session';
 
 function resolveDetectColumnsConnector(kind: string): ConnectorAdapter | null {
   switch (kind) {
@@ -67,6 +68,9 @@ export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
+  const manager = await requireManager();
+  if (manager instanceof NextResponse) return manager;
+
   const { userId: clerkId } = await auth();
   if (!clerkId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 

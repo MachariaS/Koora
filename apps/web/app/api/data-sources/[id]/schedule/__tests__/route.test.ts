@@ -29,7 +29,7 @@ const put = (body: unknown) =>
 
 beforeEach(() => {
   vi.clearAllMocks();
-  db.user.findUnique.mockResolvedValue({ id: 'u1', organisationId: 'org1', role: 'MEMBER' });
+  db.user.findUnique.mockResolvedValue({ id: 'u1', organisationId: 'org1', role: 'OWNER' });
   db.dataSource.findUnique.mockResolvedValue({ organisationId: 'org1', kind: 'AIRTABLE' });
   db.dataSource.update.mockImplementation(async ({ data }: { data: object }) => ({ id: 'ds1', ...data }));
 });
@@ -60,5 +60,12 @@ describe('PUT /api/data-sources/[id]/schedule', () => {
     db.dataSource.findUnique.mockResolvedValue({ organisationId: 'org1', kind: 'CSV' });
     expect((await PUT(put({ frequency: 'WEEKLY' }), params)).status).toBe(400);
     expect((await PUT(put({ frequency: 'HOURLY' }), params)).status).toBe(422);
+  });
+});
+
+describe('schedule roles (F3.6)', () => {
+  it('refuses Members', async () => {
+    db.user.findUnique.mockResolvedValue({ id: 'u2', organisationId: 'org1', role: 'MEMBER' });
+    expect((await PUT(put({ frequency: 'DAILY', hour: 2 }), params)).status).toBe(403);
   });
 });

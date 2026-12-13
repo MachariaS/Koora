@@ -10,3 +10,4 @@ export * from './autonomyStore';
 export * from './explain';
 export * from './registry';
 export * from './digest';
+export * from './team';

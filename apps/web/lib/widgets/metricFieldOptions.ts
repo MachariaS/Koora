@@ -32,7 +32,7 @@ export const CLIENT_METRIC_FIELDS: Record<string, MetricField> = {
   'application.source': { label: 'Source', model: 'application', column: 'source', type: 'string', aggregations: ['distinct_count'], groupable: true, filterable: true },
 
   'offer.count': { label: 'Offer count', model: 'offer', column: null, type: 'number', aggregations: ['count', 'rate'], groupable: false, filterable: false, format: 'number' },
-  'offer.baseSalary': { label: 'Offer base salary', model: 'offer', column: 'baseSalary', type: 'number', aggregations: ['sum', 'average', 'min', 'max'], groupable: false, filterable: true, format: 'currency' },
+  'offer.baseSalary': { label: 'Offer base salary', model: 'offer', column: 'baseSalary', type: 'number', aggregations: ['sum', 'average', 'min', 'max'], groupable: false, filterable: true, format: 'currency', restricted: true },
   'offer.status': { label: 'Offer status', model: 'offer', column: 'status', type: 'enum', aggregations: ['distinct_count'], groupable: true, filterable: true, enumValues: ['PENDING', 'ACCEPTED', 'DECLINED', 'RESCINDED'] },
   'offer.extendedAt': { label: 'Offer extended date', model: 'offer', column: 'extendedAt', type: 'date', aggregations: [], groupable: false, filterable: true },
 };

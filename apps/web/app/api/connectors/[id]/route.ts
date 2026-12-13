@@ -1,6 +1,7 @@
 import { auth } from '@clerk/nextjs/server';
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@koora/db';
+import { requireManager } from '@/lib/agent/session';
 
 /** Returns the data source if it belongs to the caller's organisation. */
 async function findOwnedSource(clerkId: string, dataSourceId: string) {
@@ -19,6 +20,9 @@ export async function PATCH(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
+  const manager = await requireManager();
+  if (manager instanceof NextResponse) return manager;
+
   const { userId: clerkId } = await auth();
   if (!clerkId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
@@ -54,6 +58,9 @@ export async function DELETE(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
+  const manager = await requireManager();
+  if (manager instanceof NextResponse) return manager;
+
   const { userId: clerkId } = await auth();
   if (!clerkId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 

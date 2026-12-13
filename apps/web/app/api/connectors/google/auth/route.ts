@@ -2,10 +2,14 @@ import { auth } from '@clerk/nextjs/server';
 import { type NextRequest, NextResponse } from 'next/server';
 import { makeOAuth2Client } from '@koora/connectors';
 import { createOAuthState } from '@/lib/oauthState';
+import { requireManager } from '@/lib/agent/session';
 
 const VALID_SHEET_ID = /^[a-zA-Z0-9_-]{20,60}$/;
 
 export async function GET(request: NextRequest) {
+  const manager = await requireManager();
+  if (manager instanceof NextResponse) return manager;
+
   const { userId: clerkId } = await auth();
   if (!clerkId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 

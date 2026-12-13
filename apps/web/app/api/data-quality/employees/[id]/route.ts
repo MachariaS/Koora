@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { setEmployeeStartDate } from '@koora/analytics';
 import { parseBody } from '@/lib/validation';
-import { requireOrgUser } from '@/lib/agent/session';
+import { requireManager } from '@/lib/agent/session';
 
 const patchSchema = z.object({
   /** A calendar date (YYYY-MM-DD) or an ISO time, or null to clear it again (undo). */
@@ -15,7 +15,7 @@ const patchSchema = z.object({
 
 /** Sets a person's start date, the fix for a missing one. Returns the old value for undo. */
 export async function PATCH(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  const user = await requireOrgUser();
+  const user = await requireManager();
   if (user instanceof NextResponse) return user;
   const parsed = await parseBody(request, patchSchema);
   if ('error' in parsed) return parsed.error;

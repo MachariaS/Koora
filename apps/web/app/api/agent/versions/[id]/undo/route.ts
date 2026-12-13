@@ -21,6 +21,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       userId: user.id,
       versionId: id,
       ...parsed.data,
+      canManage: user.role !== 'MEMBER',
     });
     return NextResponse.json(result);
   } catch (err) {

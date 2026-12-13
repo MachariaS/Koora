@@ -24,7 +24,7 @@ const patch = (body: unknown) =>
 
 beforeEach(() => {
   vi.clearAllMocks();
-  db.user.findUnique.mockResolvedValue({ id: 'u1', organisationId: 'org1', role: 'MEMBER' });
+  db.user.findUnique.mockResolvedValue({ id: 'u1', organisationId: 'org1', role: 'OWNER' });
 });
 
 describe('data quality routes', () => {
@@ -52,5 +52,14 @@ describe('data quality routes', () => {
     expect((await PATCH(patch({ startDate: '2999-01-01' }), params)).status).toBe(422);
     analytics.setEmployeeStartDate.mockResolvedValue(null);
     expect((await PATCH(patch({ startDate: '2024-03-01' }), params)).status).toBe(404);
+  });
+});
+
+describe('data quality roles (F3.6)', () => {
+  it('refuses Members', async () => {
+    db.user.findUnique.mockResolvedValue({ id: 'u2', organisationId: 'org1', role: 'MEMBER' });
+    expect((await GET()).status).toBe(403);
+    expect((await PATCH(patch({ startDate: '2024-03-01' }), params)).status).toBe(403);
+    expect(analytics.setEmployeeStartDate).not.toHaveBeenCalled();
   });
 });

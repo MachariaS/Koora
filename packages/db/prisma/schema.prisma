@@ -108,6 +108,7 @@ model Organisation {
   datasetRows       DatasetRow[]
   dimensionLinks    DimensionLink[]
   dimensionAliases  DimensionAlias[]
+  invites           Invite[]
 
   /// Autonomy a member gets until they choose their own (F2.3).
   defaultAutonomy AutonomyLevel @default(ASK_FIRST)
@@ -130,11 +131,41 @@ model User {
   organisation     Organisation?     @relation(fields: [organisationId], references: [id], onDelete: SetNull)
   dashboardLayouts DashboardLayout[]
   agentTasks       AgentTask[]
+  invitesSent      Invite[]
 
   /// The member's own choice; null follows the organisation default.
   autonomyLevel AutonomyLevel?
 
+  /// The organisation this person was last removed from (F3.6), so the
+  /// removal can be undone while they have no organisation.
+  removedFromOrganisationId String?
+
   @@index([organisationId])
+}
+
+// ── Invite (F3.6) ─────────────────────────────────────────────────────────────
+// An Owner or Admin invites an email address with a role. The invite is taken
+// up the first time someone signs in with that verified address and has no
+// organisation yet; until then it can be revoked. It lapses at expiresAt.
+
+model Invite {
+  id             String    @id @default(cuid())
+  organisationId String
+  /// Lower-cased.
+  email          String
+  role           Role      @default(MEMBER)
+  invitedById    String?
+  expiresAt      DateTime
+  acceptedAt     DateTime?
+  revokedAt      DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  organisation Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  invitedBy    User?        @relation(fields: [invitedById], references: [id], onDelete: SetNull)
+
+  @@index([organisationId])
+  @@index([email])
 }
 
 // ── DataSource ────────────────────────────────────────────────────────────────

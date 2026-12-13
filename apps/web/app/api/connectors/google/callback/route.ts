@@ -4,8 +4,12 @@ import { encryptCredentials, makeOAuth2Client } from '@koora/connectors';
 import { prisma, recordActivation } from '@koora/db';
 import { verifyOAuthState } from '@/lib/oauthState';
 import { getImportQueue, IMPORT_JOB_OPTIONS } from '@/lib/queues';
+import { requireManager } from '@/lib/agent/session';
 
 export async function GET(request: NextRequest) {
+  const manager = await requireManager();
+  if (manager instanceof NextResponse) return manager;
+
   const { userId: clerkId } = await auth();
   if (!clerkId) return NextResponse.redirect(new URL('/sign-in', request.url));
 

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { MetricSourceError, describeMetricSource, metricSourceRequestSchema } from '@koora/analytics';
+import { MetricSourceError, accessForRole, describeMetricSource, metricSourceRequestSchema } from '@koora/analytics';
 import { requireOrgUser } from '@/lib/agent/session';
 
 const KPI_METRICS: Record<string, string> = {
@@ -43,7 +43,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: 'This widget has no source to show.' }, { status: 400 });
   }
   try {
-    return NextResponse.json(await describeMetricSource(user.organisationId, parsed.data));
+    return NextResponse.json(await describeMetricSource(user.organisationId, parsed.data, accessForRole(user.role)));
   } catch (err) {
     if (err instanceof MetricSourceError) return NextResponse.json({ error: err.message }, { status: 400 });
     throw err;

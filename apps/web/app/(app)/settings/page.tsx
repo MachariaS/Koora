@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { AUTONOMY_INFO, AUTONOMY_LEVELS, autonomyRank, type AutonomyLevel } from '@koora/agent/autonomy';
 import { DimensionsSection } from '@/components/settings/DimensionsSection';
+import { TeamSection } from '@/components/settings/TeamSection';
 
 interface AutonomyState {
   level: AutonomyLevel;
@@ -160,6 +161,8 @@ export default function SettingsPage() {
           </div>
         </section>
       )}
+
+      <TeamSection onError={setError} />
 
       <DigestSection onError={setError} />
 

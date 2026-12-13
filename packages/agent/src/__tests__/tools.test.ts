@@ -58,7 +58,9 @@ describe.skipIf(!hasTestDatabase)('agent tools', () => {
 
   it('describe_fields and list_metrics describe structure, not people', async () => {
     const fields = (await tool(makeCtx(orgId), 'describe_fields')({ model: 'offer' })) as unknown as Array<{ key: string }>;
-    expect(fields.map((f) => f.key)).toContain('offer.baseSalary');
+    expect(fields.map((f) => f.key)).toContain('offer.extendedAt');
+    // Salary is restricted (F3.6): the agent never sees it.
+    expect(fields.map((f) => f.key)).not.toContain('offer.baseSalary');
     expect(fields.every((f) => f.key.startsWith('offer.'))).toBe(true);
     const metrics = (await tool(makeCtx(orgId), 'list_metrics')()) as unknown as {
       presetMetrics: Array<{ metricKey: string; formula?: string }>;
@@ -66,6 +68,11 @@ describe.skipIf(!hasTestDatabase)('agent tools', () => {
     expect(JSON.stringify(metrics)).not.toContain('E One');
     // Every preset says how it is worked out, ratios included (F3.4).
     expect(metrics.presetMetrics.find((m) => m.metricKey === 'attrition-rate-12m')?.formula).toMatch(/divided by/);
+    expect(metrics.presetMetrics.map((m) => m.metricKey)).not.toContain('avg-accepted-offer-salary');
+    // Nor can it run a restricted field directly.
+    await expect(
+      tool(makeCtx(orgId), 'run_metric')({ metricConfig: { field: 'offer.baseSalary', aggregation: 'average' } }),
+    ).rejects.toThrow(/restricted/);
   });
 
   it('adds, updates, reorders and removes widgets on the working layout', async () => {

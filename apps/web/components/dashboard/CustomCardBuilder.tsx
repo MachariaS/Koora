@@ -251,12 +251,21 @@ export function CustomCardBuilder({ widget, onApply, onClose }: Props) {
     let cancelled = false;
     fetch('/api/metric-fields')
       .then((res) =>
-        res.ok ? (res.json() as Promise<{ fields: FieldRegistry; builtinDimensions?: Record<string, MetricField['dimension']> }>) : null,
+        res.ok
+          ? (res.json() as Promise<{
+              fields: FieldRegistry;
+              builtinDimensions?: Record<string, MetricField['dimension']>;
+              canSeeRestricted?: boolean;
+            }>)
+          : null,
       )
       .then((data) => {
         if (cancelled || !data) return;
+        // Restricted fields (F3.6) are only offered to Owners and Admins.
         const builtin = Object.fromEntries(
-          Object.entries(CLIENT_METRIC_FIELDS).map(([k, f]) => [k, data.builtinDimensions?.[k] ? { ...f, dimension: data.builtinDimensions[k] } : f]),
+          Object.entries(CLIENT_METRIC_FIELDS)
+            .filter(([, f]) => data.canSeeRestricted || !f.restricted)
+            .map(([k, f]) => [k, data.builtinDimensions?.[k] ? { ...f, dimension: data.builtinDimensions[k] } : f]),
         );
         setFields({ ...builtin, ...data.fields });
       })

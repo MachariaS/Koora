@@ -15,7 +15,12 @@ vi.mock('@koora/db', async () => ({
 vi.mock('@koora/agent', () => ({ VersionError: class extends Error {} }));
 vi.mock('@koora/analytics', async () => {
   const actual = await vi.importActual<typeof import('@koora/analytics')>('@koora/analytics');
-  return { ...analytics, MetricSourceError: actual.MetricSourceError, metricSourceRequestSchema: actual.metricSourceRequestSchema };
+  return {
+    ...analytics,
+    MetricSourceError: actual.MetricSourceError,
+    metricSourceRequestSchema: actual.metricSourceRequestSchema,
+    accessForRole: actual.accessForRole,
+  };
 });
 
 import { GET } from '../route';

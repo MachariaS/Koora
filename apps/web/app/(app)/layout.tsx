@@ -2,6 +2,7 @@ import { auth, currentUser } from '@clerk/nextjs/server';
 import { redirect } from 'next/navigation';
 import { Nav } from '@/components/nav';
 import { prisma, recordActivation } from '@koora/db';
+import { acceptInvite } from '@koora/agent';
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const { userId } = await auth();
@@ -40,6 +41,15 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       }
     }
 
+    // An invite to a verified email address joins its organisation (F3.6).
+    if (!user.organisationId) {
+      const verified = (clerkUser?.emailAddresses ?? [])
+        .filter((e) => e.verification?.status === 'verified')
+        .map((e) => e.emailAddress);
+      const joined = await acceptInvite(user.id, verified);
+      if (joined) user = { ...user, organisationId: joined };
+    }
+
     // Every user needs a home organisation to own data sources, employees, etc.
     // New signups (and accounts created before this flow existed) get one created here.
     if (!user.organisationId) {
@@ -53,7 +63,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         if ((e as { code?: string }).code !== 'P2002') throw e;
         org = await prisma.organisation.findUniqueOrThrow({ where: { slug } });
       }
-      await prisma.user.update({ where: { id: user.id }, data: { organisationId: org.id, role: 'OWNER' } });
+      // Conditional, so an invite accepted by a request at the same moment is not overwritten.
+      await prisma.user.updateMany({ where: { id: user.id, organisationId: null }, data: { organisationId: org.id, role: 'OWNER' } });
       await recordActivation(prisma, org.id, 'SIGNED_UP', org.createdAt);
     }
   }

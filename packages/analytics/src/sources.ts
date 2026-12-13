@@ -14,6 +14,10 @@ import {
   type MetricConfig,
   type MetricFilter,
   type MetricModel,
+  MEMBER_ACCESS,
+  RESTRICTED_FIELD_ERROR,
+  restrictedFieldsUsed,
+  type MetricAccess,
 } from './metrics';
 
 // ── Metric source description ────────────────────────────────────────────────
@@ -361,7 +365,11 @@ async function sourceRows(organisationId: string, models: MetricModel[]): Promis
 }
 
 /** Describes where a dashboard number comes from, scoped to one organisation. */
-export async function describeMetricSource(organisationId: string, request: MetricSourceRequest): Promise<MetricSource> {
+export async function describeMetricSource(
+  organisationId: string,
+  request: MetricSourceRequest,
+  access: MetricAccess = MEMBER_ACCESS,
+): Promise<MetricSource> {
   let described: BuiltinDescription;
   let fields: MetricFieldRegistry = METRIC_FIELDS;
 
@@ -381,6 +389,9 @@ export async function describeMetricSource(organisationId: string, request: Metr
     fields = await getMetricFields(organisationId);
     const checked = validateMetricConfig(raw, fields);
     if (!checked.ok) throw new MetricSourceError(checked.error);
+    if (!access.restricted && restrictedFieldsUsed(checked.config, fields).length) {
+      throw new MetricSourceError(RESTRICTED_FIELD_ERROR);
+    }
     described = {
       title: title ?? 'Custom metric',
       ...describeMetricConfig(checked.config, fields),

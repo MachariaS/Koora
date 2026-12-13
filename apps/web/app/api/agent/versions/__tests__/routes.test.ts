@@ -81,7 +81,13 @@ describe('agent version routes', () => {
       versionId: 'v1',
       itemIds: ['add:a'],
       layoutId: 'l1',
+      canManage: false,
     });
+
+    // Owners and Admins may approve metrics and scheduled reports too (F3.6).
+    db.user.findUnique.mockResolvedValue({ id: 'u1', organisationId: 'org1', role: 'ADMIN' });
+    await apply(req('/api/agent/versions/v1/apply', { itemIds: ['add:a'], layoutId: 'l1' }), params);
+    expect(agent.applyVersion).toHaveBeenLastCalledWith(expect.objectContaining({ canManage: true }));
   });
 
   it('validates the apply body', async () => {

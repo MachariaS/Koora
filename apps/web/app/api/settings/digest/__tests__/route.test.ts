@@ -32,7 +32,7 @@ const put = (body: unknown) =>
 
 beforeEach(() => {
   vi.clearAllMocks();
-  db.user.findUnique.mockResolvedValue({ id: 'u1', organisationId: 'org1', role: 'MEMBER' });
+  db.user.findUnique.mockResolvedValue({ id: 'u1', organisationId: 'org1', role: 'OWNER' });
 });
 
 describe('digest settings routes', () => {
@@ -62,5 +62,12 @@ describe('digest settings routes', () => {
     db.user.findUnique.mockResolvedValue(null);
     expect((await GET()).status).toBeGreaterThanOrEqual(400);
     expect(agent.getDigestSettings).not.toHaveBeenCalled();
+  });
+});
+
+describe('digest roles (F3.6)', () => {
+  it('refuses Members a change', async () => {
+    db.user.findUnique.mockResolvedValue({ id: 'u2', organisationId: 'org1', role: 'MEMBER' });
+    expect((await PUT(put({ enabled: true, dayOfWeek: 1, hour: 6, recipients: ['a@b.co'] }))).status).toBe(403);
   });
 });

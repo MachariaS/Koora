@@ -34,7 +34,7 @@ const patch = (body: unknown) =>
 
 beforeEach(() => {
   vi.clearAllMocks();
-  db.user.findUnique.mockResolvedValue({ id: 'u1', organisationId: 'org1', role: 'MEMBER' });
+  db.user.findUnique.mockResolvedValue({ id: 'u1', organisationId: 'org1', role: 'OWNER' });
 });
 
 describe('metric registry routes', () => {
@@ -61,5 +61,12 @@ describe('metric registry routes', () => {
   it('needs a signed-in organisation member', async () => {
     db.user.findUnique.mockResolvedValue(null);
     expect((await GET(new NextRequest('http://localhost/api/metrics'))).status).toBe(400);
+  });
+});
+
+describe('metric registry roles (F3.6)', () => {
+  it('refuses Members a change', async () => {
+    db.user.findUnique.mockResolvedValue({ id: 'u2', organisationId: 'org1', role: 'MEMBER' });
+    expect((await PATCH(patch({ archived: true }), params)).status).toBe(403);
   });
 });

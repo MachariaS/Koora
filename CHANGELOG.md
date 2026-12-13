@@ -7,6 +7,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ## [Unreleased]
 
 ### Security
+- Every change to connectors, imports, data source settings, shared dimensions, metrics and the
+  digest now needs an Owner or Admin (F3.6).
 - Confirming an import's column mappings now only changes mappings of that import's own source.
 - Connector credentials (Google OAuth tokens, Greenhouse and Airtable API keys) are encrypted at
   rest with AES-256-GCM, bound to the organisation, with versioned keys for rotation
@@ -22,6 +24,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Privacy policy: Gemini row and AI section updated to describe the redaction.
 
 ### Added
+- Team invites and roles (F3.6). Owners and Admins invite people by email from Settings → Team
+  as Owner, Admin or Member, change roles and remove people, each with undo. Invitees join when
+  they first sign in with that email address. Members use dashboards, Ask Koora and the agent but
+  cannot change data sources, imports, shared dimensions, metrics or the digest.
+- Restricted fields (F3.6). Offer salary is visible only to Owners and Admins, and they can
+  restrict any custom field or dataset column too. Members cannot build or read a card that uses
+  one, and the AI never sees them.
 - Shared dimensions (F3.3). Say which column of each dataset is the department, location, month,
   employee ID or manager, and break cards down by it across datasets, for example visits per
   clinician by location. Imports suggest these from column names; Settings → Shared dimensions

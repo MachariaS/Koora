@@ -191,6 +191,8 @@ export interface ApplyParams {
   versionId: string;
   /** Items to apply; all pending items when omitted. */
   itemIds?: string[];
+  /** False for Members (F3.6): registry metrics and the organisation's digest need an Owner or Admin. */
+  canManage?: boolean;
   /** The dashboard to apply to when the version has none (a dashboard not saved yet). */
   layoutId?: string | null;
   /** The canvas's widgets, used as the base when ahead of the last autosave. */
@@ -216,6 +218,9 @@ export async function applyVersion(params: ApplyParams): Promise<ApplyResult> {
   if (wanted.length === 0) throw new VersionError('Choose at least one change.');
 
   const items = itemsOf(version).filter((i) => wanted.includes(i.id));
+  if (params.canManage === false && items.some((i) => !isLayoutItem(i))) {
+    throw new VersionError('Only Owners and Admins can approve metrics and scheduled reports. Apply the dashboard changes on their own.', 403);
+  }
 
   // Resolve the dashboard: the version's own, the caller's (first save), or a new one.
   let layout;
@@ -294,6 +299,8 @@ export interface UndoParams {
   widgets?: WidgetInstance[];
   /** The dashboard on the canvas, so its unsaved widgets are only used for that dashboard. */
   layoutId?: string | null;
+  /** False for Members (F3.6), who cannot undo approved metrics or reports. */
+  canManage?: boolean;
 }
 
 /**
@@ -308,6 +315,9 @@ export async function undoVersion(params: UndoParams): Promise<ApplyResult> {
   }
   const layout = await loadLayout(organisationId, version.layoutId);
   const applied = itemsOf(version).filter((i) => version.appliedItemIds.includes(i.id));
+  if (params.canManage === false && applied.some((i) => !isLayoutItem(i))) {
+    throw new VersionError('Only Owners and Admins can undo approved metrics and scheduled reports.', 403);
+  }
 
   const base =
     params.widgets && params.layoutId === layout.id ? { widgets: params.widgets } : parseLayout(layout.layoutConfig);

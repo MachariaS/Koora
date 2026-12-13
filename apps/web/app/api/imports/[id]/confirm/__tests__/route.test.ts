@@ -16,6 +16,7 @@ vi.mock('@koora/db', async () => {
   const fields = await vi.importActual<typeof import('@koora/db/src/customFields')>('@koora/db/src/customFields');
   return { ...fields, prisma: db };
 });
+vi.mock('@koora/agent', () => ({ VersionError: class extends Error {}, TeamError: class extends Error {} }));
 vi.mock('@/lib/queues', () => ({ getImportQueue: () => queue, IMPORT_JOB_OPTIONS: {} }));
 
 import { POST } from '../route';
@@ -41,7 +42,7 @@ const row = (id: string, sourceField: string, extra: object = {}) => ({
 
 beforeEach(() => {
   vi.clearAllMocks();
-  db.user.findUnique.mockResolvedValue({ organisationId: 'org1' });
+  db.user.findUnique.mockResolvedValue({ id: 'u1', organisationId: 'org1', role: 'OWNER' });
   db.importRun.findUnique.mockResolvedValue({ id: 'run1', dataSourceId: 'ds1', dataSource: { organisationId: 'org1' } });
   db.fieldMapping.update.mockImplementation((args: unknown) => args);
   db.$transaction.mockImplementation(async (ops: unknown[]) => ops);

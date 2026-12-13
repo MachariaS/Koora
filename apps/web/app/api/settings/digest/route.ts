@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { getDigestSettings, saveDigestSettings } from '@koora/agent';
 import { parseBody } from '@/lib/validation';
-import { requireOrgUser, versionErrorResponse } from '@/lib/agent/session';
+import { requireOrgUser, versionErrorResponse, requireManager } from '@/lib/agent/session';
 
 const putSchema = z
   .object({
@@ -26,7 +26,7 @@ export async function GET() {
 
 /** Turns the digest on or off, and sets its day, hour and recipients. */
 export async function PUT(request: NextRequest) {
-  const user = await requireOrgUser();
+  const user = await requireManager();
   if (user instanceof NextResponse) return user;
   const parsed = await parseBody(request, putSchema);
   if ('error' in parsed) return parsed.error;

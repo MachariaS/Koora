@@ -86,7 +86,7 @@ export const METRIC_FIELDS: Record<string, MetricField> = withBuiltinDimensions(
   'application.source': { label: 'Source', model: 'application', column: 'source', type: 'string', aggregations: [], groupable: true, filterable: true },
 
   'offer.count': { label: 'Offer count', model: 'offer', column: null, type: 'number', aggregations: ['count', 'rate'], groupable: false, filterable: false, format: 'number' },
-  'offer.baseSalary': { label: 'Offer base salary', model: 'offer', column: 'baseSalary', type: 'number', aggregations: ['sum', 'average', 'min', 'max'], groupable: false, filterable: true, format: 'currency' },
+  'offer.baseSalary': { label: 'Offer base salary', model: 'offer', column: 'baseSalary', type: 'number', aggregations: ['sum', 'average', 'min', 'max'], groupable: false, filterable: true, format: 'currency', restricted: true },
   'offer.status': { label: 'Offer status', model: 'offer', column: 'status', type: 'enum', aggregations: [], groupable: true, filterable: true, enumValues: ['PENDING', 'ACCEPTED', 'DECLINED', 'RESCINDED'] },
   'offer.extendedAt': { label: 'Offer extended date', model: 'offer', column: 'extendedAt', type: 'date', aggregations: [], groupable: false, filterable: true },
 }));
@@ -844,15 +844,56 @@ export function fieldsUsedBy(config: MetricConfig): string[] {
   ];
 }
 
+// ── Restricted fields (F3.6) ────────────────────────────────────────────────
+// A restricted field (salary, or a custom field an Owner or Admin marks) is
+// visible only to Owners and Admins. The engine refuses a config that reads
+// one unless the caller has full access; the AI never gets full access.
+
+export interface MetricAccess {
+  /** Whether restricted fields may be read. */
+  restricted: boolean;
+}
+
+/** Owners and Admins. */
+export const FULL_ACCESS: MetricAccess = { restricted: true };
+/** Members, the AI and anything sent to the whole organisation. The default. */
+export const MEMBER_ACCESS: MetricAccess = { restricted: false };
+
+export function accessForRole(role: string | null | undefined): MetricAccess {
+  return role === 'OWNER' || role === 'ADMIN' ? FULL_ACCESS : MEMBER_ACCESS;
+}
+
+export const RESTRICTED_FIELD_ERROR = 'This metric uses a restricted field. Only Owners and Admins can see it.';
+
+/** The registry without the fields the caller may not read. Pure. */
+export function visibleFields(fields: MetricFieldRegistry, access: MetricAccess): MetricFieldRegistry {
+  if (access.restricted) return fields;
+  return Object.fromEntries(Object.entries(fields).filter(([, f]) => !f.restricted));
+}
+
+/** Restricted fields a validated config reads, including those behind a shared dimension. Pure. */
+export function restrictedFieldsUsed(config: MetricConfig, fields: MetricFieldRegistry): string[] {
+  const keys = new Set(fieldsUsedBy(config));
+  if (config.dimension) {
+    const models = [fields[config.field]?.model, config.denominator ? fields[config.denominator.field]?.model : undefined];
+    for (const m of models) {
+      const key = m ? dimensionFieldFor(m, config.dimension, fields) : null;
+      if (key) keys.add(key);
+    }
+  }
+  return [...keys].filter((k) => fields[k]?.restricted);
+}
+
 /**
  * Runs a metric for one organisation. Pass `fields` when the caller already
  * loaded the organisation's registry; otherwise it is loaded here only when
- * the config names a custom field.
+ * the config names a custom field. Restricted fields need `access` FULL_ACCESS.
  */
 export async function executeMetric(
   organisationId: string,
   rawConfig: unknown,
   fields?: MetricFieldRegistry,
+  access: MetricAccess = MEMBER_ACCESS,
 ): Promise<MetricResult> {
   let registry = fields;
   if (!registry) {
@@ -864,6 +905,7 @@ export async function executeMetric(
   }
   const checked = validateMetricConfig(rawConfig, registry);
   if (!checked.ok) return errorResult(checked.error);
+  if (!access.restricted && restrictedFieldsUsed(checked.config, registry).length) return errorResult(RESTRICTED_FIELD_ERROR);
   const canonical = checked.config.dimension ? await loadCanonicaliser(organisationId, checked.config.dimension) : undefined;
   if (checked.config.aggregation === 'ratio') return runRatio(organisationId, checked.config, registry, canonical);
   return runSimple(organisationId, checked.config, checked.field, registry, canonical);

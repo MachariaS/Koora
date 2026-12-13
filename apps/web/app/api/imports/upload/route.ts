@@ -4,6 +4,7 @@ import { extname } from 'path';
 import { prisma, recordActivation } from '@koora/db';
 import { saveImportFile } from '@koora/storage';
 import { getImportQueue, IMPORT_JOB_OPTIONS } from '@/lib/queues';
+import { requireManager } from '@/lib/agent/session';
 
 // Vercel rejects request bodies over 4.5 MB before they reach this route, so
 // cap below that. Larger files need direct-to-bucket (presigned) uploads.
@@ -11,6 +12,9 @@ const MAX_BYTES = 4 * 1024 * 1024; // 4 MB
 const ALLOWED_EXT = new Set(['.csv', '.xlsx']);
 
 export async function POST(request: NextRequest) {
+  const manager = await requireManager();
+  if (manager instanceof NextResponse) return manager;
+
   const { userId } = await auth();
   if (!userId) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });

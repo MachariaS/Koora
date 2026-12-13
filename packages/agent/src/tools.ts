@@ -9,6 +9,7 @@ import { prisma } from '@koora/db';
 import {
   describeMetricConfig,
   getMetricFields,
+  restrictedFieldsUsed,
   CUSTOM_CARD_PRESETS,
   executeMetric,
   metricConfigSchema,
@@ -250,7 +251,10 @@ export function buildTools(ctx: AgentContext): LoopTool[] {
             supportsDateRange: Boolean(d.configSchema.dateRange),
             defaultSize: d.defaultSize,
           })),
-          presetMetrics: Object.entries(CUSTOM_CARD_PRESETS).map(([key, p]) => ({ metricKey: key, name: p.label, formula: formula(p.config) })),
+          // Presets that read a restricted field (F3.6) are left out: the agent cannot run them.
+          presetMetrics: Object.entries(CUSTOM_CARD_PRESETS)
+            .filter(([, p]) => !restrictedFieldsUsed(p.config, fields).length)
+            .map(([key, p]) => ({ metricKey: key, name: p.label, formula: formula(p.config) })),
           approvedMetrics: ctx.orgMetrics.map((m) => ({ metricKey: m.key, name: m.name, description: m.description, formula: formula(m.config) })),
         };
       },

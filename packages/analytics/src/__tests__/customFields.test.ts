@@ -5,6 +5,8 @@ import {
   METRIC_FIELDS,
   describeMetricConfig,
   executeMetric,
+  FULL_ACCESS,
+  RESTRICTED_FIELD_ERROR,
   fieldsFromDefinitions,
   getMetricFields,
   validateMetricConfig,
@@ -170,5 +172,21 @@ describe.skipIf(!hasTestDatabase)('metrics on custom fields', () => {
   it('rejects a custom field the organisation does not have', async () => {
     const result = await executeMetric(orgId, { field: 'employee.attr.salary_band', aggregation: 'count' });
     expect(result.error).toMatch(/Unknown field/);
+  });
+
+  it('keeps a restricted custom field from members, in that organisation only (F3.6)', async () => {
+    await prisma.fieldDefinition.updateMany({ where: { organisationId: orgId, key: 'bonus' }, data: { restricted: true } });
+    try {
+      const config = { field: 'employee.attr.bonus', aggregation: 'max' };
+      expect((await executeMetric(orgId, config)).error).toBe(RESTRICTED_FIELD_ERROR);
+      expect((await executeMetric(orgId, config, undefined, FULL_ACCESS)).value).toBe(300);
+      // As a breakdown the field is refused too.
+      const grouped = await executeMetric(orgId, { field: 'employee.count', aggregation: 'count', filters: [{ field: 'employee.attr.bonus', operator: 'greater_than', value: 0 }] });
+      expect(grouped.error).toBe(RESTRICTED_FIELD_ERROR);
+      // The other organisation's field of the same key is not restricted.
+      expect((await executeMetric(otherOrgId, config)).value).toBe(9999);
+    } finally {
+      await prisma.fieldDefinition.updateMany({ where: { organisationId: orgId, key: 'bonus' }, data: { restricted: false } });
+    }
   });
 });

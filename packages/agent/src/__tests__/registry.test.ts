@@ -67,6 +67,10 @@ describe.skipIf(!hasTestDatabase)('metric registry', () => {
     expect(version.items[0]!.applicable).toBe(true);
     expect(await loadApprovedMetrics(orgId)).toEqual([]);
 
+    // Members cannot approve it (F3.6).
+    await expect(applyVersion({ organisationId: orgId, userId, versionId: version.id, canManage: false })).rejects.toMatchObject({ status: 403 });
+    expect(await loadApprovedMetrics(orgId)).toEqual([]);
+
     await applyVersion({ organisationId: orgId, userId, versionId: version.id });
     const approved = await loadApprovedMetrics(orgId);
     expect(approved).toEqual([
@@ -75,6 +79,7 @@ describe.skipIf(!hasTestDatabase)('metric registry', () => {
     const [row] = await listOrgMetrics(orgId);
     expect(row).toMatchObject({ versionId: version.id, archived: false, fieldsUsed: ['employee.count', 'employee.startDate'] });
 
+    await expect(undoVersion({ organisationId: orgId, userId, versionId: version.id, canManage: false })).rejects.toMatchObject({ status: 403 });
     await undoVersion({ organisationId: orgId, userId, versionId: version.id });
     expect(await loadApprovedMetrics(orgId)).toEqual([]);
     expect(await listOrgMetrics(orgId, { includeArchived: true })).toEqual([expect.objectContaining({ archived: true })]);

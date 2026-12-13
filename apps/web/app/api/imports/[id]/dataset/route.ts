@@ -13,6 +13,7 @@ import {
 } from '@koora/db';
 import { getImportQueue, IMPORT_JOB_OPTIONS } from '@/lib/queues';
 import { datasetImportSchema, parseBody } from '@/lib/validation';
+import { requireManager } from '@/lib/agent/session';
 
 interface Metadata {
   columns?: string[];
@@ -27,6 +28,9 @@ interface Metadata {
  * saves the chosen columns on the import run and queues the import.
  */
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const manager = await requireManager();
+  if (manager instanceof NextResponse) return manager;
+
   const { userId } = await auth();
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 

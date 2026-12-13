@@ -50,7 +50,7 @@ const del = (path: string) => new NextRequest(`http://localhost/api/dimensions/$
 beforeEach(() => {
   vi.clearAllMocks();
   authed.userId = 'clerk_1';
-  db.user.findUnique.mockResolvedValue({ id: 'u1', organisationId: 'org1', role: 'MEMBER' });
+  db.user.findUnique.mockResolvedValue({ id: 'u1', organisationId: 'org1', role: 'OWNER' });
 });
 
 describe('shared dimension routes (F3.3)', () => {
@@ -103,5 +103,15 @@ describe('shared dimension routes (F3.3)', () => {
     analytics.removeDimensionAlias.mockRejectedValue(new DimensionError('Alias not found.', 404));
     expect((await removeAlias(del('aliases/x1'), params)).status).toBe(404);
     expect(analytics.removeDimensionAlias).toHaveBeenCalledWith('org1', 'x1');
+  });
+});
+
+describe('shared dimension roles (F3.6)', () => {
+  it('lets Members read but not change', async () => {
+    db.user.findUnique.mockResolvedValue({ id: 'u2', organisationId: 'org1', role: 'MEMBER' });
+    expect((await POST(post({ kind: 'alias', dimension: 'location', alias: 'NYC', canonical: 'New York' }))).status).toBe(403);
+    expect((await unlink(new NextRequest('http://localhost/x', { method: 'DELETE' }), params)).status).toBe(403);
+    expect((await removeAlias(new NextRequest('http://localhost/x', { method: 'DELETE' }), params)).status).toBe(403);
+    expect(analytics.addDimensionAlias).not.toHaveBeenCalled();
   });
 });

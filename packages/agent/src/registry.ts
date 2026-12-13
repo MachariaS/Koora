@@ -8,6 +8,7 @@ import type { OrgMetric, Prisma } from '@prisma/client';
 import {
   describeMetricConfig,
   getMetricFields,
+  restrictedFieldsUsed,
   validateMetricConfig,
   type MetricConfig,
   type MetricFieldRegistry,
@@ -54,7 +55,7 @@ function toView(row: OrgMetric, fields: MetricFieldRegistry): OrgMetricView {
   };
 }
 
-/** Metrics the organisation approved and has not archived; the agent sees these. */
+/** Metrics the organisation approved and has not archived, without restricted fields; the agent and digest see these. */
 export async function loadApprovedMetrics(organisationId: string): Promise<ApprovedMetric[]> {
   const rows = await prisma.orgMetric.findMany({
     where: { organisationId, archivedAt: null },
@@ -65,7 +66,9 @@ export async function loadApprovedMetrics(organisationId: string): Promise<Appro
   const fields = await getMetricFields(organisationId);
   return rows.flatMap((r) => {
     const checked = validateMetricConfig(r.config, fields);
-    return checked.ok ? [{ key: r.key, name: r.name, description: r.description, config: checked.config }] : [];
+    // Restricted fields (F3.6) stay with Owners and Admins: never the AI or the digest.
+    if (!checked.ok || restrictedFieldsUsed(checked.config, fields).length) return [];
+    return [{ key: r.key, name: r.name, description: r.description, config: checked.config }];
   });
 }
 

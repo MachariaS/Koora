@@ -42,7 +42,7 @@ const body = (extra: object = {}) => ({ name: 'Clinic visits', timeColumn: 'Mont
 beforeEach(() => {
   vi.clearAllMocks();
   authed.userId = 'clerk_1';
-  db.user.findUnique.mockResolvedValue({ organisationId: 'org1' });
+  db.user.findUnique.mockResolvedValue({ id: 'u1', organisationId: 'org1', role: 'ADMIN' });
   db.importRun.findUnique.mockResolvedValue({
     id: 'run1',
     status: 'MAPPED_PENDING',
@@ -136,7 +136,7 @@ describe('POST /api/imports/[id]/dataset', () => {
   });
 
   it("returns 404 for another organisation's import", async () => {
-    db.user.findUnique.mockResolvedValue({ organisationId: 'org2' });
+    db.user.findUnique.mockResolvedValue({ id: 'u2', organisationId: 'org2', role: 'OWNER' });
     expect((await POST(post(body()), params)).status).toBe(404);
     expect(db.dataset.create).not.toHaveBeenCalled();
   });
