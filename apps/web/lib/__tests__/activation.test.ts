@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatDuration, isPlatformAdmin, median, summariseActivation, type OrgActivation } from '../activation';
+import { formatDuration, median, summariseActivation, type OrgActivation } from '../activation';
 
 const HOUR = 3_600_000;
 const t0 = new Date('2026-12-01T00:00:00Z').getTime();
@@ -53,20 +53,6 @@ describe('summariseActivation', () => {
     expect(summary.organisations).toBe(0);
     expect(summary.medianMsToFirstDashboard).toBeNull();
     expect(summary.steps[1]).toMatchObject({ reached: 0, conversion: 0, droppedOff: 0 });
-  });
-});
-
-describe('isPlatformAdmin', () => {
-  const list = ' Admin@Example.com, ops@example.com ,';
-  it('matches listed emails, ignoring case and spaces', () => {
-    expect(isPlatformAdmin('admin@example.com', list)).toBe(true);
-    expect(isPlatformAdmin('OPS@example.com', list)).toBe(true);
-  });
-  it('refuses everyone else, and everyone when the list is unset', () => {
-    expect(isPlatformAdmin('someone@example.com', list)).toBe(false);
-    expect(isPlatformAdmin(null, list)).toBe(false);
-    expect(isPlatformAdmin('admin@example.com', undefined)).toBe(false);
-    expect(isPlatformAdmin('admin@example.com', '')).toBe(false);
   });
 });
 

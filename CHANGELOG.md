@@ -32,6 +32,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Privacy policy: Gemini row and AI section updated to describe the redaction.
 
 ### Added
+- Platform roles for Koora staff (O4): Support and Super admin, separate from organisation
+  roles, set only by a seed script or a super admin, and always needing two-step verification.
+  The activation page now uses them instead of an email list.
 - Roles, invites and ownership (O3). A new Viewer role sees every dashboard but cannot build or
   change them, use Ask Koora or run the agent. The Owner role now moves only by transfer: the Owner
   offers it to an Admin under Settings → Team, the Admin accepts within 7 days, and the old Owner

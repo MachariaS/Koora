@@ -86,16 +86,6 @@ export async function loadActivation(prisma: typeof db): Promise<OrgActivation[]
   }));
 }
 
-/**
- * Platform admins are listed by email in PLATFORM_ADMIN_EMAILS (comma-separated). Emails come
- * from Clerk, which verifies them, so an email match is enough.
- */
-export function isPlatformAdmin(email: string | null | undefined, list = process.env.PLATFORM_ADMIN_EMAILS): boolean {
-  if (!email || !list) return false;
-  const admins = list.split(',').map((e) => e.trim().toLowerCase()).filter(Boolean);
-  return admins.includes(email.trim().toLowerCase());
-}
-
 export function formatDuration(ms: number | null): string {
   if (ms === null) return '—';
   const minutes = ms / 60_000;

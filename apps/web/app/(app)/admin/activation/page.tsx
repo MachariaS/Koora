@@ -1,13 +1,13 @@
-import { auth, currentUser } from '@clerk/nextjs/server';
 import { notFound, redirect } from 'next/navigation';
 import { prisma } from '@koora/db';
 import {
   ACTIVATION_STEPS,
   formatDuration,
-  isPlatformAdmin,
   loadActivation,
   summariseActivation,
 } from '@/lib/activation';
+import { getPlatformAccess } from '@/lib/platform';
+import { TwoFactorRequired } from '@/components/admin/TwoFactorRequired';
 
 export const dynamic = 'force-dynamic';
 
@@ -30,34 +30,14 @@ function percent(value: number | null): string {
 }
 
 /**
- * Activation funnel across every organisation (F1.7). Platform admins only: anyone else gets a
+ * Activation funnel across every organisation (F1.7). Koora staff only (O4): anyone else gets a
  * 404, so the page's existence isn't revealed.
  */
 export default async function ActivationAdminPage() {
-  const { userId: clerkId } = await auth();
-  if (!clerkId) redirect('/sign-in');
-
-  // Check every email Clerk has verified for this person, plus the one stored in Koora, so a
-  // stale or secondary address doesn't lock an admin out.
-  const [user, clerkUser] = await Promise.all([
-    prisma.user.findUnique({ where: { clerkId }, select: { email: true } }),
-    currentUser(),
-  ]);
-  const emails = [
-    user?.email,
-    ...(clerkUser?.emailAddresses ?? [])
-      .filter((e) => e.verification?.status === 'verified')
-      .map((e) => e.emailAddress),
-  ];
-  if (!emails.some((email) => isPlatformAdmin(email))) {
-    // Counts only, never the addresses, so the cause shows in the logs without exposing anyone.
-    const listed = (process.env.PLATFORM_ADMIN_EMAILS ?? '').split(',').filter((e) => e.trim()).length;
-    console.warn(
-      `[admin] activation page refused: ${listed} admin email(s) configured, ` +
-        `${emails.filter(Boolean).length} email(s) checked for this user`,
-    );
-    notFound();
-  }
+  const access = await getPlatformAccess();
+  if (access.decision === 'signed_out') redirect('/sign-in');
+  if (access.decision === 'no_role') notFound();
+  if (access.decision === 'needs_two_factor') return <TwoFactorRequired />;
 
   const orgs = await loadActivation(prisma);
   const summary = summariseActivation(orgs);

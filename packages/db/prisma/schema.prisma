@@ -138,6 +138,13 @@ model Organisation {
   ownerTransferRequestedAt DateTime?
 }
 
+/// Koora staff roles for the admin console (O4). NONE for every customer.
+enum PlatformRole {
+  NONE
+  SUPPORT
+  SUPER_ADMIN
+}
+
 // ── User ──────────────────────────────────────────────────────────────────────
 
 model User {
@@ -146,6 +153,9 @@ model User {
   email          String   @unique
   name           String?
   role           Role     @default(MEMBER)
+  /// Koora staff access to the admin console (O4), separate from any
+  /// organisation role. Set only by the seed script or a super admin.
+  platformRole   PlatformRole @default(NONE)
   organisationId String?
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt

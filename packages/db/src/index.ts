@@ -15,7 +15,7 @@ if (process.env.NODE_ENV !== 'production') {
 }
 
 export { recordActivation } from './activation';
-export type { ActivationStep } from '@prisma/client';
+export type { ActivationStep, PlatformRole } from '@prisma/client';
 export * from './customFields';
 export * from './datasets';
 export * from './dimensions';
