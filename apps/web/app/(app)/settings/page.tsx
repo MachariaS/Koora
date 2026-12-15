@@ -1,12 +1,15 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { Suspense, useCallback, useEffect, useState } from 'react';
+import Link from 'next/link';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { AUTONOMY_INFO, AUTONOMY_LEVELS, autonomyRank, type AutonomyLevel } from '@koora/agent/autonomy';
 import { DimensionsSection } from '@/components/settings/DimensionsSection';
 import { TeamSection } from '@/components/settings/TeamSection';
 import { DeleteOrganisationSection } from '@/components/settings/DeleteOrganisationSection';
 import { BrandingSection } from '@/components/settings/BrandingSection';
 import { AuditLogSection } from '@/components/settings/AuditLogSection';
+import { OrganisationProfileSection } from '@/components/settings/OrganisationProfileSection';
 
 interface AutonomyState {
   level: AutonomyLevel;
@@ -34,6 +37,20 @@ interface LayoutOption {
   name: string;
 }
 
+const TABS = [
+  { key: 'profile', label: 'Profile', managersOnly: false },
+  { key: 'contacts', label: 'Contacts', managersOnly: true },
+  { key: 'preferences', label: 'Preferences', managersOnly: true },
+  { key: 'members', label: 'Members', managersOnly: false },
+  { key: 'data', label: 'Data sources', managersOnly: true },
+  { key: 'agent', label: 'Agent', managersOnly: false },
+  { key: 'billing', label: 'Billing', managersOnly: true },
+  { key: 'security', label: 'Security', managersOnly: true },
+  { key: 'danger', label: 'Danger zone', managersOnly: true },
+] as const;
+
+type TabKey = (typeof TABS)[number]['key'];
+
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
 async function send<T>(url: string, method: string, body?: unknown): Promise<T> {
@@ -53,6 +70,17 @@ function when(task: Pick<Task, 'cadence' | 'dayOfWeek' | 'hour'>): string {
 }
 
 export default function SettingsPage() {
+  return (
+    <Suspense fallback={<div className="h-40 animate-pulse rounded-2xl bg-neutral-900" />}>
+      <SettingsTabs />
+    </Suspense>
+  );
+}
+
+function SettingsTabs() {
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
   const [autonomy, setAutonomy] = useState<AutonomyState | null>(null);
   const [tasks, setTasks] = useState<Task[]>([]);
   const [layouts, setLayouts] = useState<LayoutOption[]>([]);
@@ -104,88 +132,161 @@ export default function SettingsPage() {
   }
 
   const allowed = AUTONOMY_LEVELS.filter((l) => autonomyRank(l) <= autonomyRank(autonomy.orgMax));
+  const visible = TABS.filter((t) => autonomy.canManageOrg || !t.managersOnly);
+  const requested = searchParams.get('tab');
+  const tab: TabKey = visible.find((t) => t.key === requested)?.key ?? 'profile';
+
+  function selectTab(key: TabKey) {
+    setError(null);
+    const params = new URLSearchParams(searchParams.toString());
+    params.set('tab', key);
+    router.replace(`${pathname}?${params.toString()}`, { scroll: false });
+  }
 
   return (
-    <main className="max-w-3xl space-y-10">
+    <main className="max-w-3xl space-y-8">
       <div>
         <h1 className="text-2xl font-bold text-white">Settings</h1>
-        <p className="mt-1 text-sm text-neutral-400">How much the dashboard agent may do on your behalf.</p>
+        <p className="mt-1 text-sm text-neutral-400">Your organisation, its people and what the agent may do.</p>
       </div>
+
+      <nav aria-label="Settings sections" className="-mx-1 flex gap-1 overflow-x-auto border-b border-neutral-800 pb-px">
+        {visible.map((t) => (
+          <button
+            key={t.key}
+            type="button"
+            role="tab"
+            aria-selected={tab === t.key}
+            onClick={() => selectTab(t.key)}
+            className={`shrink-0 border-b-2 px-3 py-2 text-sm transition-colors ${
+              tab === t.key
+                ? `${t.key === 'danger' ? 'border-red-500 text-red-300' : 'border-teal-500 text-white'}`
+                : 'border-transparent text-neutral-400 hover:text-neutral-200'
+            }`}
+          >
+            {t.label}
+          </button>
+        ))}
+      </nav>
+
       {error && (
         <p className="rounded-xl bg-red-500/10 px-4 py-2 text-sm text-red-300 ring-1 ring-red-500/30">{error}</p>
       )}
 
-      <section className="space-y-4">
-        <h2 className="text-lg font-semibold text-white">Agent autonomy</h2>
-        <div className="space-y-2">
-          <LevelOption
-            checked={autonomy.userLevel === null}
-            disabled={saving}
-            onSelect={() => void saveAutonomy({ userLevel: null })}
-            label={`Organisation default (${AUTONOMY_INFO[autonomy.orgDefault].label})`}
-            description="Follow whatever your organisation sets."
-          />
-          {allowed.map((l) => (
-            <LevelOption
-              key={l}
-              checked={autonomy.userLevel === l}
-              disabled={saving}
-              onSelect={() => void saveAutonomy({ userLevel: l })}
-              label={AUTONOMY_INFO[l].label}
-              description={AUTONOMY_INFO[l].description}
-            />
-          ))}
-        </div>
-        <p className="text-xs text-neutral-500">
-          New metrics, removed widgets and anything sent outside Koora always wait for your review, whatever the level.
-          {autonomy.orgMax !== 'SCHEDULED' &&
-            ` Your organisation allows up to ${AUTONOMY_INFO[autonomy.orgMax].label}.`}
-        </p>
-      </section>
+      {(tab === 'profile' || tab === 'contacts' || tab === 'preferences') && (
+        <OrganisationProfileSection key={tab} tab={tab} onError={setError} />
+      )}
+      {tab === 'profile' && <BrandingSection onError={setError} agencyOnly />}
 
-      {autonomy.canManageOrg && (
-        <section className="space-y-4">
-          <h2 className="text-lg font-semibold text-white">Organisation</h2>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <LevelSelect
-              label="Default for members"
-              value={autonomy.orgDefault}
-              options={allowed}
-              disabled={saving}
-              onChange={(v) => void saveAutonomy({ orgDefault: v })}
-            />
-            <LevelSelect
-              label="Maximum anyone may choose"
-              value={autonomy.orgMax}
-              options={[...AUTONOMY_LEVELS]}
-              disabled={saving}
-              onChange={(v) => void saveAutonomy({ orgMax: v })}
-            />
-          </div>
+      {tab === 'members' && <TeamSection onError={setError} />}
+
+      {tab === 'data' && (
+        <>
+          <section className="flex items-center justify-between gap-4 rounded-xl border border-neutral-800 bg-neutral-900/60 p-4">
+            <div>
+              <h2 className="text-base font-semibold text-white">Connected systems</h2>
+              <p className="text-sm text-neutral-400">Connect, sync and map your HR, recruiting and payroll systems.</p>
+            </div>
+            <Link
+              href="/data-sources"
+              className="shrink-0 rounded-lg border border-neutral-700 px-3 py-1.5 text-sm text-neutral-200 hover:border-neutral-600"
+            >
+              Open data sources
+            </Link>
+          </section>
+          <MetricsSection onError={setError} />
+          <DimensionsSection onError={setError} />
+        </>
+      )}
+
+      {tab === 'agent' && (
+        <>
+          <section className="space-y-4">
+            <h2 className="text-lg font-semibold text-white">Agent autonomy</h2>
+            <div className="space-y-2">
+              <LevelOption
+                checked={autonomy.userLevel === null}
+                disabled={saving}
+                onSelect={() => void saveAutonomy({ userLevel: null })}
+                label={`Organisation default (${AUTONOMY_INFO[autonomy.orgDefault].label})`}
+                description="Follow whatever your organisation sets."
+              />
+              {allowed.map((l) => (
+                <LevelOption
+                  key={l}
+                  checked={autonomy.userLevel === l}
+                  disabled={saving}
+                  onSelect={() => void saveAutonomy({ userLevel: l })}
+                  label={AUTONOMY_INFO[l].label}
+                  description={AUTONOMY_INFO[l].description}
+                />
+              ))}
+            </div>
+            <p className="text-xs text-neutral-500">
+              New metrics, removed widgets and anything sent outside Koora always wait for your review, whatever the level.
+              {autonomy.orgMax !== 'SCHEDULED' &&
+                ` Your organisation allows up to ${AUTONOMY_INFO[autonomy.orgMax].label}.`}
+            </p>
+          </section>
+
+          {autonomy.canManageOrg && (
+            <section className="space-y-4">
+              <h2 className="text-lg font-semibold text-white">Organisation limits</h2>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <LevelSelect
+                  label="Default for members"
+                  value={autonomy.orgDefault}
+                  options={allowed}
+                  disabled={saving}
+                  onChange={(v) => void saveAutonomy({ orgDefault: v })}
+                />
+                <LevelSelect
+                  label="Maximum anyone may choose"
+                  value={autonomy.orgMax}
+                  options={[...AUTONOMY_LEVELS]}
+                  disabled={saving}
+                  onChange={(v) => void saveAutonomy({ orgMax: v })}
+                />
+              </div>
+            </section>
+          )}
+
+          <DigestSection onError={setError} />
+
+          <TasksSection
+            enabled={autonomy.level === 'SCHEDULED'}
+            tasks={tasks}
+            layouts={layouts}
+            onChange={setTasks}
+            onError={setError}
+          />
+        </>
+      )}
+
+      {tab === 'billing' && (
+        <section className="space-y-2 rounded-xl border border-dashed border-neutral-800 p-6">
+          <h2 className="text-lg font-semibold text-white">Billing</h2>
+          <p className="text-sm text-neutral-400">
+            Plans and invoices will appear here. During the pilot there is nothing to pay; write to us from Help if you
+            need an invoice or a quote.
+          </p>
         </section>
       )}
 
-      <TeamSection onError={setError} />
+      {tab === 'security' && <AuditLogSection />}
 
-      <DigestSection onError={setError} />
-
-      <BrandingSection onError={setError} />
-
-      <MetricsSection onError={setError} />
-
-      <DimensionsSection onError={setError} />
-
-      <TasksSection
-        enabled={autonomy.level === 'SCHEDULED'}
-        tasks={tasks}
-        layouts={layouts}
-        onChange={setTasks}
-        onError={setError}
-      />
-
-      {autonomy.canManageOrg && <AuditLogSection />}
-
-      <DeleteOrganisationSection />
+      {tab === 'danger' && (
+        <>
+          <p className="text-sm text-neutral-400">
+            To hand the organisation to someone else, use Transfer ownership on the{' '}
+            <button type="button" className="text-teal-300 underline-offset-2 hover:underline" onClick={() => selectTab('members')}>
+              Members
+            </button>{' '}
+            tab.
+          </p>
+          <DeleteOrganisationSection />
+        </>
+      )}
     </main>
   );
 }

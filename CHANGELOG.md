@@ -32,6 +32,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Privacy policy: Gemini row and AI section updated to describe the redaction.
 
 ### Added
+- Organisation settings in tabs (O2): Profile, Contacts, Preferences, Members, Data sources,
+  Agent, Billing, Security and Danger zone. Owners and Admins edit the organisation's details,
+  with undo; Members and Viewers see the profile read-only.
 - Sign-up wizard (O1). New organisations name themselves and add their contacts, settings,
   systems and goals in five steps (only the name is required), can fill in the name, logo and
   industry from their website, start with a dashboard that matches their goals, and invite

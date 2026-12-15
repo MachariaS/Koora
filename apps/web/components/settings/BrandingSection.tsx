@@ -14,7 +14,14 @@ interface Branding {
  * of the client organisations it manages, and which clients those are.
  * Owners and Admins can change it; undo puts the previous logo back.
  */
-export function BrandingSection({ onError }: { onError: (message: string | null) => void }) {
+export function BrandingSection({
+  onError,
+  agencyOnly = false,
+}: {
+  onError: (message: string | null) => void;
+  /** Show nothing unless the organisation manages clients or is managed (O2: the logo itself is edited in Profile). */
+  agencyOnly?: boolean;
+}) {
   const [data, setData] = useState<Branding | null>(null);
   const [canEdit, setCanEdit] = useState(false);
   const [logo, setLogo] = useState('');
@@ -55,6 +62,7 @@ export function BrandingSection({ onError }: { onError: (message: string | null)
   }
 
   if (!data) return null;
+  if (agencyOnly && data.clients.length === 0 && !data.managedBy) return null;
   const trimmed = logo.trim();
   const changed = trimmed !== (data.brandLogoUrl ?? '');
 
