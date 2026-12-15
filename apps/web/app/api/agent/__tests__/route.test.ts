@@ -1,7 +1,7 @@
 import { NextRequest } from 'next/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { db, runAgent, proposeVersion, applyVersion, getAutonomy } = vi.hoisted(() => ({
+const { db, runAgent, proposeVersion, applyVersion, getAutonomy, isFeatureEnabled } = vi.hoisted(() => ({
   db: {
     user: { findUnique: vi.fn() },
     dashboardLayout: { findUnique: vi.fn() },
@@ -10,6 +10,7 @@ const { db, runAgent, proposeVersion, applyVersion, getAutonomy } = vi.hoisted((
   proposeVersion: vi.fn(),
   applyVersion: vi.fn(),
   getAutonomy: vi.fn(),
+  isFeatureEnabled: vi.fn(),
 }));
 
 vi.mock('@clerk/nextjs/server', () => ({
@@ -23,6 +24,7 @@ vi.mock('@koora/agent', async () => ({
   proposeVersion,
   applyVersion,
   getAutonomy,
+  isFeatureEnabled,
   // The real rule: removals, metrics and reports always wait for review.
   autoApplyIds: (level: string, items: Array<{ id: string; kind: string }>) =>
     level === 'AUTO_WITH_UNDO' || level === 'SCHEDULED'
@@ -72,6 +74,7 @@ const widget = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  isFeatureEnabled.mockResolvedValue(true);
   db.user.findUnique.mockResolvedValue({
     id: 'u1',
     organisationId: 'org1',
@@ -100,6 +103,13 @@ beforeEach(() => {
 });
 
 describe('POST /api/agent', () => {
+  it('refuses when the agent is turned off for the organisation (O5)', async () => {
+    isFeatureEnabled.mockResolvedValue(false);
+    const res = await post({ prompt: 'Add a headcount chart' });
+    expect(res.status).toBe(403);
+    expect(runAgent).not.toHaveBeenCalled();
+  });
+
   it('rejects an empty prompt', async () => {
     const res = await post({ prompt: '  ' });
     expect(res.status).toBe(422);

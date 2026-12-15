@@ -7,7 +7,7 @@ import { escapeHtml, sendEmail } from '@/lib/email';
  * link to share by hand when email is not set up.
  */
 export async function sendInviteEmail(
-  request: Request,
+  request: { url: string },
   organisationId: string,
   invite: PendingInvite,
 ): Promise<{ emailed: boolean; signUpUrl: string }> {

@@ -6,6 +6,7 @@ const { db } = vi.hoisted(() => ({
     user: { findUnique: vi.fn() },
     dashboardLayout: { findUnique: vi.fn() },
     shareLink: { findMany: vi.fn(), create: vi.fn() },
+    featureFlag: { findUnique: vi.fn() },
   },
 }));
 
@@ -30,6 +31,7 @@ const post = (body: unknown) =>
 
 beforeEach(() => {
   vi.clearAllMocks();
+  db.featureFlag.findUnique.mockResolvedValue(null);
   db.user.findUnique.mockResolvedValue({ id: 'u1', organisationId: 'org1', role: 'ADMIN' });
   db.dashboardLayout.findUnique.mockResolvedValue({ id: 'lay1', organisationId: 'org1' });
   db.shareLink.findMany.mockResolvedValue([]);
@@ -71,6 +73,13 @@ describe('POST /api/dashboard/layouts/[id]/shares (F4.3)', () => {
     const res = await POST(post({ expiresInDays: 1, filters: FILTERS }), ctx);
     expect(res.status).toBe(201);
     expect(db.shareLink.create.mock.calls[0][0].data.passwordHash).toBeNull();
+  });
+
+  it('refuses when share links are turned off for the organisation (O5)', async () => {
+    db.featureFlag.findUnique.mockResolvedValue({ enabled: false });
+    const res = await POST(post({ expiresInDays: 7, filters: FILTERS }), ctx);
+    expect(res.status).toBe(403);
+    expect(db.shareLink.create).not.toHaveBeenCalled();
   });
 
   it('refuses a Member', async () => {

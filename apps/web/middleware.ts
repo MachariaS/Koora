@@ -1,4 +1,6 @@
 import { clerkMiddleware, createRouteMatcher } from '@clerk/nextjs/server';
+import { NextResponse } from 'next/server';
+import { adminRoute, consolePath } from '@/lib/adminHost';
 
 const isPublicRoute = createRouteMatcher([
   '/',
@@ -17,8 +19,17 @@ const isPublicRoute = createRouteMatcher([
 ]);
 
 export default clerkMiddleware(async (auth, request) => {
+  // The admin console (O5) answers only on its own host when ADMIN_HOST is set.
+  // Staff access itself is checked on every console page and API route.
+  const route = adminRoute(request.headers.get('host'), request.nextUrl.pathname, process.env.ADMIN_HOST);
+  if (route === 'not_found') return new NextResponse('Not found', { status: 404 });
   if (!isPublicRoute(request)) {
     await auth.protect();
+  }
+  if (route === 'rewrite') {
+    const url = request.nextUrl.clone();
+    url.pathname = consolePath(url.pathname);
+    return NextResponse.rewrite(url);
   }
 });
 

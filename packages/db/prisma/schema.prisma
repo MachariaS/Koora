@@ -164,6 +164,10 @@ model Organisation {
   onboardingCompletedAt DateTime?
 
   contacts OrganisationContact[]
+
+  adminNotes    AdminNote[]
+  announcements Announcement[]
+  featureFlags  FeatureFlag[]
 }
 
 enum SizeBand {
@@ -230,6 +234,9 @@ model User {
   shareLinks       ShareLink[]
   memberships      Membership[]
   auditEvents      AuditEvent[]
+  adminNotes       AdminNote[]
+  announcements    Announcement[]
+  featureFlags     FeatureFlag[]
 
   /// The member's own choice; null follows the organisation default.
   autonomyLevel AutonomyLevel?
@@ -868,4 +875,57 @@ model AuditEvent {
 
   @@index([organisationId, createdAt])
   @@index([createdAt])
+}
+
+// ── Admin console (O5) ──
+
+/// A Koora staff note about an organisation. Never shown to the organisation.
+model AdminNote {
+  id             String   @id @default(cuid())
+  organisationId String
+  authorId       String?
+  body           String
+  createdAt      DateTime @default(now())
+
+  organisation Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  author       User?        @relation(fields: [authorId], references: [id], onDelete: SetNull)
+
+  @@index([organisationId, createdAt])
+}
+
+enum AnnouncementTone {
+  INFO
+  WARNING
+}
+
+/// A banner across the app, for every organisation (organisationId null) or one.
+model Announcement {
+  id             String           @id @default(cuid())
+  organisationId String?
+  message        String
+  tone           AnnouncementTone @default(INFO)
+  startsAt       DateTime
+  endsAt         DateTime
+  createdById    String?
+  createdAt      DateTime         @default(now())
+
+  organisation Organisation? @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  createdBy    User?         @relation(fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([startsAt, endsAt])
+}
+
+/// A feature turned on or off for one organisation. No row means the flag's default.
+model FeatureFlag {
+  id             String   @id @default(cuid())
+  organisationId String
+  key            String
+  enabled        Boolean
+  updatedById    String?
+  updatedAt      DateTime @updatedAt
+
+  organisation Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  updatedBy    User?        @relation(fields: [updatedById], references: [id], onDelete: SetNull)
+
+  @@unique([organisationId, key])
 }

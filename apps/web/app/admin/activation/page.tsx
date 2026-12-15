@@ -1,4 +1,4 @@
-import { notFound, redirect } from 'next/navigation';
+import Link from 'next/link';
 import { prisma } from '@koora/db';
 import {
   ACTIVATION_STEPS,
@@ -6,8 +6,8 @@ import {
   loadActivation,
   summariseActivation,
 } from '@/lib/activation';
-import { getPlatformAccess } from '@/lib/platform';
-import { TwoFactorRequired } from '@/components/admin/TwoFactorRequired';
+import { stuckByStage } from '@koora/agent';
+import { consoleUser } from '@/lib/console';
 
 export const dynamic = 'force-dynamic';
 
@@ -30,21 +30,17 @@ function percent(value: number | null): string {
 }
 
 /**
- * Activation funnel across every organisation (F1.7). Koora staff only (O4): anyone else gets a
- * 404, so the page's existence isn't revealed.
+ * Activation funnel across every organisation (F1.7), with the organisations stuck at each
+ * step (O5). Koora staff only (O4): anyone else gets a 404.
  */
 export default async function ActivationAdminPage() {
-  const access = await getPlatformAccess();
-  if (access.decision === 'signed_out') redirect('/sign-in');
-  if (access.decision === 'no_role') notFound();
-  if (access.decision === 'needs_two_factor') return <TwoFactorRequired />;
-
-  const orgs = await loadActivation(prisma);
+  await consoleUser();
+  const [orgs, stuck] = await Promise.all([loadActivation(prisma), stuckByStage()]);
   const summary = summariseActivation(orgs);
   const recent = orgs.slice(0, RECENT_ORGS);
 
   return (
-    <main className="space-y-8 px-4 py-8">
+    <main className="space-y-8">
       <header>
         <h1 className="text-2xl font-semibold text-white">Activation</h1>
         <p className="mt-1 text-sm text-neutral-400">
@@ -99,6 +95,33 @@ export default async function ActivationAdminPage() {
       </section>
 
       <section>
+        <h2 className="mb-1 text-lg font-semibold text-white">Stuck</h2>
+        <p className="mb-3 text-sm text-neutral-400">
+          Organisations whose furthest step is this one, longest waiting first.
+        </p>
+        <div className="grid gap-4 md:grid-cols-3">
+          {ACTIVATION_STEPS.slice(0, 3).map((s) => (
+            <div key={s.step} className="rounded-2xl border border-neutral-800 bg-neutral-900/60 p-4">
+              <p className="text-sm font-medium text-white">
+                {s.label} <span className="text-neutral-500">({stuck[s.step].length})</span>
+              </p>
+              <ul className="mt-2 space-y-1 text-sm">
+                {stuck[s.step].slice(0, 15).map((o) => (
+                  <li key={o.id} className="flex justify-between gap-2">
+                    <Link href={`/admin/organisations/${o.id}`} className="truncate text-teal-300 hover:underline">
+                      {o.name}
+                    </Link>
+                    <span className="shrink-0 text-xs text-neutral-500">since {formatDate(o.since)}</span>
+                  </li>
+                ))}
+                {stuck[s.step].length === 0 && <li className="text-neutral-500">None</li>}
+              </ul>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <section>
         <h2 className="mb-3 text-lg font-semibold text-white">
           Recent organisations <span className="text-sm font-normal text-neutral-500">(UTC)</span>
         </h2>
@@ -117,7 +140,11 @@ export default async function ActivationAdminPage() {
             <tbody className="divide-y divide-neutral-800 text-neutral-200">
               {recent.map((o) => (
                 <tr key={o.organisationId}>
-                  <td className="px-4 py-3">{o.name}</td>
+                  <td className="px-4 py-3">
+                    <Link href={`/admin/organisations/${o.organisationId}`} className="text-teal-300 hover:underline">
+                      {o.name}
+                    </Link>
+                  </td>
                   {ACTIVATION_STEPS.map((s) => (
                     <td key={s.step} className="whitespace-nowrap px-4 py-3 text-neutral-400">
                       {formatDate(o.reached[s.step])}

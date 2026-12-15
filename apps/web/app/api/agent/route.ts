@@ -6,6 +6,7 @@ import {
   autoApplyIds,
   createOrgRedactor,
   getAutonomy,
+  isFeatureEnabled,
   proposeVersion,
   runAgent,
   type ApplyResult,
@@ -61,6 +62,9 @@ export async function POST(request: NextRequest) {
   const user = await requireEditor();
   if (user instanceof NextResponse) return user;
   const organisationId = user.organisationId;
+  if (!(await isFeatureEnabled(organisationId, 'agent'))) {
+    return NextResponse.json({ error: 'The agent is turned off for this organisation.' }, { status: 403 });
+  }
 
   const parsed = await parseBody(request, agentRequestSchema);
   if ('error' in parsed) return parsed.error;

@@ -1,0 +1,147 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const { requirePlatformUser, agent, db, clerk, sendInviteEmail } = vi.hoisted(() => ({
+  requirePlatformUser: vi.fn(),
+  agent: {
+    addAdminNote: vi.fn(),
+    deleteAdminNote: vi.fn(),
+    setFeatureFlag: vi.fn(),
+    extendInvite: vi.fn(),
+    createAnnouncement: vi.fn(),
+    setAnnouncementEnd: vi.fn(),
+  },
+  db: { user: { findUnique: vi.fn() } },
+  clerk: { getSessionList: vi.fn(), revokeSession: vi.fn() },
+  sendInviteEmail: vi.fn(),
+}));
+
+vi.mock('@/lib/platform', () => ({ requirePlatformUser }));
+vi.mock('@koora/agent', async () => ({ ...(await vi.importActual<object>('@koora/agent')), ...agent }));
+vi.mock('@koora/db', async () => ({ ...(await vi.importActual<object>('@koora/db')), prisma: db }));
+vi.mock('@clerk/nextjs/server', () => ({ clerkClient: async () => ({ sessions: clerk }) }));
+vi.mock('@/lib/invite-email', () => ({ sendInviteEmail }));
+
+import { AdminError } from '@koora/agent';
+import { POST as addNote } from '../organisations/[id]/notes/route';
+import { DELETE as deleteNote } from '../organisations/[id]/notes/[noteId]/route';
+import { PUT as setFlag } from '../organisations/[id]/flags/route';
+import { POST as resendInvite } from '../invites/[id]/resend/route';
+import { POST as signOut } from '../users/[id]/sign-out/route';
+import { POST as createAnnouncement } from '../announcements/route';
+import { PATCH as endAnnouncement } from '../announcements/[id]/route';
+
+const STAFF = { id: 'staff1', email: 'staff@koorahr.me', name: 'Staff', platformRole: 'SUPPORT' };
+const ctx = <T extends object>(p: T) => ({ params: Promise.resolve(p) });
+const req = (method: string, body?: unknown) =>
+  new NextRequest('https://admin.koorahr.me/api/admin/x', {
+    method,
+    headers: { 'Content-Type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+
+// Every console route, called the way the console calls it.
+const calls: [string, () => Promise<Response>][] = [
+  ['add note', () => addNote(req('POST', { body: 'Called them.' }), ctx({ id: 'org1' }))],
+  ['delete note', () => deleteNote(req('DELETE'), ctx({ id: 'org1', noteId: 'n1' }))],
+  ['set flag', () => setFlag(req('PUT', { key: 'agent', enabled: false }), ctx({ id: 'org1' }))],
+  ['resend invite', () => resendInvite(req('POST'), ctx({ id: 'inv1' }))],
+  ['sign out', () => signOut(req('POST'), ctx({ id: 'u1' }))],
+  [
+    'create announcement',
+    () =>
+      createAnnouncement(
+        req('POST', { organisationId: null, message: 'Maintenance tonight.', tone: 'INFO', startsAt: '2026-12-16T00:00:00Z', endsAt: '2026-12-17T00:00:00Z' }),
+      ),
+  ],
+  ['end announcement', () => endAnnouncement(req('PATCH', { endsAt: 'now' }), ctx({ id: 'a1' }))],
+];
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  requirePlatformUser.mockResolvedValue(STAFF);
+});
+
+describe('console API routes (O5)', () => {
+  it.each(calls)('%s: answers 404 to someone without a platform role, and does nothing', async (_name, call) => {
+    requirePlatformUser.mockResolvedValue(NextResponse.json({ error: 'Not found.' }, { status: 404 }));
+    const res = await call();
+    expect(res.status).toBe(404);
+    for (const fn of Object.values(agent)) expect(fn).not.toHaveBeenCalled();
+    expect(clerk.revokeSession).not.toHaveBeenCalled();
+  });
+
+  it.each(calls)('%s: answers 403 to staff without two-step verification', async (_name, call) => {
+    requirePlatformUser.mockResolvedValue(NextResponse.json({ error: 'Turn on two-step verification.' }, { status: 403 }));
+    expect((await call()).status).toBe(403);
+    for (const fn of Object.values(agent)) expect(fn).not.toHaveBeenCalled();
+  });
+
+  it('adds a note as the staff member', async () => {
+    agent.addAdminNote.mockResolvedValue({ id: 'n1' });
+    const res = await addNote(req('POST', { body: '  Called them.  ' }), ctx({ id: 'org1' }));
+    expect(res.status).toBe(201);
+    expect(agent.addAdminNote).toHaveBeenCalledWith('staff1', 'org1', { body: 'Called them.' });
+  });
+
+  it('refuses bad bodies with 422', async () => {
+    expect((await addNote(req('POST', { body: '' }), ctx({ id: 'org1' }))).status).toBe(422);
+    expect((await setFlag(req('PUT', { key: 'everything', enabled: true }), ctx({ id: 'org1' }))).status).toBe(422);
+    const backwards = { organisationId: null, message: 'Hi', startsAt: '2026-12-17T00:00:00Z', endsAt: '2026-12-16T00:00:00Z' };
+    expect((await createAnnouncement(req('POST', backwards))).status).toBe(422);
+    expect((await endAnnouncement(req('PATCH', { endsAt: 'later' }), ctx({ id: 'a1' }))).status).toBe(422);
+    expect(agent.addAdminNote).not.toHaveBeenCalled();
+    expect(agent.setFeatureFlag).not.toHaveBeenCalled();
+    expect(agent.createAnnouncement).not.toHaveBeenCalled();
+  });
+
+  it('returns the previous flag value for undo', async () => {
+    agent.setFeatureFlag.mockResolvedValue({ previous: true, enabled: false });
+    const res = await setFlag(req('PUT', { key: 'agent', enabled: false }), ctx({ id: 'org1' }));
+    expect(await res.json()).toEqual({ previous: true, enabled: false });
+    expect(agent.setFeatureFlag).toHaveBeenCalledWith('staff1', 'org1', { key: 'agent', enabled: false });
+  });
+
+  it('maps an unknown organisation to 404', async () => {
+    agent.setFeatureFlag.mockRejectedValue(new AdminError('Organisation not found.', 404));
+    expect((await setFlag(req('PUT', { key: 'agent', enabled: false }), ctx({ id: 'nope' }))).status).toBe(404);
+  });
+
+  it('resends an invite with a link to the app, not the console host', async () => {
+    agent.extendInvite.mockResolvedValue({
+      id: 'inv1',
+      organisationId: 'org1',
+      email: 'new@example.com',
+      role: 'MEMBER',
+      expiresAt: new Date('2026-12-22T00:00:00Z'),
+      invitedBy: { name: 'Owner', email: 'owner@example.com' },
+    });
+    sendInviteEmail.mockResolvedValue({ emailed: true, signUpUrl: 'https://koorahr.me/sign-up' });
+    const res = await resendInvite(req('POST'), ctx({ id: 'inv1' }));
+    expect(res.status).toBe(200);
+    expect(agent.extendInvite).toHaveBeenCalledWith('inv1', 7);
+    const [base, orgId, invite] = sendInviteEmail.mock.calls[0];
+    expect(base.url).not.toContain('admin.');
+    expect(orgId).toBe('org1');
+    expect(invite).toMatchObject({ email: 'new@example.com', invitedBy: 'Owner', revoked: false });
+  });
+
+  it('signs a person out only for a super admin', async () => {
+    db.user.findUnique.mockResolvedValue({ clerkId: 'clerk_9' });
+    clerk.getSessionList.mockResolvedValue({ data: [{ id: 's1' }, { id: 's2' }] });
+    const res = await signOut(req('POST'), ctx({ id: 'u1' }));
+    expect(requirePlatformUser).toHaveBeenCalledWith({ superAdmin: true });
+    expect(await res.json()).toEqual({ signedOut: 2 });
+    expect(clerk.getSessionList).toHaveBeenCalledWith({ userId: 'clerk_9', status: 'active' });
+    expect(clerk.revokeSession).toHaveBeenCalledTimes(2);
+  });
+
+  it('ends an announcement now and returns the old end for undo', async () => {
+    const previous = new Date('2026-12-20T00:00:00Z');
+    agent.setAnnouncementEnd.mockResolvedValue({ previous });
+    const res = await endAnnouncement(req('PATCH', { endsAt: 'now' }), ctx({ id: 'a1' }));
+    expect((await res.json()).previous).toBe(previous.toISOString());
+    const end = agent.setAnnouncementEnd.mock.calls[0][1] as Date;
+    expect(Math.abs(end.getTime() - Date.now())).toBeLessThan(5000);
+  });
+});

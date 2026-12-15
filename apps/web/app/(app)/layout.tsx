@@ -3,7 +3,7 @@ import { auth, currentUser } from '@clerk/nextjs/server';
 import { redirect } from 'next/navigation';
 import { Nav } from '@/components/nav';
 import { prisma, recordAudit } from '@koora/db';
-import { acceptInvite } from '@koora/agent';
+import { acceptInvite, activeAnnouncements } from '@koora/agent';
 
 // Signed-in pages hold customer data: keep them out of search even if a link leaks.
 export const metadata: Metadata = { robots: { index: false, follow: false } };
@@ -61,6 +61,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     if (!user.organisationId) redirect('/onboarding');
   }
 
+  // Banners from Koora staff (O5). A failure here never blocks the app.
+  const announcements = await activeAnnouncements(user.organisationId).catch(() => []);
+
   return (
     <div className="min-h-screen bg-neutral-950 text-neutral-200 [color-scheme:dark]">
       {/* Soft brand glow behind the top of every app page */}
@@ -70,6 +73,17 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       />
       <div className="print:hidden">
         <Nav />
+        {announcements.map((a) => (
+          <div
+            key={a.id}
+            role={a.tone === 'WARNING' ? 'alert' : 'status'}
+            className={`relative border-b px-6 py-2 text-center text-sm ${
+              a.tone === 'WARNING' ? 'border-amber-800 bg-amber-950/60 text-amber-200' : 'border-teal-900 bg-teal-950/50 text-teal-100'
+            }`}
+          >
+            {a.message}
+          </div>
+        ))}
       </div>
       <div className="relative mx-auto max-w-[1440px] px-6 py-8">{children}</div>
     </div>

@@ -34,3 +34,32 @@ export function getImportQueue(): Queue {
   }
   return g._importQueue;
 }
+
+export interface QueueCounts {
+  name: string;
+  waiting: number;
+  active: number;
+  delayed: number;
+  failed: number;
+}
+
+/**
+ * Job counts for the import queue and its dead-letter queue (O5 system
+ * health). Null when Redis doesn't answer within two seconds.
+ */
+export async function queueCounts(): Promise<QueueCounts[] | null> {
+  const names = ['imports', 'imports-dlq'];
+  const read = Promise.all(
+    names.map(async (name) => {
+      const queue = name === 'imports' ? getImportQueue() : new Queue(name, { connection: getRedis() });
+      try {
+        const c = await queue.getJobCounts('waiting', 'active', 'delayed', 'failed');
+        return { name, waiting: c.waiting ?? 0, active: c.active ?? 0, delayed: c.delayed ?? 0, failed: c.failed ?? 0 };
+      } finally {
+        if (name !== 'imports') await queue.close();
+      }
+    }),
+  );
+  const timeout = new Promise<null>((resolve) => setTimeout(() => resolve(null), 2000));
+  return Promise.race([read, timeout]).catch(() => null);
+}

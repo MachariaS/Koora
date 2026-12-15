@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@koora/db';
+import { isFeatureEnabled } from '@koora/agent';
 import { requireManager } from '@/lib/agent/session';
 import { audit } from '@/lib/audit';
 import { parseBody } from '@/lib/validation';
@@ -39,6 +40,9 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   const { id } = await params;
   const layout = await orgLayout(id, user.organisationId);
   if (!layout) return NextResponse.json({ error: 'Not found.' }, { status: 404 });
+  if (!(await isFeatureEnabled(user.organisationId, 'share_links'))) {
+    return NextResponse.json({ error: 'Share links are turned off for this organisation.' }, { status: 403 });
+  }
 
   const parsed = await parseBody(request, createShareSchema);
   if ('error' in parsed) return parsed.error;

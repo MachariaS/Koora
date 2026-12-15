@@ -32,6 +32,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Privacy policy: Gemini row and AI section updated to describe the redaction.
 
 ### Added
+- Admin console (O5) at `/admin`, or on its own host with `ADMIN_HOST`: organisations with
+  search, filters and a detail page, users with invite resend and sign-out everywhere, the
+  activation funnel with stuck organisations, system health, announcement banners and feature
+  flags per organisation. Without a support grant it shows metadata and counts only.
 - Organisation settings in tabs (O2): Profile, Contacts, Preferences, Members, Data sources,
   Agent, Billing, Security and Danger zone. Owners and Admins edit the organisation's details,
   with undo; Members and Viewers see the profile read-only.

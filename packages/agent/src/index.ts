@@ -13,3 +13,4 @@ export * from './digest';
 export * from './team';
 export * from './platform';
 export * from './organisationProfile';
+export * from './admin';

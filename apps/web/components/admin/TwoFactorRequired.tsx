@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { SITE_URL } from '@/lib/site';
 
 /** Shown to Koora staff who have a platform role but haven't turned on two-step verification (O4). */
 export function TwoFactorRequired() {
@@ -10,7 +11,7 @@ export function TwoFactorRequired() {
         then come back to this page.
       </p>
       <Link
-        href="/profile"
+        href={`${SITE_URL}/profile`}
         className="mt-6 inline-block rounded-lg bg-teal-500 px-4 py-2 text-sm font-medium text-neutral-950 hover:bg-teal-400"
       >
         Open your profile
