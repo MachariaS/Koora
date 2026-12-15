@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { autonomyUpdateSchema, getAutonomy, updateAutonomy } from '@koora/agent';
+import { autonomyUpdateSchema, canManage, getAutonomy, updateAutonomy } from '@koora/agent';
 import { parseBody } from '@/lib/validation';
 import { requireOrgUser, versionErrorResponse } from '@/lib/agent/session';
 import { audit } from '@/lib/audit';
@@ -12,7 +12,7 @@ export async function GET() {
     const settings = await getAutonomy(user.organisationId, user.id);
     return NextResponse.json({
       ...settings,
-      canManageOrg: user.role !== 'MEMBER',
+      canManageOrg: canManage(user.role),
     });
   } catch (err) {
     return versionErrorResponse(err);
@@ -37,7 +37,7 @@ export async function PATCH(request: NextRequest) {
     }
     return NextResponse.json({
       ...settings,
-      canManageOrg: user.role !== 'MEMBER',
+      canManageOrg: canManage(user.role),
     });
   } catch (err) {
     return versionErrorResponse(err);

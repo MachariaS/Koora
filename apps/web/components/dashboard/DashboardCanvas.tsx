@@ -25,6 +25,8 @@ interface Props {
   preview?: { widgets: WidgetInstance[]; badges: Record<string, PreviewBadge> } | null;
   /** Rendered at the right of the toolbar, before the edit button. */
   actions?: ReactNode;
+  /** A Viewer (O3): no edit button, and nothing is ever saved. */
+  readOnly?: boolean;
 }
 
 const BADGE_STYLE: Record<PreviewBadge, { ring: string; chip: string; label: string }> = {
@@ -42,10 +44,11 @@ export function DashboardCanvas({
   toolbar,
   preview,
   actions,
+  readOnly = false,
 }: Props) {
   const [editModeState, setEditMode] = useState(false);
   const previewing = Boolean(preview);
-  const editMode = editModeState && !previewing;
+  const editMode = editModeState && !previewing && !readOnly;
   const widgets = preview?.widgets ?? savedWidgets;
   const [pickerOpen, setPickerOpen] = useState(false);
   const [configTarget, setConfigTarget] = useState<string | null>(null);
@@ -208,7 +211,7 @@ export function DashboardCanvas({
               </button>
             </>
           )}
-          {!previewing && <button
+          {!previewing && !readOnly && <button
             onClick={() => { setEditMode((e) => !e); if (pickerOpen) setPickerOpen(false); }}
             aria-pressed={editMode}
             className={[
@@ -253,7 +256,7 @@ export function DashboardCanvas({
       {widgets.length === 0 ? (
         <div className="flex h-64 flex-col items-center justify-center gap-3 rounded-2xl border border-dashed border-neutral-800 text-center">
           <p className="text-sm text-neutral-500">No widgets yet.</p>
-          {editMode ? (
+          {readOnly ? null : editMode ? (
             <button
               onClick={() => setPickerOpen(true)}
               className="rounded-full bg-teal-600 px-5 py-2 text-sm font-semibold text-white hover:bg-teal-500"

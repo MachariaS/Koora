@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
-import { applyVersion, canApplyAtLevel, getAutonomy } from '@koora/agent';
+import { canManage, applyVersion, canApplyAtLevel, getAutonomy } from '@koora/agent';
 import { parseBody, widgetInstanceSchema } from '@/lib/validation';
-import { requireOrgUser, versionErrorResponse } from '@/lib/agent/session';
+import { requireEditor, versionErrorResponse } from '@/lib/agent/session';
 import { audit } from '@/lib/audit';
 
 const applySchema = z.object({
@@ -13,7 +13,7 @@ const applySchema = z.object({
 });
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  const user = await requireOrgUser();
+  const user = await requireEditor();
   if (user instanceof NextResponse) return user;
   const parsed = await parseBody(request, applySchema);
   if ('error' in parsed) return parsed.error;
@@ -33,7 +33,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       userId: user.id,
       versionId: id,
       ...parsed.data,
-      canManage: user.role !== 'MEMBER',
+      canManage: canManage(user.role),
     });
     await audit(user, 'agent.apply', { type: 'dashboard', id: result.layout.id, label: result.layout.name }, {
       request: result.version.prompt.slice(0, 200),

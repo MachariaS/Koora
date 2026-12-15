@@ -37,6 +37,8 @@ interface Props {
   canShare?: boolean;
   /** Other organisations the person manages, to copy this dashboard to (F4.2). */
   copyTargets?: CopyTarget[];
+  /** False for a Viewer (O3): dashboards are read-only and the agent is hidden. */
+  canEdit?: boolean;
 }
 
 const STARTER_WIDGETS = ['kpi-headcount', 'chart-headcount-trend', 'chart-department-breakdown'] as const;
@@ -51,6 +53,7 @@ export function DashboardShell({
   layouts,
   canShare = false,
   copyTargets = [],
+  canEdit = true,
 }: Props) {
   const router = useRouter();
   const [filters, setFilters] = useState<FilterValues>(initialFilters);
@@ -214,7 +217,7 @@ export function DashboardShell({
           })}
         </p>
       </div>
-      <div className="flex items-center gap-2">
+      {canEdit && <div className="flex items-center gap-2">
         <button
           onClick={() => setHistoryOpen(true)}
           className="rounded-xl border border-neutral-800 px-3 py-2 text-sm font-medium text-neutral-300 transition hover:border-neutral-700 hover:text-white"
@@ -238,7 +241,7 @@ export function DashboardShell({
           </svg>
           Ask Koora
         </button>
-      </div>
+      </div>}
     </div>
   );
 
@@ -320,7 +323,7 @@ export function DashboardShell({
           Share
         </button>
       )}
-      {copyTargets.length > 0 && (
+      {canEdit && copyTargets.length > 0 && (
         <button
           onClick={() => setCopyOpen(true)}
           title="Use this dashboard as a template in other organisations you manage"
@@ -334,13 +337,23 @@ export function DashboardShell({
 
   return (
     <div className="flex flex-col gap-8 lg:flex-row">
-      <DashboardSidebar layouts={layouts} currentLayoutId={currentLayoutId} filters={filters} />
+      <DashboardSidebar layouts={layouts} currentLayoutId={currentLayoutId} filters={filters} readOnly={!canEdit} />
 
       <div className="min-w-0 flex-1 space-y-6">
         {header}
         {changeBar}
 
-        {isEmpty ? (
+        {isEmpty && !canEdit ? (
+          <>
+            {filterBar}
+            <div className="rounded-2xl border border-dashed border-neutral-800 bg-neutral-900/30 px-6 py-16 text-center">
+              <p className="text-lg font-semibold text-white">No dashboard to show yet</p>
+              <p className="mx-auto mt-2 max-w-sm text-sm text-neutral-500">
+                Dashboards the team builds show up here for you to view.
+              </p>
+            </div>
+          </>
+        ) : isEmpty ? (
           <>
             {filterBar}
             <div className="flex flex-col items-center gap-6 rounded-2xl border border-dashed border-neutral-800 bg-neutral-900/30 px-6 py-16 text-center">
@@ -416,11 +429,12 @@ export function DashboardShell({
             toolbar={filterBar}
             preview={preview}
             actions={exportActions}
+            readOnly={!canEdit}
           />
         )}
 
-        {copilot}
-        {history}
+        {canEdit && copilot}
+        {canEdit && history}
         {shareOpen && currentLayoutId && (
           <ShareDialog
             layoutId={currentLayoutId}

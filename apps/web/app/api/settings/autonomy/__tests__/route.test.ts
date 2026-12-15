@@ -26,15 +26,18 @@ const { db, agent, VersionError } = vi.hoisted(() => {
 });
 
 vi.mock('@clerk/nextjs/server', () => ({ auth: async () => ({ userId: 'clerk_1' }) }));
-vi.mock('@koora/db', () => ({ prisma: db }));
+vi.mock('@koora/db', async () => ({ ...(await vi.importActual<object>('@koora/db')), prisma: db }));
 vi.mock('@koora/agent', async () => {
   const level = z.enum(['SUGGEST', 'ASK_FIRST', 'AUTO_WITH_UNDO', 'SCHEDULED']);
   const taskInputSchema = z
     .object({ layoutId: z.string().min(1), prompt: z.string().min(1), cadence: z.enum(['DAILY', 'WEEKLY']) })
     .strict();
+  const { canEdit, canManage } = await vi.importActual<typeof import('@koora/agent')>('@koora/agent');
   return {
     ...agent,
     VersionError,
+    canEdit,
+    canManage,
     autonomyUpdateSchema: z.object({ userLevel: level.nullable().optional(), orgMax: level.optional() }).strict(),
     taskInputSchema,
     taskUpdateSchema: taskInputSchema.omit({ layoutId: true }).partial().strict(),

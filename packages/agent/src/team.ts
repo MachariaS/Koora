@@ -1,10 +1,13 @@
 // Team: members, roles, invites and restricted fields (F3.6). Every function
 // takes the caller and refuses records from any other organisation.
 //
-// Roles: an Owner can do everything; an Admin can do everything except grant,
-// change or remove the Owner role; a Member reads dashboards and builds their
-// own views but changes no organisation data or settings. An organisation
-// always keeps at least one Owner.
+// Roles (O3): the Owner can do everything; an Admin manages the team, data
+// sources and settings but cannot touch the Owner; a Member builds dashboards
+// and asks the agent but changes no organisation data or settings; a Viewer
+// reads dashboards and changes nothing. An organisation has one Owner. The
+// role moves only by transfer: the Owner offers it to an Admin, who accepts,
+// and the old Owner becomes an Admin. (Organisations from before O3 may still
+// have several Owners; none are added.)
 //
 // An invite names an email address and a role. It is taken up the first time
 // someone signs in with that verified address and no organisation yet, or,
@@ -21,9 +24,13 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { CORE_MODEL_LABELS, METRIC_FIELDS, customFieldKey, type CoreModel } from '@koora/analytics';
 
-export const ROLES = ['OWNER', 'ADMIN', 'MEMBER'] as const;
-export const ROLE_LABELS: Record<Role, string> = { OWNER: 'Owner', ADMIN: 'Admin', MEMBER: 'Member' };
-export const INVITE_DAYS = 14;
+export const ROLES = ['OWNER', 'ADMIN', 'MEMBER', 'VIEWER'] as const;
+/** Roles an invite or a role change can give. Owner moves only by transfer. */
+export const GRANTABLE_ROLES = ['ADMIN', 'MEMBER', 'VIEWER'] as const;
+export const ROLE_LABELS: Record<Role, string> = { OWNER: 'Owner', ADMIN: 'Admin', MEMBER: 'Member', VIEWER: 'Viewer' };
+export const INVITE_DAYS = 7;
+/** An ownership offer lapses if the Admin has not accepted it by then. */
+export const OWNER_TRANSFER_DAYS = 7;
 
 export class TeamError extends Error {
   constructor(
@@ -45,12 +52,21 @@ export function canManage(role: Role | string | null | undefined): boolean {
   return role === 'OWNER' || role === 'ADMIN';
 }
 
+/** Everyone but a Viewer builds dashboards and asks the agent (O3). */
+export function canEdit(role: Role | string | null | undefined): boolean {
+  return role === 'OWNER' || role === 'ADMIN' || role === 'MEMBER';
+}
+
+export const OWNER_BY_TRANSFER = 'The Owner role moves only by transfer: the Owner offers it to an Admin from the team list.';
+
 export const inviteSchema = z.object({
   email: z.string().trim().toLowerCase().email('Enter a valid email address.').max(254),
-  role: z.enum(ROLES).default('MEMBER'),
+  role: z.enum(GRANTABLE_ROLES, { message: OWNER_BY_TRANSFER }).default('MEMBER'),
 });
-export const memberUpdateSchema = z.object({ role: z.enum(ROLES) });
+export const memberUpdateSchema = z.object({ role: z.enum(GRANTABLE_ROLES, { message: OWNER_BY_TRANSFER }) });
 export const memberRestoreSchema = z.object({ userId: z.string().min(1).max(64), role: z.enum(ROLES) });
+export const ownerTransferSchema = z.object({ userId: z.string().min(1).max(64) }).strict();
+export const ownerTransferResponseSchema = z.object({ accept: z.boolean() }).strict();
 export const inviteUpdateSchema = z.object({ revoked: z.boolean() });
 export const fieldAccessSchema = z.object({ restricted: z.boolean() });
 
@@ -76,10 +92,10 @@ function assertManager(actor: TeamActor): void {
 }
 
 function assertMayGrant(actor: TeamActor, role: Role): void {
-  if (role === 'OWNER' && actor.role !== 'OWNER') throw new TeamError('Only an Owner can make someone an Owner.', 403);
+  if (role === 'OWNER') throw new TeamError(OWNER_BY_TRANSFER, actor.role === 'OWNER' ? 400 : 403);
 }
 
-const ROLE_ORDER: Record<Role, number> = { OWNER: 0, ADMIN: 1, MEMBER: 2 };
+const ROLE_ORDER: Record<Role, number> = { OWNER: 0, ADMIN: 1, MEMBER: 2, VIEWER: 3 };
 
 function toInvite(i: {
   id: string;
@@ -104,8 +120,11 @@ function inviteExpiry(now = new Date()): Date {
 }
 
 /** Members and invites still waiting. Everyone in the organisation can see who is on it. */
-export async function listTeam(organisationId: string, now = new Date()): Promise<{ members: TeamMember[]; invites: PendingInvite[] }> {
-  const [users, invites] = await Promise.all([
+export async function listTeam(
+  organisationId: string,
+  now = new Date(),
+): Promise<{ members: TeamMember[]; invites: PendingInvite[]; ownerTransfer: OwnerTransfer | null }> {
+  const [users, invites, ownerTransfer] = await Promise.all([
     prisma.membership.findMany({
       where: { organisationId },
       select: { role: true, createdAt: true, user: { select: { id: true, name: true, email: true } } },
@@ -115,12 +134,13 @@ export async function listTeam(organisationId: string, now = new Date()): Promis
       include: { invitedBy: { select: { name: true, email: true } } },
       orderBy: { createdAt: 'desc' },
     }),
+    pendingOwnerTransfer(organisationId, now),
   ]);
   const members = users
     .map((m) => ({ ...m.user, role: m.role, createdAt: m.createdAt }))
     .sort((a, b) => ROLE_ORDER[a.role] - ROLE_ORDER[b.role] || (a.name ?? a.email).localeCompare(b.name ?? b.email))
     .map((u) => ({ id: u.id, name: u.name, email: u.email, role: u.role, joinedAt: u.createdAt.toISOString() }));
-  return { members, invites: invites.map(toInvite) };
+  return { members, invites: invites.map(toInvite), ownerTransfer };
 }
 
 /**
@@ -180,6 +200,24 @@ export async function setInviteRevoked(actor: TeamActor, inviteId: string, revok
   return toInvite(saved);
 }
 
+/**
+ * Sends a waiting invite again (O3): a fresh seven days from now, from the
+ * person resending. A revoked invite has to be restored first.
+ */
+export async function resendInvite(actor: TeamActor, inviteId: string, now = new Date()): Promise<PendingInvite> {
+  assertManager(actor);
+  const invite = await prisma.invite.findUnique({ where: { id: inviteId } });
+  if (!invite || invite.organisationId !== actor.organisationId) throw new TeamError('Invite not found.', 404);
+  if (invite.acceptedAt) throw new TeamError('This invite has already been accepted.', 409);
+  if (invite.revokedAt) throw new TeamError('This invite was revoked. Restore it to send it again.', 409);
+  const saved = await prisma.invite.update({
+    where: { id: invite.id },
+    data: { expiresAt: inviteExpiry(now), invitedById: actor.id },
+    include: { invitedBy: { select: { name: true, email: true } } },
+  });
+  return toInvite(saved);
+}
+
 async function memberOf(actor: TeamActor, memberId: string) {
   const membership = await prisma.membership.findUnique({
     where: { userId_organisationId: { userId: memberId, organisationId: actor.organisationId } },
@@ -191,7 +229,7 @@ async function memberOf(actor: TeamActor, memberId: string) {
 
 async function assertAnotherOwner(organisationId: string, memberId: string): Promise<void> {
   const others = await prisma.membership.count({ where: { organisationId, role: 'OWNER', userId: { not: memberId } } });
-  if (others === 0) throw new TeamError('An organisation needs at least one Owner. Make someone else an Owner first.');
+  if (others === 0) throw new TeamError('An organisation needs an Owner. Transfer ownership to an Admin first.');
 }
 
 function toMember(u: { id: string; name: string | null; email: string; role: Role; createdAt: Date }): TeamMember {
@@ -206,10 +244,11 @@ export async function changeMemberRole(
 ): Promise<{ member: TeamMember; previousRole: Role }> {
   assertManager(actor);
   const member = await memberOf(actor, memberId);
-  if (member.role === 'OWNER' && actor.role !== 'OWNER') throw new TeamError("Only an Owner can change an Owner's role.", 403);
+  if (member.role === 'OWNER' && actor.role !== 'OWNER') throw new TeamError("Only the Owner can change the Owner's role.", 403);
   assertMayGrant(actor, role);
-  if (member.role === 'OWNER' && role !== 'OWNER') await assertAnotherOwner(actor.organisationId, member.id);
+  if (member.role === 'OWNER') await assertAnotherOwner(actor.organisationId, member.id);
   await addMembership(prisma, member.id, actor.organisationId, role);
+  if (member.role === 'ADMIN' && role !== 'ADMIN') await dropOwnerTransferTo(actor.organisationId, member.id);
   return { member: toMember({ ...member, role }), previousRole: member.role };
 }
 
@@ -220,19 +259,21 @@ export async function changeMemberRole(
 export async function removeMember(actor: TeamActor, memberId: string): Promise<{ member: TeamMember }> {
   assertManager(actor);
   const member = await memberOf(actor, memberId);
-  if (member.role === 'OWNER' && actor.role !== 'OWNER') throw new TeamError('Only an Owner can remove an Owner.', 403);
+  if (member.role === 'OWNER' && actor.role !== 'OWNER') throw new TeamError('Only the Owner can remove the Owner.', 403);
   if (member.role === 'OWNER') await assertAnotherOwner(actor.organisationId, member.id);
   await prisma.$transaction(async (tx) => {
     await removeMembership(tx, member.id, actor.organisationId);
     await tx.user.update({ where: { id: member.id }, data: { removedFromOrganisationId: actor.organisationId } });
   });
+  await dropOwnerTransferTo(actor.organisationId, member.id);
   return { member: toMember(member) };
 }
 
 /** Undoes a removal. */
 export async function restoreMember(actor: TeamActor, userId: string, role: Role): Promise<{ member: TeamMember }> {
   assertManager(actor);
-  assertMayGrant(actor, role);
+  // Only a co-Owner from before O3 can have been removed as an Owner; only the Owner puts one back.
+  if (role === 'OWNER' && actor.role !== 'OWNER') throw new TeamError(OWNER_BY_TRANSFER, 403);
   const user = await prisma.user.findUnique({ where: { id: userId } });
   if (!user || user.removedFromOrganisationId !== actor.organisationId) throw new TeamError('Member not found.', 404);
   const saved = await prisma.$transaction(async (tx) => {
@@ -280,6 +321,114 @@ export async function acceptInvite(userId: string, verifiedEmails: string[], now
     if (taken.count === 0) throw new TeamError('This invite is no longer valid.', 409);
     return invite.organisationId;
   });
+}
+
+// ── Ownership transfer (O3) ─────────────────────────────────────────────────
+
+export interface OwnerTransfer {
+  fromUserId: string;
+  fromName: string | null;
+  toUserId: string;
+  toName: string | null;
+  requestedAt: string;
+  expiresAt: string;
+}
+
+function transferExpiry(requestedAt: Date): Date {
+  return new Date(requestedAt.getTime() + OWNER_TRANSFER_DAYS * 86_400_000);
+}
+
+const NO_TRANSFER = { ownerTransferFromId: null, ownerTransferToId: null, ownerTransferRequestedAt: null } as const;
+
+/** The waiting ownership offer, if there is one and it has not lapsed. */
+export async function pendingOwnerTransfer(organisationId: string, now = new Date()): Promise<OwnerTransfer | null> {
+  const org = await prisma.organisation.findUnique({
+    where: { id: organisationId },
+    select: { ownerTransferFromId: true, ownerTransferToId: true, ownerTransferRequestedAt: true },
+  });
+  if (!org?.ownerTransferFromId || !org.ownerTransferToId || !org.ownerTransferRequestedAt) return null;
+  const expiresAt = transferExpiry(org.ownerTransferRequestedAt);
+  if (expiresAt <= now) return null;
+  const people = await prisma.user.findMany({
+    where: { id: { in: [org.ownerTransferFromId, org.ownerTransferToId] } },
+    select: { id: true, name: true, email: true },
+  });
+  const name = (id: string) => {
+    const p = people.find((u) => u.id === id);
+    return p ? (p.name ?? p.email) : null;
+  };
+  return {
+    fromUserId: org.ownerTransferFromId,
+    fromName: name(org.ownerTransferFromId),
+    toUserId: org.ownerTransferToId,
+    toName: name(org.ownerTransferToId),
+    requestedAt: org.ownerTransferRequestedAt.toISOString(),
+    expiresAt: expiresAt.toISOString(),
+  };
+}
+
+/** Withdraws an offer made to someone who is no longer an Admin here. */
+async function dropOwnerTransferTo(organisationId: string, userId: string): Promise<void> {
+  await prisma.organisation.updateMany({ where: { id: organisationId, ownerTransferToId: userId }, data: NO_TRANSFER });
+}
+
+/**
+ * The Owner offers the organisation to one of its Admins. A new offer
+ * replaces any earlier one. Nothing changes until the Admin accepts.
+ */
+export async function requestOwnerTransfer(actor: TeamActor, toUserId: string, now = new Date()): Promise<OwnerTransfer> {
+  if (actor.role !== 'OWNER') throw new TeamError('Only the Owner can transfer ownership.', 403);
+  if (toUserId === actor.id) throw new TeamError('Choose an Admin other than yourself.');
+  const target = await memberOf(actor, toUserId);
+  if (target.role !== 'ADMIN') throw new TeamError('Ownership can go only to an Admin. Make them an Admin first.');
+  await prisma.organisation.update({
+    where: { id: actor.organisationId },
+    data: { ownerTransferFromId: actor.id, ownerTransferToId: target.id, ownerTransferRequestedAt: now },
+  });
+  return (await pendingOwnerTransfer(actor.organisationId, now))!;
+}
+
+/** The Owner withdraws their waiting offer. Returns the offer withdrawn. */
+export async function cancelOwnerTransfer(actor: TeamActor, now = new Date()): Promise<OwnerTransfer> {
+  if (actor.role !== 'OWNER') throw new TeamError('Only the Owner can withdraw an ownership offer.', 403);
+  const pending = await pendingOwnerTransfer(actor.organisationId, now);
+  if (!pending) throw new TeamError('There is no ownership offer waiting.', 404);
+  await prisma.organisation.update({ where: { id: actor.organisationId }, data: NO_TRANSFER });
+  return pending;
+}
+
+/**
+ * The Admin it was offered to accepts or declines. On accept they become the
+ * Owner and the Owner who offered it becomes an Admin, in one transaction;
+ * the new Owner can hand it back the same way.
+ */
+export async function respondToOwnerTransfer(actor: TeamActor, accept: boolean, now = new Date()): Promise<OwnerTransfer> {
+  const pending = await pendingOwnerTransfer(actor.organisationId, now);
+  if (!pending || pending.toUserId !== actor.id) throw new TeamError('There is no ownership offer waiting for you.', 404);
+  if (!accept) {
+    await prisma.organisation.update({ where: { id: actor.organisationId }, data: NO_TRANSFER });
+    return pending;
+  }
+  await prisma.$transaction(async (tx) => {
+    // Both people must still hold the roles the offer was made between.
+    const [from, to] = await Promise.all(
+      [pending.fromUserId, pending.toUserId].map((userId) =>
+        tx.membership.findUnique({ where: { userId_organisationId: { userId, organisationId: actor.organisationId } }, select: { role: true } }),
+      ),
+    );
+    if (from?.role !== 'OWNER' || to?.role !== 'ADMIN') {
+      await tx.organisation.update({ where: { id: actor.organisationId }, data: NO_TRANSFER });
+      throw new TeamError('This offer no longer stands: the roles have changed since it was made.', 409);
+    }
+    const cleared = await tx.organisation.updateMany({
+      where: { id: actor.organisationId, ownerTransferToId: actor.id, ownerTransferFromId: pending.fromUserId },
+      data: NO_TRANSFER,
+    });
+    if (cleared.count === 0) throw new TeamError('There is no ownership offer waiting for you.', 404);
+    await addMembership(tx, pending.toUserId, actor.organisationId, 'OWNER');
+    await addMembership(tx, pending.fromUserId, actor.organisationId, 'ADMIN');
+  });
+  return pending;
 }
 
 // ── Workspaces (F4.2) ───────────────────────────────────────────────────────

@@ -17,9 +17,11 @@ interface Props {
   layouts: SidebarLayout[];
   currentLayoutId: string | null;
   filters: FilterValues;
+  /** A Viewer (O3) opens dashboards but cannot create, rename or delete them. */
+  readOnly?: boolean;
 }
 
-export function DashboardSidebar({ layouts, currentLayoutId, filters }: Props) {
+export function DashboardSidebar({ layouts, currentLayoutId, filters, readOnly = false }: Props) {
   const router = useRouter();
   const [creating, setCreating] = useState(false);
   const [newName, setNewName] = useState('');
@@ -120,7 +122,7 @@ export function DashboardSidebar({ layouts, currentLayoutId, filters }: Props) {
                 </Link>
               )}
 
-              {renamingId !== l.id && (
+              {!readOnly && renamingId !== l.id && (
                 <div className="hidden items-center gap-1 group-hover:flex">
                   <button
                     onClick={() => { setRenamingId(l.id); setRenameValue(l.name); }}
@@ -147,7 +149,7 @@ export function DashboardSidebar({ layouts, currentLayoutId, filters }: Props) {
         })}
       </nav>
 
-      {creating ? (
+      {readOnly ? null : creating ? (
         <div className="space-y-2 rounded-lg border border-neutral-800 bg-neutral-900 p-3">
           <input
             autoFocus

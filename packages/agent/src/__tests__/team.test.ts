@@ -7,7 +7,9 @@ import {
   acceptInvitation,
   acceptInvite,
   brandingSchema,
+  canEdit,
   canManage,
+  cancelOwnerTransfer,
   changeMemberRole,
   createOrganisation,
   createOrganisationSchema,
@@ -16,7 +18,12 @@ import {
   inviteSchema,
   listFieldAccess,
   listTeam,
+  memberUpdateSchema,
+  pendingOwnerTransfer,
   removeMember,
+  requestOwnerTransfer,
+  resendInvite,
+  respondToOwnerTransfer,
   restoreMember,
   setBranding,
   setFieldRestricted,
@@ -30,7 +37,19 @@ describe('team rules (no database needed)', () => {
     expect(canManage('OWNER')).toBe(true);
     expect(canManage('ADMIN')).toBe(true);
     expect(canManage('MEMBER')).toBe(false);
+    expect(canManage('VIEWER')).toBe(false);
     expect(canManage(undefined)).toBe(false);
+  });
+
+  it('lets everyone but a Viewer build dashboards (O3)', () => {
+    expect(['OWNER', 'ADMIN', 'MEMBER', 'VIEWER'].map(canEdit)).toEqual([true, true, true, false]);
+    expect(canEdit(undefined)).toBe(false);
+  });
+
+  it('never grants the Owner role by invite or role change (O3)', () => {
+    expect(inviteSchema.safeParse({ email: 'a@b.co', role: 'OWNER' }).success).toBe(false);
+    expect(memberUpdateSchema.safeParse({ role: 'OWNER' }).success).toBe(false);
+    expect(inviteSchema.parse({ email: 'a@b.co', role: 'VIEWER' }).role).toBe('VIEWER');
   });
 
   it('lower-cases invite emails and defaults to Member', () => {
@@ -80,6 +99,7 @@ describe.skipIf(!hasTestDatabase)('team members and invites', { timeout: 20_000 
   let owner: TeamActor;
   let admin: TeamActor;
   let member: TeamActor;
+  let viewer: TeamActor;
   let outsider: TeamActor;
 
   beforeAll(async () => {
@@ -88,6 +108,7 @@ describe.skipIf(!hasTestDatabase)('team members and invites', { timeout: 20_000 
     owner = actor(await user('owner', orgId, 'OWNER'));
     admin = actor(await user('admin', orgId, 'ADMIN'));
     member = actor(await user('member', orgId, 'MEMBER'));
+    viewer = actor(await user('viewer', orgId, 'VIEWER'));
     outsider = actor(await user('outsider', otherOrgId, 'OWNER'));
   });
 
@@ -98,7 +119,8 @@ describe.skipIf(!hasTestDatabase)('team members and invites', { timeout: 20_000 
 
   it('lists the organisation’s members, Owners first, and no one else', async () => {
     const team = await listTeam(orgId);
-    expect(team.members.map((m) => m.role)).toEqual(['OWNER', 'ADMIN', 'MEMBER']);
+    expect(team.members.map((m) => m.role)).toEqual(['OWNER', 'ADMIN', 'MEMBER', 'VIEWER']);
+    expect(team.ownerTransfer).toBeNull();
     expect(team.members.map((m) => m.email)).not.toContain(email('outsider'));
   });
 
@@ -134,7 +156,10 @@ describe.skipIf(!hasTestDatabase)('team members and invites', { timeout: 20_000 
 
   it('refuses invites from Members, Owner invites from Admins, and people already on the team', async () => {
     await expectTeamError(inviteMember(member, { email: email('x'), role: 'MEMBER' }), 403);
-    await expectTeamError(inviteMember(admin, { email: email('x'), role: 'OWNER' }), 403);
+    await expectTeamError(inviteMember(viewer, { email: email('x'), role: 'VIEWER' }), 403);
+    // The Owner role moves only by transfer (O3).
+    await expectTeamError(inviteMember(admin, { email: email('x'), role: 'OWNER' as never }), 403);
+    await expectTeamError(inviteMember(owner, { email: email('x'), role: 'OWNER' as never }), 400, /transfer/);
     await expectTeamError(inviteMember(owner, { email: email('member'), role: 'MEMBER' }), 409, /already on the team/);
   });
 
@@ -223,8 +248,15 @@ describe.skipIf(!hasTestDatabase)('team members and invites', { timeout: 20_000 
     await changeMemberRole(admin, member.id, promoted.previousRole);
     await expectTeamError(changeMemberRole(member, admin.id, 'MEMBER'), 403);
     await expectTeamError(changeMemberRole(admin, owner.id, 'MEMBER'), 403);
-    await expectTeamError(changeMemberRole(admin, member.id, 'OWNER'), 403);
-    await expectTeamError(changeMemberRole(owner, owner.id, 'ADMIN'), 400, /at least one Owner/);
+    await expectTeamError(changeMemberRole(admin, member.id, 'OWNER' as never), 403);
+    await expectTeamError(changeMemberRole(owner, member.id, 'OWNER' as never), 400, /transfer/);
+    await expectTeamError(changeMemberRole(viewer, member.id, 'VIEWER'), 403);
+    // The Owner cannot step down without handing ownership on.
+    await expectTeamError(changeMemberRole(owner, owner.id, 'ADMIN'), 400, /Transfer ownership/);
+    // An Admin can make someone a Viewer and back.
+    const demoted = await changeMemberRole(admin, member.id, 'VIEWER');
+    expect(demoted).toMatchObject({ member: { role: 'VIEWER' }, previousRole: 'MEMBER' });
+    await changeMemberRole(admin, member.id, demoted.previousRole);
   });
 
   it('removes a member with undo, and never the last Owner', async () => {
@@ -237,7 +269,78 @@ describe.skipIf(!hasTestDatabase)('team members and invites', { timeout: 20_000 
     expect((await prisma.user.findUniqueOrThrow({ where: { id: member.id } })).organisationId).toBe(orgId);
 
     await expectTeamError(removeMember(admin, owner.id), 403);
-    await expectTeamError(removeMember(owner, owner.id), 400, /at least one Owner/);
+    await expectTeamError(removeMember(owner, owner.id), 400, /Transfer ownership/);
+    await expectTeamError(removeMember(viewer, member.id), 403);
+  });
+
+  it('resends a waiting invite with a fresh seven days, Owners and Admins only (O3)', async () => {
+    const sent = new Date('2026-12-01T00:00:00Z');
+    const { invite } = await inviteMember(owner, { email: email('resend'), role: 'VIEWER' }, sent);
+    expect(new Date(invite.expiresAt).getTime() - sent.getTime()).toBe(7 * 86_400_000);
+
+    const later = new Date('2026-12-10T00:00:00Z'); // lapsed by now
+    const again = await resendInvite(admin, invite.id, later);
+    expect(again).toMatchObject({ id: invite.id, role: 'VIEWER', invitedBy: 'admin' });
+    expect(new Date(again.expiresAt).getTime() - later.getTime()).toBe(7 * 86_400_000);
+
+    await expectTeamError(resendInvite(member, invite.id), 403);
+    await expectTeamError(resendInvite(viewer, invite.id), 403);
+    await expectTeamError(resendInvite(outsider, invite.id), 404);
+    await setInviteRevoked(owner, invite.id, true);
+    await expectTeamError(resendInvite(owner, invite.id), 409, /Restore it/);
+  });
+
+  it('transfers ownership only to an Admin who accepts, and the old Owner becomes an Admin (O3)', async () => {
+    const roleOf = async (id: string) =>
+      (await prisma.membership.findUniqueOrThrow({ where: { userId_organisationId: { userId: id, organisationId: orgId } } })).role;
+
+    // Only the Owner offers, and only to an Admin.
+    await expectTeamError(requestOwnerTransfer(admin, member.id), 403);
+    await expectTeamError(requestOwnerTransfer(viewer, admin.id), 403);
+    await expectTeamError(requestOwnerTransfer(owner, member.id), 400, /only to an Admin/);
+    await expectTeamError(requestOwnerTransfer(owner, owner.id), 400);
+    await expectTeamError(requestOwnerTransfer(owner, outsider.id), 404);
+
+    // Declined: nothing changes.
+    await requestOwnerTransfer(owner, admin.id);
+    await expectTeamError(respondToOwnerTransfer(member, true), 404);
+    await respondToOwnerTransfer(admin, false);
+    expect(await pendingOwnerTransfer(orgId)).toBeNull();
+    expect(await roleOf(owner.id)).toBe('OWNER');
+
+    // Withdrawn by the Owner.
+    await requestOwnerTransfer(owner, admin.id);
+    await cancelOwnerTransfer(owner);
+    await expectTeamError(respondToOwnerTransfer(admin, true), 404);
+
+    // Lapses after seven days.
+    const offered = new Date();
+    await requestOwnerTransfer(owner, admin.id, offered);
+    await expectTeamError(respondToOwnerTransfer(admin, true, new Date(offered.getTime() + 8 * 86_400_000)), 404);
+
+    // Withdrawn when the Admin stops being one.
+    await requestOwnerTransfer(owner, admin.id);
+    await changeMemberRole(owner, admin.id, 'MEMBER');
+    expect(await pendingOwnerTransfer(orgId)).toBeNull();
+    await changeMemberRole(owner, admin.id, 'ADMIN');
+
+    // Accepted: the roles swap, and the team shows it.
+    const offer = await requestOwnerTransfer(owner, admin.id);
+    expect(offer).toMatchObject({ fromUserId: owner.id, toUserId: admin.id, toName: 'admin' });
+    expect((await listTeam(orgId)).ownerTransfer?.toUserId).toBe(admin.id);
+    await respondToOwnerTransfer(admin, true);
+    expect([await roleOf(admin.id), await roleOf(owner.id)]).toEqual(['OWNER', 'ADMIN']);
+    expect((await prisma.user.findUniqueOrThrow({ where: { id: admin.id } })).role).toBe('OWNER');
+    expect(await prisma.membership.count({ where: { organisationId: orgId, role: 'OWNER' } })).toBe(1);
+    expect(await pendingOwnerTransfer(orgId)).toBeNull();
+
+    // The former Owner can no longer offer it; the new Owner can hand it back.
+    const newOwner = { ...admin, role: 'OWNER' as const };
+    const formerOwner = { ...owner, role: 'ADMIN' as const };
+    await expectTeamError(requestOwnerTransfer(formerOwner, admin.id), 403);
+    await requestOwnerTransfer(newOwner, owner.id);
+    await respondToOwnerTransfer(formerOwner, true);
+    expect([await roleOf(owner.id), await roleOf(admin.id)]).toEqual(['OWNER', 'ADMIN']);
   });
 
   it('restricts custom fields, Owners and Admins only, in one organisation', async () => {

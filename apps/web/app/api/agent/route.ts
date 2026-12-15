@@ -14,7 +14,7 @@ import {
 } from '@koora/agent';
 import { getAIClient, parseAIError, AIRateLimitError } from '@platform/ai';
 import { layoutConfigSchema, parseBody, widgetInstanceSchema } from '@/lib/validation';
-import { requireOrgUser } from '@/lib/agent/session';
+import { requireEditor } from '@/lib/agent/session';
 import { audit } from '@/lib/audit';
 
 // The tool loop makes up to 12 model calls.
@@ -58,7 +58,7 @@ export interface PublicResult {
 }
 
 export async function POST(request: NextRequest) {
-  const user = await requireOrgUser();
+  const user = await requireEditor();
   if (user instanceof NextResponse) return user;
   const organisationId = user.organisationId;
 

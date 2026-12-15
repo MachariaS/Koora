@@ -200,6 +200,15 @@ describe.skipIf(!hasTestDatabase)('autonomy settings and scheduled tasks', () =>
     expect((await runScheduledTask(task.id, { client: away.client, model: 'test' })).status).not.toBe('skipped');
     expect(away.create).toHaveBeenCalled();
 
+    // A Viewer changes no dashboards (O3), so their task stops too.
+    await prisma.membership.update({ where: { userId_organisationId: { userId: ownerId, organisationId: orgId } }, data: { role: 'VIEWER' } });
+    const viewer = scriptedClient([{ content: 'unused' }]);
+    expect(await runScheduledTask(task.id, { client: viewer.client, model: 'test' })).toMatchObject({
+      status: 'skipped',
+      message: 'Skipped: the task owner is now a Viewer.',
+    });
+    expect(viewer.create).not.toHaveBeenCalled();
+
     await prisma.membership.delete({ where: { userId_organisationId: { userId: ownerId, organisationId: orgId } } });
     const gone = scriptedClient([{ content: 'unused' }]);
     const result = await runScheduledTask(task.id, { client: gone.client, model: 'test' });

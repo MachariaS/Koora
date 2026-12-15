@@ -19,7 +19,7 @@ import { createOrgRedactor } from './redactor';
 import { applyVersion, proposeVersion, VersionError } from './versions';
 import type { LayoutConfig, WidgetInstance } from './widgets';
 
-type Role = 'OWNER' | 'ADMIN' | 'MEMBER';
+type Role = 'OWNER' | 'ADMIN' | 'MEMBER' | 'VIEWER';
 
 export interface AutonomySettings {
   /** What applies to this person now. */
@@ -68,7 +68,7 @@ export async function updateAutonomy(
 ): Promise<AutonomySettings> {
   const current = await getAutonomy(caller.organisationId, caller.userId);
   const changesOrg = update.orgDefault !== undefined || update.orgMax !== undefined;
-  if (changesOrg && caller.role === 'MEMBER') {
+  if (changesOrg && caller.role !== 'OWNER' && caller.role !== 'ADMIN') {
     throw new VersionError('Only owners and admins can change the organisation settings.', 403);
   }
 
@@ -248,7 +248,7 @@ export async function runScheduledTask(taskId: string, deps: TaskRunDeps): Promi
     where: { id: taskId },
     include: {
       layout: { select: { name: true, layoutConfig: true, organisationId: true } },
-      user: { select: { autonomyLevel: true, memberships: { select: { organisationId: true } } } },
+      user: { select: { autonomyLevel: true, memberships: { select: { organisationId: true, role: true } } } },
       organisation: { select: { defaultAutonomy: true, maxAutonomy: true } },
     },
   });
@@ -264,9 +264,13 @@ export async function runScheduledTask(taskId: string, deps: TaskRunDeps): Promi
 
   // The owner may be working in another organisation (F4.2); what counts is that they still belong to this one.
   const org = task.organisation;
-  const stillMember = task.user.memberships.some((m) => m.organisationId === task.organisationId);
-  if (!stillMember || task.layout.organisationId !== task.organisationId) {
+  const membership = task.user.memberships.find((m) => m.organisationId === task.organisationId);
+  if (!membership || task.layout.organisationId !== task.organisationId) {
     return finish({ status: 'skipped', message: 'Skipped: the task owner left the organisation.' });
+  }
+  // A Viewer changes no dashboards (O3), so neither does a task they set up before.
+  if (membership.role === 'VIEWER') {
+    return finish({ status: 'skipped', message: 'Skipped: the task owner is now a Viewer.' });
   }
   const level = effectiveAutonomy({ userLevel: task.user.autonomyLevel, orgDefault: org.defaultAutonomy, orgMax: org.maxAutonomy });
   if (!isAtLeast(level, 'SCHEDULED')) {

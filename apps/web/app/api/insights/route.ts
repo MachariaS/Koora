@@ -1,6 +1,8 @@
 import { auth } from '@clerk/nextjs/server';
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@koora/db';
+import { canEdit } from '@koora/agent';
+import { viewerForbidden } from '@/lib/agent/session';
 import { parseBody, insightsRequestSchema } from '@/lib/validation';
 import {
   executeMetric,
@@ -389,7 +391,7 @@ export async function POST(request: NextRequest) {
 
   const user = await prisma.user.findUnique({
     where: { clerkId },
-    select: { id: true, organisationId: true },
+    select: { id: true, organisationId: true, role: true },
   });
   if (!user?.organisationId) {
     return NextResponse.json({ error: 'No organisation linked to this account.' }, { status: 400 });
@@ -402,6 +404,8 @@ export async function POST(request: NextRequest) {
     case 'explain':
       return handleExplain(user.organisationId, user.id, parsed.data);
     case 'suggest':
+      // Suggesting a card builds the dashboard; explaining one only reads it (O3).
+      if (!canEdit(user.role)) return viewerForbidden();
       return handleSuggest(user.organisationId, parsed.data);
     case 'anomaly':
       return handleAnomaly(user.organisationId, user.id);

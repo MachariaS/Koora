@@ -10,6 +10,10 @@ const { db, agent, email } = vi.hoisted(() => ({
     removeMember: vi.fn(),
     restoreMember: vi.fn(),
     setInviteRevoked: vi.fn(),
+    resendInvite: vi.fn(),
+    requestOwnerTransfer: vi.fn(),
+    cancelOwnerTransfer: vi.fn(),
+    respondToOwnerTransfer: vi.fn(),
     listFieldAccess: vi.fn(),
     setFieldRestricted: vi.fn(),
   },
@@ -30,6 +34,8 @@ import { GET, POST } from '../route';
 import { DELETE as removeRoute, PATCH as roleRoute } from '../members/[id]/route';
 import { POST as restoreRoute } from '../members/restore/route';
 import { PATCH as inviteRoute } from '../invites/[id]/route';
+import { POST as resendRoute } from '../invites/[id]/resend/route';
+import { DELETE as cancelTransfer, PATCH as answerTransfer, POST as offerTransfer } from '../owner-transfer/route';
 import { GET as fieldsRoute } from '../fields/route';
 import { PATCH as fieldRoute } from '../fields/[id]/route';
 
@@ -151,5 +157,41 @@ describe('team routes (F3.6)', () => {
     expect((await GET()).status).toBe(400);
     expect((await POST(req('/api/team', 'POST', { email: 'a@b.co' }))).status).toBe(400);
     expect(agent.listTeam).not.toHaveBeenCalled();
+  });
+
+  it('resends an invite and emails it again (O3)', async () => {
+    agent.resendInvite.mockResolvedValue(invite);
+    const res = await resendRoute(req('/api/team/invites/x1/resend', 'POST'), params);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ invite, emailed: false, signUpUrl: 'http://localhost/sign-up' });
+    expect(agent.resendInvite).toHaveBeenCalledWith(owner, 'x1');
+    expect(email.sendEmail.mock.calls[0][0].to).toEqual(['new@acme.co']);
+
+    agent.resendInvite.mockRejectedValue(new TeamError('This invite was revoked. Restore it to send it again.', 409));
+    expect((await resendRoute(req('/api/team/invites/x1/resend', 'POST'), params)).status).toBe(409);
+  });
+
+  it('offers, withdraws and answers an ownership transfer (O3)', async () => {
+    const transfer = {
+      fromUserId: 'u1', fromName: 'Ana', toUserId: 'u3', toName: 'Ben',
+      requestedAt: '2026-12-15T00:00:00.000Z', expiresAt: '2026-12-22T00:00:00.000Z',
+    };
+    agent.requestOwnerTransfer.mockResolvedValue(transfer);
+    const offered = await offerTransfer(req('/api/team/owner-transfer', 'POST', { userId: 'u3' }));
+    expect(offered.status).toBe(201);
+    expect(await offered.json()).toEqual({ ownerTransfer: transfer });
+    expect(agent.requestOwnerTransfer).toHaveBeenCalledWith(owner, 'u3');
+    expect((await offerTransfer(req('/api/team/owner-transfer', 'POST', { userId: 'u3', extra: 1 }))).status).toBe(422);
+
+    agent.cancelOwnerTransfer.mockResolvedValue(transfer);
+    expect(await (await cancelTransfer()).json()).toEqual({ ownerTransfer: null });
+
+    agent.respondToOwnerTransfer.mockResolvedValue(transfer);
+    expect(await (await answerTransfer(req('/api/team/owner-transfer', 'PATCH', { accept: true }))).json()).toEqual({ accepted: true });
+    expect(agent.respondToOwnerTransfer).toHaveBeenCalledWith(owner, true);
+    expect((await answerTransfer(req('/api/team/owner-transfer', 'PATCH', { accept: 'yes' }))).status).toBe(422);
+
+    agent.requestOwnerTransfer.mockRejectedValue(new TeamError('Only the Owner can transfer ownership.', 403));
+    expect((await offerTransfer(req('/api/team/owner-transfer', 'POST', { userId: 'u3' }))).status).toBe(403);
   });
 });

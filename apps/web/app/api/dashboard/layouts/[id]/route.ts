@@ -4,17 +4,19 @@ import { z } from 'zod';
 import { prisma } from '@koora/db';
 import { parseBody } from '@/lib/validation';
 import { audit } from '@/lib/audit';
+import { canEdit } from '@koora/agent';
+import { viewerForbidden } from '@/lib/agent/session';
 
 async function loadOwnedLayout(layoutId: string, clerkId: string) {
   const [user, layout] = await Promise.all([
-    prisma.user.findUnique({ where: { clerkId }, select: { id: true, organisationId: true } }),
+    prisma.user.findUnique({ where: { clerkId }, select: { id: true, organisationId: true, role: true } }),
     prisma.dashboardLayout.findUnique({ where: { id: layoutId } }),
   ]);
 
   if (!layout || !user || layout.organisationId !== user.organisationId || layout.createdByUserId !== user.id) {
     return null;
   }
-  return { layout, actor: { id: user.id, organisationId: layout.organisationId } };
+  return { layout, actor: { id: user.id, organisationId: layout.organisationId }, canEdit: canEdit(user.role) };
 }
 
 export async function PATCH(
@@ -27,6 +29,7 @@ export async function PATCH(
   const { id } = await params;
   const owned = await loadOwnedLayout(id, clerkId);
   if (!owned) return NextResponse.json({ error: 'Not found.' }, { status: 404 });
+  if (!owned.canEdit) return viewerForbidden();
 
   const parsed = await parseBody(
     request,
@@ -58,6 +61,7 @@ export async function DELETE(
   const { id } = await params;
   const owned = await loadOwnedLayout(id, clerkId);
   if (!owned) return NextResponse.json({ error: 'Not found.' }, { status: 404 });
+  if (!owned.canEdit) return viewerForbidden();
 
   await prisma.dashboardLayout.delete({ where: { id } });
   await audit(owned.actor, 'dashboard.delete', { type: 'dashboard', id, label: owned.layout.name });

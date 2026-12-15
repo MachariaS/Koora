@@ -94,6 +94,7 @@ export default async function DashboardPage({
   const department = typeof sp.department === 'string' ? sp.department : undefined;
 
   const requestedLayoutId = typeof sp.layout === 'string' ? sp.layout : null;
+  const viewer = user.role === 'VIEWER';
 
   // Fetch the active layout, the sidebar list of dashboards, and departments
   // for the filter bar — all in parallel.
@@ -112,8 +113,9 @@ export default async function DashboardPage({
         const requested = await prisma.dashboardLayout.findUnique({ where: { id: requestedLayoutId } });
         if (requested && requested.organisationId === organisationId) return requested;
       }
+      // A Viewer (O3) builds none of their own, so they open the organisation's latest.
       const own = await prisma.dashboardLayout.findFirst({
-        where: { createdByUserId: user.id, organisationId },
+        where: viewer ? { organisationId } : { createdByUserId: user.id, organisationId },
         orderBy: { updatedAt: 'desc' },
       });
       return own ?? prisma.dashboardLayout.findFirst({
@@ -122,8 +124,9 @@ export default async function DashboardPage({
       });
     })(),
     (async () => {
+      // A Viewer sees every dashboard in the organisation, read-only.
       let layouts = await prisma.dashboardLayout.findMany({
-        where: { createdByUserId: user.id, organisationId },
+        where: viewer ? { organisationId } : { createdByUserId: user.id, organisationId },
         select: { id: true, name: true, isDefault: true, updatedAt: true },
         orderBy: { createdAt: 'asc' },
       });
@@ -171,6 +174,7 @@ export default async function DashboardPage({
         updatedAt={new Date().toISOString()}
         layouts={sidebarLayouts.map((l) => ({ ...l, updatedAt: l.updatedAt.toISOString() }))}
         canShare={user.role === 'OWNER' || user.role === 'ADMIN'}
+        canEdit={!viewer}
         copyTargets={copyTargets}
       />
     </main>

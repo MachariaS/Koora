@@ -14,7 +14,7 @@ const { db } = vi.hoisted(() => ({
 }));
 
 vi.mock('@clerk/nextjs/server', () => ({ auth: async () => ({ userId: 'clerk_1' }) }));
-vi.mock('@koora/db', () => ({ prisma: db }));
+vi.mock('@koora/db', async () => ({ ...(await vi.importActual<object>('@koora/db')), prisma: db }));
 
 import { POST } from '../route';
 
@@ -34,7 +34,7 @@ function post(body: unknown) {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  db.user.findUnique.mockResolvedValue({ id: 'u1', organisationId: 'org1' });
+  db.user.findUnique.mockResolvedValue({ id: 'u1', organisationId: 'org1', role: 'MEMBER' });
   db.dashboardLayout.findFirst.mockResolvedValue(null);
   db.dashboardLayout.create.mockImplementation(async ({ data }) => ({ id: 'new', ...data }));
   db.dashboardLayout.update.mockImplementation(async ({ where, data }) => ({ id: where.id, ...data }));

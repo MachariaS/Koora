@@ -15,8 +15,10 @@ const { db, runAgent, proposeVersion, applyVersion, getAutonomy } = vi.hoisted((
 vi.mock('@clerk/nextjs/server', () => ({
   auth: async () => ({ userId: 'clerk_1' }),
 }));
-vi.mock('@koora/db', () => ({ prisma: db }));
-vi.mock('@koora/agent', () => ({
+vi.mock('@koora/db', async () => ({ ...(await vi.importActual<object>('@koora/db')), prisma: db }));
+vi.mock('@koora/agent', async () => ({
+  // The real role rules (O3).
+  canEdit: (await vi.importActual<typeof import('@koora/agent')>('@koora/agent')).canEdit,
   runAgent,
   proposeVersion,
   applyVersion,

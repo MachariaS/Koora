@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 interface Membership {
   organisationId: string;
   name: string;
-  role: 'OWNER' | 'ADMIN' | 'MEMBER';
+  role: 'OWNER' | 'ADMIN' | 'MEMBER' | 'VIEWER';
   managedBy: string | null;
   active: boolean;
 }
@@ -13,7 +13,7 @@ interface Membership {
 interface Invitation {
   id: string;
   organisationName: string;
-  role: 'OWNER' | 'ADMIN' | 'MEMBER';
+  role: 'OWNER' | 'ADMIN' | 'MEMBER' | 'VIEWER';
 }
 
 interface Workspaces {
@@ -22,7 +22,7 @@ interface Workspaces {
   current: { id: string; name: string; canManage: boolean };
 }
 
-const ROLE: Record<Membership['role'], string> = { OWNER: 'Owner', ADMIN: 'Admin', MEMBER: 'Member' };
+const ROLE: Record<Membership['role'], string> = { OWNER: 'Owner', ADMIN: 'Admin', MEMBER: 'Member', VIEWER: 'Viewer' };
 
 async function post<T>(url: string, body?: unknown): Promise<T> {
   const res = await fetch(url, {

@@ -2,6 +2,8 @@ import { auth } from '@clerk/nextjs/server';
 import { NextRequest } from 'next/server';
 import { z } from 'zod';
 import { prisma } from '@koora/db';
+import { canEdit } from '@koora/agent';
+import { viewerForbidden } from '@/lib/agent/session';
 import { parseBody } from '@/lib/validation';
 import {
   getHeadcount,
@@ -137,11 +139,12 @@ export async function POST(request: NextRequest) {
 
   const user = await prisma.user.findUnique({
     where: { clerkId },
-    select: { organisationId: true },
+    select: { organisationId: true, role: true },
   });
   if (!user?.organisationId) {
     return new Response('No organisation linked.', { status: 400 });
   }
+  if (!canEdit(user.role)) return viewerForbidden();
 
   const parsed = await parseBody(request, copilotRequestSchema);
   if ('error' in parsed) return parsed.error;

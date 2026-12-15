@@ -1,12 +1,12 @@
 import { auth } from '@clerk/nextjs/server';
 import { NextResponse } from 'next/server';
 import { prisma } from '@koora/db';
-import { TeamError, VersionError } from '@koora/agent';
+import { TeamError, VersionError, canEdit } from '@koora/agent';
 
 export interface SessionUser {
   id: string;
   organisationId: string;
-  role: 'OWNER' | 'ADMIN' | 'MEMBER';
+  role: 'OWNER' | 'ADMIN' | 'MEMBER' | 'VIEWER';
 }
 
 /** The signed-in user with an organisation, or the response to send instead. */
@@ -36,6 +36,24 @@ export async function requireManager(): Promise<SessionUser | NextResponse> {
   if (user.role !== 'OWNER' && user.role !== 'ADMIN') {
     return NextResponse.json({ error: MANAGERS_ONLY }, { status: 403 });
   }
+  return user;
+}
+
+export const VIEWERS_READ_ONLY = 'Viewers can look at dashboards but not change them. Ask an Admin for the Member role.';
+
+/** The 403 a Viewer gets for anything that changes a dashboard or runs the agent (O3). */
+export function viewerForbidden(): NextResponse {
+  return NextResponse.json({ error: VIEWERS_READ_ONLY }, { status: 403 });
+}
+
+/**
+ * The signed-in Owner, Admin or Member, or the response to send instead: 403
+ * for a Viewer (O3). Guards building dashboards and using the agent.
+ */
+export async function requireEditor(): Promise<SessionUser | NextResponse> {
+  const user = await requireOrgUser();
+  if (user instanceof NextResponse) return user;
+  if (!canEdit(user.role)) return viewerForbidden();
   return user;
 }
 

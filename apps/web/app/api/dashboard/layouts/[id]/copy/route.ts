@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@koora/db';
 import { parseBody } from '@/lib/validation';
-import { requireOrgUser } from '@/lib/agent/session';
+import { requireEditor } from '@/lib/agent/session';
 import { audit } from '@/lib/audit';
 import { copyLayoutSchema, organisationSpecificWidgets, undoCopySchema } from '@/lib/workspaces';
 
@@ -22,7 +22,7 @@ async function managedOrganisations(userId: string, organisationIds: string[]) {
  * with DELETE and the returned layout ids.
  */
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  const user = await requireOrgUser();
+  const user = await requireEditor();
   if (user instanceof NextResponse) return user;
   const parsed = await parseBody(request, copyLayoutSchema);
   if ('error' in parsed) return parsed.error;
@@ -84,7 +84,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
 
 /** Undoes a copy: deletes copies the caller made, in organisations they still manage. */
 export async function DELETE(request: NextRequest) {
-  const user = await requireOrgUser();
+  const user = await requireEditor();
   if (user instanceof NextResponse) return user;
   const parsed = await parseBody(request, undoCopySchema);
   if ('error' in parsed) return parsed.error;

@@ -1,5 +1,7 @@
 import { auth } from '@clerk/nextjs/server';
 import { NextRequest, NextResponse } from 'next/server';
+import { canEdit } from '@koora/agent';
+import { viewerForbidden } from '@/lib/agent/session';
 import { z } from 'zod';
 import { prisma } from '@koora/db';
 import { layoutConfigSchema, parseBody } from '@/lib/validation';
@@ -38,11 +40,12 @@ export async function POST(request: NextRequest) {
 
   const user = await prisma.user.findUnique({
     where: { clerkId },
-    select: { id: true, organisationId: true },
+    select: { id: true, organisationId: true, role: true },
   });
   if (!user?.organisationId) {
     return NextResponse.json({ error: 'No organisation linked.' }, { status: 400 });
   }
+  if (!canEdit(user.role)) return viewerForbidden();
 
   const parsed = await parseBody(
     request,

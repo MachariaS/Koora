@@ -10,10 +10,14 @@ datasource db {
 
 // ── Enums ─────────────────────────────────────────────────────────────────────
 
+/// Owner: one per organisation, moves only by transfer (O3). Admin: manages
+/// the team, sources and settings. Member: builds dashboards and asks the
+/// agent. Viewer: reads dashboards and changes nothing.
 enum Role {
   OWNER
   ADMIN
   MEMBER
+  VIEWER
 }
 
 enum DataSourceKind {
@@ -125,6 +129,13 @@ model Organisation {
   defaultAutonomy AutonomyLevel @default(ASK_FIRST)
   /// The most autonomy any member of the organisation may choose.
   maxAutonomy     AutonomyLevel @default(SCHEDULED)
+
+  /// A waiting ownership transfer (O3): the Owner offered the organisation to
+  /// an Admin, who has to accept. Cleared when it is accepted, declined,
+  /// cancelled or found lapsed.
+  ownerTransferFromId      String?
+  ownerTransferToId        String?
+  ownerTransferRequestedAt DateTime?
 }
 
 // ── User ──────────────────────────────────────────────────────────────────────

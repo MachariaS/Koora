@@ -32,6 +32,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Privacy policy: Gemini row and AI section updated to describe the redaction.
 
 ### Added
+- Roles, invites and ownership (O3). A new Viewer role sees every dashboard but cannot build or
+  change them, use Ask Koora or run the agent. The Owner role now moves only by transfer: the Owner
+  offers it to an Admin under Settings → Team, the Admin accepts within 7 days, and the old Owner
+  becomes an Admin. Invites can be resent for a fresh 7 days. Pending Owner invites become Admin
+  invites.
 - Audit log (F4.5). Owners and Admins see who viewed, exported, changed or deleted what under
   Settings → Audit log, including changes the agent made on its own, filtered by kind and date.
   Covers dashboards, share links and their opens, PDF exports, agent changes and tasks, data

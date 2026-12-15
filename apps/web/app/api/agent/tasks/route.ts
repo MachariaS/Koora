@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createTask, listTasks, taskInputSchema } from '@koora/agent';
 import { parseBody } from '@/lib/validation';
-import { requireOrgUser, versionErrorResponse } from '@/lib/agent/session';
+import { requireEditor, requireOrgUser, versionErrorResponse } from '@/lib/agent/session';
 import { audit } from '@/lib/audit';
 
 /** The caller's scheduled agent tasks. */
@@ -14,7 +14,7 @@ export async function GET() {
 }
 
 export async function POST(request: NextRequest) {
-  const user = await requireOrgUser();
+  const user = await requireEditor();
   if (user instanceof NextResponse) return user;
   const parsed = await parseBody(request, taskInputSchema);
   if ('error' in parsed) return parsed.error;

@@ -1,10 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { rejectVersion } from '@koora/agent';
-import { requireOrgUser, versionErrorResponse } from '@/lib/agent/session';
+import { requireEditor, versionErrorResponse } from '@/lib/agent/session';
 import { audit } from '@/lib/audit';
 
 export async function POST(_request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  const user = await requireOrgUser();
+  const user = await requireEditor();
   if (user instanceof NextResponse) return user;
   const { id } = await params;
   try {

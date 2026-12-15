@@ -28,8 +28,11 @@ const { db, agent, VersionError } = vi.hoisted(() => {
 vi.mock('@clerk/nextjs/server', () => ({
   auth: async () => ({ userId: 'clerk_1' }),
 }));
-vi.mock('@koora/db', () => ({ prisma: db }));
-vi.mock('@koora/agent', () => ({ ...agent, VersionError }));
+vi.mock('@koora/db', async () => ({ ...(await vi.importActual<object>('@koora/db')), prisma: db }));
+vi.mock('@koora/agent', async () => {
+  const { canEdit, canManage } = await vi.importActual<typeof import('@koora/agent')>('@koora/agent');
+  return { ...agent, VersionError, canEdit, canManage };
+});
 
 import { POST as apply } from '../[id]/apply/route';
 import { POST as reject } from '../[id]/reject/route';

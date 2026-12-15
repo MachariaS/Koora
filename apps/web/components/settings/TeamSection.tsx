@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 
-type Role = 'OWNER' | 'ADMIN' | 'MEMBER';
+type Role = 'OWNER' | 'ADMIN' | 'MEMBER' | 'VIEWER';
 
 interface Member {
   id: string;
@@ -21,9 +21,18 @@ interface Invite {
   revoked: boolean;
 }
 
+interface OwnerTransfer {
+  fromUserId: string;
+  fromName: string | null;
+  toUserId: string;
+  toName: string | null;
+  expiresAt: string;
+}
+
 interface TeamState {
   members: Member[];
   invites: Invite[];
+  ownerTransfer: OwnerTransfer | null;
   me: { id: string; role: Role };
   canManage: boolean;
   emailConfigured: boolean;
@@ -41,12 +50,15 @@ interface FieldAccess {
 /** Undo for the last change: the request that puts it back. */
 type Undo = { message: string; url: string; method: string; body?: unknown };
 
-const ROLE_LABELS: Record<Role, string> = { OWNER: 'Owner', ADMIN: 'Admin', MEMBER: 'Member' };
+const ROLE_LABELS: Record<Role, string> = { OWNER: 'Owner', ADMIN: 'Admin', MEMBER: 'Member', VIEWER: 'Viewer' };
 const ROLE_HELP: Record<Role, string> = {
-  OWNER: 'Everything, including making other Owners.',
+  OWNER: 'Everything, including deleting the organisation and handing it on. There is one Owner.',
   ADMIN: 'Connects data, manages the team and approves metrics. Sees restricted fields.',
-  MEMBER: 'Uses dashboards and the agent. Cannot see restricted fields or change data sources.',
+  MEMBER: 'Builds dashboards and uses the agent. Cannot see restricted fields or change data sources.',
+  VIEWER: 'Looks at dashboards and exports them. Cannot change anything or use the agent.',
 };
+/** Roles an invite or role change can give: the Owner role moves only by transfer. */
+const GRANTABLE: Role[] = ['ADMIN', 'MEMBER', 'VIEWER'];
 
 async function send<T>(url: string, method: string, body?: unknown): Promise<T> {
   const res = await fetch(url, {
@@ -75,6 +87,7 @@ export function TeamSection(props: { onError: (message: string | null) => void }
   const [notice, setNotice] = useState<string | null>(null);
   const [email, setEmail] = useState('');
   const [role, setRole] = useState<Role>('MEMBER');
+  const [transferTo, setTransferTo] = useState('');
 
   const load = useCallback(async () => {
     try {
@@ -130,6 +143,26 @@ export function TeamSection(props: { onError: (message: string | null) => void }
     }
   }
 
+  async function resend(i: Invite) {
+    setBusy(true);
+    onError(null);
+    setNotice(null);
+    try {
+      const res = await send<{ invite: Invite; emailed: boolean; signUpUrl: string }>(`/api/team/invites/${i.id}/resend`, 'POST');
+      setUndo(null);
+      setNotice(
+        res.emailed
+          ? `We emailed ${i.email} again. The invite now lasts until ${new Date(res.invite.expiresAt).toLocaleDateString()}.`
+          : `Email is not set up, so send ${i.email} this link yourself: ${res.signUpUrl}. The invite now lasts until ${new Date(res.invite.expiresAt).toLocaleDateString()}.`,
+      );
+      await load();
+    } catch (err) {
+      onError(err instanceof Error ? err.message : 'Could not resend the invite.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   if (!team) {
     return (
       <section className="space-y-4">
@@ -140,9 +173,12 @@ export function TeamSection(props: { onError: (message: string | null) => void }
   }
 
   const isOwner = team.me.role === 'OWNER';
-  // Only an Owner may grant, change or remove the Owner role.
-  const grantable: Role[] = isOwner ? ['OWNER', 'ADMIN', 'MEMBER'] : ['ADMIN', 'MEMBER'];
-  const mayChange = (m: Member) => team.canManage && (isOwner || m.role !== 'OWNER');
+  // The Owner's role changes only by transfer. Organisations from before O3
+  // may have a second Owner, whom the Owner can still move to another role.
+  const mayChange = (m: Member) => team.canManage && (m.role !== 'OWNER' || (isOwner && m.id !== team.me.id));
+  const admins = team.members.filter((m) => m.role === 'ADMIN');
+  const transfer = team.ownerTransfer;
+  const until = (iso: string) => new Date(iso).toLocaleDateString();
 
   return (
     <section className="space-y-4">
@@ -161,6 +197,22 @@ export function TeamSection(props: { onError: (message: string | null) => void }
           <button className={BUTTON} disabled={busy} onClick={() => void run(() => send(undo.url, undo.method, undo.body))}>
             Undo
           </button>
+        </div>
+      )}
+      {transfer && transfer.toUserId === team.me.id && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-teal-500/30 bg-teal-500/10 px-4 py-3 text-xs text-teal-100">
+          <span>
+            {transfer.fromName ?? 'The Owner'} has offered you ownership of this organisation, until {until(transfer.expiresAt)}. If
+            you accept, you become the Owner and they become an Admin.
+          </span>
+          <span className="flex gap-2">
+            <button className={BUTTON} disabled={busy} onClick={() => void run(() => send('/api/team/owner-transfer', 'PATCH', { accept: true }))}>
+              Accept
+            </button>
+            <button className={BUTTON} disabled={busy} onClick={() => void run(() => send('/api/team/owner-transfer', 'PATCH', { accept: false }))}>
+              Decline
+            </button>
+          </span>
         </div>
       )}
       {notice && (
@@ -186,15 +238,20 @@ export function TeamSection(props: { onError: (message: string | null) => void }
                   aria-label={`Role for ${m.name ?? m.email}`}
                   onChange={(e) => {
                     const next = e.target.value as Role;
-                    void run(() => send(`/api/team/members/${m.id}`, 'PATCH', { role: next }), {
-                      message: `${m.name ?? m.email} is now ${ROLE_LABELS[next]}.`,
-                      url: `/api/team/members/${m.id}`,
-                      method: 'PATCH',
-                      body: { role: m.role },
-                    });
+                    // An Owner cannot be put back by a role change, so that one has no undo.
+                    const back = m.role === 'OWNER' ? null : { url: `/api/team/members/${m.id}`, method: 'PATCH', body: { role: m.role } };
+                    void run(
+                      () => send(`/api/team/members/${m.id}`, 'PATCH', { role: next }),
+                      back && { message: `${m.name ?? m.email} is now ${ROLE_LABELS[next]}.`, ...back },
+                    );
                   }}
                 >
-                  {grantable.map((r) => (
+                  {m.role === 'OWNER' && (
+                    <option value="OWNER" disabled>
+                      Owner
+                    </option>
+                  )}
+                  {GRANTABLE.map((r) => (
                     <option key={r} value={r}>
                       {ROLE_LABELS[r]}
                     </option>
@@ -233,25 +290,30 @@ export function TeamSection(props: { onError: (message: string | null) => void }
                 {i.email} · {ROLE_LABELS[i.role]}
                 <span className="text-neutral-500">
                   {' '}
-                  · until {new Date(i.expiresAt).toLocaleDateString()}
+                  · until {until(i.expiresAt)}
                   {i.invitedBy && ` · invited by ${i.invitedBy}`}
                 </span>
               </p>
-              {team.canManage && (isOwner || i.role !== 'OWNER') && (
-                <button
-                  className={BUTTON}
-                  disabled={busy}
-                  onClick={() =>
-                    void run(() => send(`/api/team/invites/${i.id}`, 'PATCH', { revoked: true }), {
-                      message: `Revoked the invite for ${i.email}.`,
-                      url: `/api/team/invites/${i.id}`,
-                      method: 'PATCH',
-                      body: { revoked: false },
-                    })
-                  }
-                >
-                  Revoke
-                </button>
+              {team.canManage && (
+                <span className="flex shrink-0 gap-2">
+                  <button className={BUTTON} disabled={busy} onClick={() => void resend(i)}>
+                    Resend
+                  </button>
+                  <button
+                    className={BUTTON}
+                    disabled={busy}
+                    onClick={() =>
+                      void run(() => send(`/api/team/invites/${i.id}`, 'PATCH', { revoked: true }), {
+                        message: `Revoked the invite for ${i.email}.`,
+                        url: `/api/team/invites/${i.id}`,
+                        method: 'PATCH',
+                        body: { revoked: false },
+                      })
+                    }
+                  >
+                    Revoke
+                  </button>
+                </span>
               )}
             </div>
           ))}
@@ -276,7 +338,7 @@ export function TeamSection(props: { onError: (message: string | null) => void }
               onChange={(e) => setEmail(e.target.value)}
             />
             <select className={INPUT} value={role} aria-label="Role for the invite" onChange={(e) => setRole(e.target.value as Role)}>
-              {grantable.map((r) => (
+              {GRANTABLE.map((r) => (
                 <option key={r} value={r}>
                   {ROLE_LABELS[r]}
                 </option>
@@ -287,10 +349,62 @@ export function TeamSection(props: { onError: (message: string | null) => void }
             </button>
           </div>
           <p className="text-xs text-neutral-500">
-            {ROLE_HELP[role]} Invites last 14 days.
+            {ROLE_HELP[role]} Invites last 7 days.
             {!team.emailConfigured && ' Email is not set up, so you will get a link to send yourself.'}
           </p>
         </form>
+      )}
+
+      {isOwner && (
+        <div className="space-y-2 rounded-xl border border-neutral-800 bg-neutral-900/60 p-4">
+          <div>
+            <p className="text-sm font-medium text-neutral-100">Transfer ownership</p>
+            <p className="text-xs text-neutral-400">
+              Hand the organisation to an Admin. Nothing changes until they accept; then they become the Owner and you
+              become an Admin.
+            </p>
+          </div>
+          {transfer ? (
+            <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-neutral-300">
+              <span>
+                Waiting for {transfer.toName ?? 'the Admin'} to accept, until {until(transfer.expiresAt)}.
+              </span>
+              <button className={BUTTON} disabled={busy} onClick={() => void run(() => send('/api/team/owner-transfer', 'DELETE'))}>
+                Withdraw
+              </button>
+            </div>
+          ) : admins.length === 0 ? (
+            <p className="text-xs text-neutral-500">Make someone an Admin first: ownership can only go to an Admin.</p>
+          ) : (
+            <div className="flex flex-wrap items-center gap-2">
+              <select className={INPUT} value={transferTo} aria-label="Admin to offer ownership to" onChange={(e) => setTransferTo(e.target.value)}>
+                <option value="">Choose an Admin</option>
+                {admins.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.name ?? a.email}
+                  </option>
+                ))}
+              </select>
+              <button
+                className={BUTTON}
+                disabled={busy || !transferTo}
+                onClick={() =>
+                  void run(async () => {
+                    await send('/api/team/owner-transfer', 'POST', { userId: transferTo });
+                    setTransferTo('');
+                  })
+                }
+              >
+                Offer ownership
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+      {!isOwner && transfer && transfer.toUserId !== team.me.id && team.canManage && (
+        <p className="text-xs text-neutral-500">
+          {transfer.fromName ?? 'The Owner'} has offered ownership to {transfer.toName ?? 'an Admin'}, until {until(transfer.expiresAt)}.
+        </p>
       )}
 
       {team.canManage && fields && <RestrictedFields fields={fields} busy={busy} run={run} />}
