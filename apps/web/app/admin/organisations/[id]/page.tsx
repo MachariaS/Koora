@@ -6,13 +6,23 @@ import {
   ENTRY_REASONS,
   ROLE_LABELS,
   SIZE_BANDS,
+  SUPPORT_DATA_KINDS,
+  SUPPORT_SCOPES,
+  activeSupportGrant,
   entryReasonSchema,
   entryReasonText,
   getOrganisationDetail,
   listAdminLog,
   recordOrganisationOpen,
 } from '@koora/agent';
-import { AddNoteForm, DeleteNoteButton, FlagToggle, ResendInviteButton } from '@/components/admin/ConsoleActions';
+import {
+  AddNoteForm,
+  DeleteNoteButton,
+  FlagToggle,
+  RequestAccessForm,
+  ResendInviteButton,
+  SupportSyncButton,
+} from '@/components/admin/ConsoleActions';
 import { consoleUser, formatDate, formatDateTime } from '@/lib/console';
 
 function Section({ title, children, note }: { title: string; children: React.ReactNode; note?: string }) {
@@ -79,7 +89,7 @@ function ReasonForm({ id, name, error }: { id: string; name: string; error?: str
 /**
  * One organisation in the console (O5): its profile, people, sources and
  * counts. No employee, candidate or dashboard content: that needs a support
- * grant from the organisation. Opening it needs a reason, which is logged (O8).
+ * grant from the organisation (O6), opened from the Support access section. Opening it needs a reason, which is logged (O8).
  */
 export default async function OrganisationDetailPage({
   params,
@@ -105,7 +115,12 @@ export default async function OrganisationDetailPage({
   const reason = entryReasonText(parsed.data);
   await recordOrganisationOpen(staff, id, reason);
 
-  const [org, log] = await Promise.all([getOrganisationDetail(id), listAdminLog({ organisationId: id }, 15)]);
+  const [org, log, grant] = await Promise.all([
+    getOrganisationDetail(id),
+    listAdminLog({ organisationId: id }, 15),
+    activeSupportGrant(id),
+  ]);
+  const canSync = grant?.scope === 'SETUP';
   if (!org) notFound();
 
   return (
@@ -128,6 +143,39 @@ export default async function OrganisationDetailPage({
       </header>
 
       <div className="grid gap-6 lg:grid-cols-2">
+        <Section
+          title="Support access"
+          note="Employees, dashboards and files need a grant from the organisation. Every look is logged in both logs."
+        >
+          {grant ? (
+            <>
+              <p>
+                <span className="text-teal-300">{SUPPORT_SCOPES[grant.scope].label}</span> until {formatDateTime(grant.expiresAt)}
+                <span className="text-neutral-400">
+                  {' '}
+                  · given by {grant.grantedBy ?? 'a former member'} ·{' '}
+                  {grant.includeRestricted ? 'restricted fields included' : 'restricted fields hidden'}
+                </span>
+              </p>
+              {grant.note && <p className="mt-1 text-neutral-400">“{grant.note}”</p>}
+              <ul className="mt-3 flex flex-wrap gap-3">
+                {Object.entries(SUPPORT_DATA_KINDS).map(([kind, label]) => (
+                  <li key={kind}>
+                    <Link href={`/admin/organisations/${org.id}/data?kind=${kind}`} className="text-teal-300 hover:underline">
+                      {label}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </>
+          ) : (
+            <>
+              <p className="mb-3 text-neutral-400">No access. Ask the organisation; an Owner or Admin approves in Settings → Security.</p>
+              <RequestAccessForm organisationId={org.id} />
+            </>
+          )}
+        </Section>
+
         <Section title="Profile">
           <dl>
             <Field label="Legal name" value={org.legalName} />
@@ -242,6 +290,11 @@ export default async function OrganisationDetailPage({
                       {s.status.toLowerCase()} · {s.syncFrequency.toLowerCase()} · last {formatDateTime(s.lastSyncedAt)}
                     </span>
                   </div>
+                  {canSync && ['GREENHOUSE', 'GOOGLE_SHEETS', 'AIRTABLE'].includes(s.kind) && (
+                    <div className="mt-1">
+                      <SupportSyncButton organisationId={org.id} sourceId={s.id} />
+                    </div>
+                  )}
                   {s.lastSyncError && (
                     <p className="mt-0.5 text-xs text-red-300">
                       {s.syncFailureCount} failure{s.syncFailureCount === 1 ? '' : 's'} in a row: {s.lastSyncError}

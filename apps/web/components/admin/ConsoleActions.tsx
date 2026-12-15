@@ -314,3 +314,63 @@ export function EndAnnouncementButton({ id }: { id: string }) {
     </span>
   );
 }
+
+/** Asks the organisation for support access (O6); its Owner and Admins get an email. */
+export function RequestAccessForm({ organisationId }: { organisationId: string }) {
+  const [scope, setScope] = useState<'VIEW' | 'SETUP'>('VIEW');
+  const [reason, setReason] = useState('');
+  const { busy, run, status } = useAction();
+  return (
+    <form
+      className="space-y-2"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        const ok = await run(`/api/admin/organisations/${organisationId}/access-requests`, 'POST', { scope, reason }, (data) => ({
+          message: data.emailed ? 'Request sent by email.' : 'Request saved. Email is not set up, so tell the organisation yourself.',
+        }));
+        if (ok) setReason('');
+      }}
+    >
+      <select value={scope} onChange={(e) => setScope(e.target.value as 'VIEW' | 'SETUP')} className={INPUT} aria-label="Scope">
+        <option value="VIEW">View only</option>
+        <option value="SETUP">Set up</option>
+      </select>
+      <input
+        value={reason}
+        onChange={(e) => setReason(e.target.value)}
+        maxLength={500}
+        placeholder="Why Support needs access (the organisation sees this)"
+        className={`${INPUT} w-full`}
+        aria-label="Reason"
+      />
+      <div className="flex items-center gap-3">
+        <button className={PRIMARY} disabled={busy || reason.trim().length < 5}>
+          Ask for access
+        </button>
+        {status}
+      </div>
+    </form>
+  );
+}
+
+/** Starts a sync under a set-up grant (O6). */
+export function SupportSyncButton({ organisationId, sourceId }: { organisationId: string; sourceId: string }) {
+  const { busy, run, status } = useAction();
+  return (
+    <span className="flex items-center gap-2">
+      <button
+        type="button"
+        className={BUTTON}
+        disabled={busy}
+        onClick={() =>
+          run(`/api/admin/organisations/${organisationId}/sources/${sourceId}/sync`, 'POST', undefined, (data) => ({
+            message: data.jobName === 'detect-columns' ? 'Detecting columns.' : 'Sync started.',
+          }))
+        }
+      >
+        Sync now
+      </button>
+      {status}
+    </span>
+  );
+}

@@ -9,6 +9,7 @@ import { TeamSection } from '@/components/settings/TeamSection';
 import { DeleteOrganisationSection } from '@/components/settings/DeleteOrganisationSection';
 import { BrandingSection } from '@/components/settings/BrandingSection';
 import { AuditLogSection } from '@/components/settings/AuditLogSection';
+import { SupportAccessSection } from '@/components/settings/SupportAccessSection';
 import { OrganisationProfileSection } from '@/components/settings/OrganisationProfileSection';
 
 interface AutonomyState {
@@ -273,7 +274,12 @@ function SettingsTabs() {
         </section>
       )}
 
-      {tab === 'security' && <AuditLogSection />}
+      {tab === 'security' && (
+        <>
+          <SupportAccessSection />
+          <AuditLogSection />
+        </>
+      )}
 
       {tab === 'danger' && (
         <>

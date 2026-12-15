@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState } from 'react';
 interface AuditEntry {
   id: string;
   at: string;
-  actorType: 'USER' | 'AGENT' | 'SYSTEM' | 'PUBLIC';
+  actorType: 'USER' | 'AGENT' | 'SYSTEM' | 'PUBLIC' | 'SUPPORT';
   actor: string;
   action: string;
   label: string;
@@ -159,7 +159,7 @@ export function AuditLogSection() {
                 </time>
                 <div className="min-w-0 space-y-0.5">
                   <p className="text-neutral-100">
-                    <span className={e.actorType === 'AGENT' ? 'text-teal-300' : 'font-medium'}>{e.actor}</span>{' '}
+                    <span className={e.actorType === 'AGENT' ? 'text-teal-300' : e.actorType === 'SUPPORT' ? 'font-medium text-amber-300' : 'font-medium'}>{e.actor}</span>{' '}
                     <span className="text-neutral-400">·</span> {e.label}
                     {e.target?.label && <span className="text-neutral-300">: {e.target.label}</span>}
                   </p>

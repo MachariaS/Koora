@@ -165,9 +165,11 @@ model Organisation {
 
   contacts OrganisationContact[]
 
-  adminNotes    AdminNote[]
-  announcements Announcement[]
-  featureFlags  FeatureFlag[]
+  adminNotes      AdminNote[]
+  announcements   Announcement[]
+  supportGrants   SupportAccessGrant[]
+  supportRequests SupportAccessRequest[]
+  featureFlags    FeatureFlag[]
 }
 
 enum SizeBand {
@@ -227,17 +229,20 @@ model User {
   createdAt      DateTime     @default(now())
   updatedAt      DateTime     @updatedAt
 
-  organisation     Organisation?     @relation(fields: [organisationId], references: [id], onDelete: SetNull)
-  dashboardLayouts DashboardLayout[]
-  agentTasks       AgentTask[]
-  invitesSent      Invite[]
-  shareLinks       ShareLink[]
-  memberships      Membership[]
-  auditEvents      AuditEvent[]
-  adminNotes       AdminNote[]
-  announcements    Announcement[]
-  featureFlags     FeatureFlag[]
-  adminAuditEvents AdminAuditEvent[]
+  organisation         Organisation?          @relation(fields: [organisationId], references: [id], onDelete: SetNull)
+  dashboardLayouts     DashboardLayout[]
+  agentTasks           AgentTask[]
+  invitesSent          Invite[]
+  shareLinks           ShareLink[]
+  memberships          Membership[]
+  auditEvents          AuditEvent[]
+  adminNotes           AdminNote[]
+  announcements        Announcement[]
+  featureFlags         FeatureFlag[]
+  adminAuditEvents     AdminAuditEvent[]
+  supportGrantsGiven   SupportAccessGrant[]   @relation("SupportGrantGivenBy")
+  supportGrantsRevoked SupportAccessGrant[]   @relation("SupportGrantRevokedBy")
+  supportRequests      SupportAccessRequest[]
 
   /// The member's own choice; null follows the organisation default.
   autonomyLevel AutonomyLevel?
@@ -847,6 +852,8 @@ enum AuditActorType {
   AGENT
   SYSTEM
   PUBLIC
+  /// Koora staff working under a support grant (O6).
+  SUPPORT
 }
 
 /// One entry in an organisation's audit log (F4.5): who viewed, exported,
@@ -957,4 +964,50 @@ model AdminAuditEvent {
   @@index([createdAt])
   @@index([organisationId, createdAt])
   @@index([actorId, createdAt])
+}
+
+/// What Koora Support may do under a grant (O6). VIEW reads; SETUP also helps
+/// with sources, mappings and dashboards.
+enum SupportScope {
+  VIEW
+  SETUP
+}
+
+/// An organisation's permission for Koora Support to see its data (O6). Only
+/// one is live at a time; it ends at expiresAt or when revoked.
+model SupportAccessGrant {
+  id                String       @id @default(cuid())
+  organisationId    String
+  scope             SupportScope
+  /// Restricted fields are shown only when the Owner ticked this.
+  includeRestricted Boolean      @default(false)
+  note              String?
+  grantedById       String?
+  expiresAt         DateTime
+  revokedAt         DateTime?
+  revokedById       String?
+  createdAt         DateTime     @default(now())
+
+  organisation Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  grantedBy    User?        @relation("SupportGrantGivenBy", fields: [grantedById], references: [id], onDelete: SetNull)
+  revokedBy    User?        @relation("SupportGrantRevokedBy", fields: [revokedById], references: [id], onDelete: SetNull)
+
+  @@index([organisationId, expiresAt])
+}
+
+/// Koora Support asking an organisation for access (O6). Approving it means
+/// an Owner or Admin creating a grant inside the app.
+model SupportAccessRequest {
+  id             String       @id @default(cuid())
+  organisationId String
+  requestedById  String?
+  scope          SupportScope
+  reason         String
+  createdAt      DateTime     @default(now())
+  resolvedAt     DateTime?
+
+  organisation Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  requestedBy  User?        @relation(fields: [requestedById], references: [id], onDelete: SetNull)
+
+  @@index([organisationId, createdAt])
 }

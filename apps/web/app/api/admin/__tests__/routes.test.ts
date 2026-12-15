@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { requirePlatformUser, agent, db, clerk, sendInviteEmail } = vi.hoisted(() => ({
+const { requirePlatformUser, agent, db, clerk, sendInviteEmail, sendEmail, queue } = vi.hoisted(() => ({
   requirePlatformUser: vi.fn(),
   agent: {
     addAdminNote: vi.fn(),
@@ -11,10 +11,15 @@ const { requirePlatformUser, agent, db, clerk, sendInviteEmail } = vi.hoisted(()
     createAnnouncement: vi.fn(),
     setAnnouncementEnd: vi.fn(),
     recordAdminAction: vi.fn(),
+    requestSupportAccess: vi.fn(),
+    openSupportData: vi.fn(),
+    authoriseSupportSync: vi.fn(),
   },
-  db: { user: { findUnique: vi.fn() } },
+  db: { user: { findUnique: vi.fn() }, fieldMapping: { count: vi.fn() } },
   clerk: { getSessionList: vi.fn(), revokeSession: vi.fn() },
   sendInviteEmail: vi.fn(),
+  sendEmail: vi.fn(),
+  queue: { add: vi.fn() },
 }));
 
 vi.mock('@/lib/platform', () => ({ requirePlatformUser }));
@@ -22,6 +27,8 @@ vi.mock('@koora/agent', async () => ({ ...(await vi.importActual<object>('@koora
 vi.mock('@koora/db', async () => ({ ...(await vi.importActual<object>('@koora/db')), prisma: db }));
 vi.mock('@clerk/nextjs/server', () => ({ clerkClient: async () => ({ sessions: clerk }) }));
 vi.mock('@/lib/invite-email', () => ({ sendInviteEmail }));
+vi.mock('@/lib/email', async () => ({ ...(await vi.importActual<object>('@/lib/email')), sendEmail }));
+vi.mock('@/lib/queues', () => ({ getImportQueue: () => queue, IMPORT_JOB_OPTIONS: {} }));
 
 import { AdminError } from '@koora/agent';
 import { POST as addNote } from '../organisations/[id]/notes/route';
@@ -31,6 +38,9 @@ import { POST as resendInvite } from '../invites/[id]/resend/route';
 import { POST as signOut } from '../users/[id]/sign-out/route';
 import { POST as createAnnouncement } from '../announcements/route';
 import { PATCH as endAnnouncement } from '../announcements/[id]/route';
+import { POST as requestAccess } from '../organisations/[id]/access-requests/route';
+import { GET as openData } from '../organisations/[id]/data/[kind]/route';
+import { POST as supportSync } from '../organisations/[id]/sources/[sourceId]/sync/route';
 
 const STAFF = { id: 'staff1', email: 'staff@koorahr.me', name: 'Staff', platformRole: 'SUPPORT' };
 const ctx = <T extends object>(p: T) => ({ params: Promise.resolve(p) });
@@ -56,12 +66,18 @@ const calls: [string, () => Promise<Response>][] = [
       ),
   ],
   ['end announcement', () => endAnnouncement(req('PATCH', { endsAt: 'now' }), ctx({ id: 'a1' }))],
+  ['request access', () => requestAccess(req('POST', { scope: 'VIEW', reason: 'Ticket 12' }), ctx({ id: 'org1' }))],
+  ['open data', () => openData(req('GET'), ctx({ id: 'org1', kind: 'employees' }))],
+  ['support sync', () => supportSync(req('POST'), ctx({ id: 'org1', sourceId: 's1' }))],
 ];
 
 beforeEach(() => {
   vi.clearAllMocks();
   requirePlatformUser.mockResolvedValue(STAFF);
   agent.recordAdminAction.mockResolvedValue({});
+  sendEmail.mockResolvedValue({ sent: true });
+  queue.add.mockResolvedValue({ id: 'job1' });
+  db.fieldMapping.count.mockResolvedValue(0);
 });
 
 describe('console API routes (O5, O8)', () => {
@@ -158,5 +174,35 @@ describe('console API routes (O5, O8)', () => {
     const end = agent.setAnnouncementEnd.mock.calls[0][1] as Date;
     expect(Math.abs(end.getTime() - Date.now())).toBeLessThan(5000);
     expect(agent.recordAdminAction).toHaveBeenCalledWith(STAFF, 'announcement.end', expect.objectContaining({ organisationId: null }));
+  });
+
+  it('emails an access request to the Owner and Admins, linking to the app', async () => {
+    agent.requestSupportAccess.mockResolvedValue({ request: { id: 'r1' }, organisationName: 'Acme', recipients: ['o@acme.co', 'a@acme.co'] });
+    const res = await requestAccess(req('POST', { scope: 'SETUP', reason: 'Ticket 12: sync fails' }), ctx({ id: 'org1' }));
+    expect(res.status).toBe(201);
+    expect(agent.requestSupportAccess).toHaveBeenCalledWith(STAFF, 'org1', { scope: 'SETUP', reason: 'Ticket 12: sync fails' });
+    const email = sendEmail.mock.calls[0]![0];
+    expect(email.to).toEqual(['o@acme.co', 'a@acme.co']);
+    expect(email.text).toContain('/settings?tab=security');
+    expect(email.text).not.toContain('admin.');
+    expect((await requestAccess(req('POST', { scope: 'VIEW', reason: 'x' }), ctx({ id: 'org1' }))).status).toBe(422);
+  });
+
+  it('passes a refusal through as 403, and an unknown data kind as 404', async () => {
+    agent.openSupportData.mockRejectedValue(new AdminError('No access.', 403));
+    expect((await openData(req('GET'), ctx({ id: 'org1', kind: 'employees' }))).status).toBe(403);
+    expect((await openData(req('GET'), ctx({ id: 'org1', kind: 'payroll' }))).status).toBe(404);
+    expect(agent.openSupportData).toHaveBeenCalledTimes(1);
+  });
+
+  it('queues a sync only once the grant check passes', async () => {
+    agent.authoriseSupportSync.mockRejectedValueOnce(new AdminError('Needs set-up access.', 403));
+    expect((await supportSync(req('POST'), ctx({ id: 'org1', sourceId: 's1' }))).status).toBe(403);
+    expect(queue.add).not.toHaveBeenCalled();
+
+    agent.authoriseSupportSync.mockResolvedValue({ kind: 'GREENHOUSE', name: 'GH', organisationId: 'org1' });
+    const res = await supportSync(req('POST'), ctx({ id: 'org1', sourceId: 's1' }));
+    expect(await res.json()).toEqual({ jobId: 'job1', jobName: 'connector-sync' });
+    expect(queue.add).toHaveBeenCalledWith('connector-sync', { dataSourceId: 's1' }, {});
   });
 });

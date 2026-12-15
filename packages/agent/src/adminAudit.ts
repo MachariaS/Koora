@@ -18,6 +18,10 @@ export const ADMIN_ACTIONS = {
   'user.sign_out': 'Signed someone out everywhere',
   'announcement.create': 'Scheduled an announcement',
   'announcement.end': 'Changed when an announcement ends',
+  'access.request': 'Asked for support access',
+  'access.view': 'Viewed data under a support grant',
+  'access.refused': 'Was refused data without a grant',
+  'access.sync': 'Started a sync under a support grant',
 } as const;
 export type AdminAction = keyof typeof ADMIN_ACTIONS;
 export const adminActionKeys = Object.keys(ADMIN_ACTIONS) as [AdminAction, ...AdminAction[]];

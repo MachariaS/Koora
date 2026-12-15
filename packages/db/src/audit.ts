@@ -60,6 +60,13 @@ export const AUDIT_ACTIONS = {
   'org.create': { label: 'Created this organisation', category: 'team' },
   'org.profile': { label: 'Changed the organisation’s details', category: 'change' },
   'org.client_create': { label: 'Created a client organisation', category: 'team' },
+  'support.grant': { label: 'Gave Koora Support access', category: 'team' },
+  'support.revoke': { label: 'Ended Koora Support access', category: 'team' },
+  'support.restore': { label: 'Restored Koora Support access', category: 'team' },
+  'support.request': { label: 'Koora Support asked for access', category: 'team' },
+  'support.view': { label: 'Koora Support viewed data', category: 'view' },
+  'support.refused': { label: 'Koora Support was refused data', category: 'view' },
+  'support.sync': { label: 'Koora Support started a sync', category: 'change' },
 } as const satisfies Record<string, { label: string; category: AuditCategory }>;
 
 export type AuditAction = keyof typeof AUDIT_ACTIONS;
@@ -173,6 +180,7 @@ const ACTOR_FALLBACK: Record<AuditActorType, string> = {
   AGENT: 'Koora agent',
   SYSTEM: 'Koora',
   PUBLIC: 'Someone with the link',
+  SUPPORT: 'Koora Support',
 };
 
 /** One page of an organisation's audit log, newest first (F4.5). */

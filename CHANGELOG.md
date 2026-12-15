@@ -32,6 +32,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Privacy policy: Gemini row and AI section updated to describe the redaction.
 
 ### Added
+- Support access (O6): under Settings → Security, Owners and Admins let Koora Support in for
+  24 hours, 7 days or 30 days, View only or Set up, and can end it at once. A banner tells
+  everyone while Support has access, and every look is in the organisation's audit log. Staff
+  can ask for access from the console; without a grant the console cannot open employees,
+  dashboards or files.
 - Console audit trail (O8): every staff action in the admin console is logged with who, what,
   when and which organisation, and opening an organisation asks for a reason first. A console
   log page filters it by person, action and organisation.

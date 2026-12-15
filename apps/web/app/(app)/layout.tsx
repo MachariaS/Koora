@@ -3,7 +3,7 @@ import { auth, currentUser } from '@clerk/nextjs/server';
 import { redirect } from 'next/navigation';
 import { Nav } from '@/components/nav';
 import { prisma, recordAudit } from '@koora/db';
-import { acceptInvite, activeAnnouncements } from '@koora/agent';
+import { acceptInvite, activeAnnouncements, activeSupportGrant } from '@koora/agent';
 
 // Signed-in pages hold customer data: keep them out of search even if a link leaks.
 export const metadata: Metadata = { robots: { index: false, follow: false } };
@@ -62,7 +62,11 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   }
 
   // Banners from Koora staff (O5). A failure here never blocks the app.
-  const announcements = await activeAnnouncements(user.organisationId).catch(() => []);
+  const [announcements, supportGrant] = await Promise.all([
+    activeAnnouncements(user.organisationId).catch(() => []),
+    // Everyone in the organisation sees when Koora Support has access (O6).
+    activeSupportGrant(user.organisationId).catch(() => null),
+  ]);
 
   return (
     <div className="min-h-screen bg-neutral-950 text-neutral-200 [color-scheme:dark]">
@@ -84,6 +88,12 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             {a.message}
           </div>
         ))}
+        {supportGrant && (
+          <div role="status" className="relative border-b border-amber-800 bg-amber-950/60 px-6 py-2 text-center text-sm text-amber-200">
+            Koora Support is viewing this organisation. Access ends on{' '}
+            {supportGrant.expiresAt.toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' })} UTC.
+          </div>
+        )}
       </div>
       <div className="relative mx-auto max-w-[1440px] px-6 py-8">{children}</div>
     </div>
