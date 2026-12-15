@@ -197,6 +197,48 @@ Charge customers and let dashboards travel beyond Koora. Gate to exit: 10 paying
 ### F4.6 Lever and Workday connectors
 - Build only when a pilot or paying customer needs them.
 
+## Organisations, roles and admin console (O1–O8)
+
+Every new sign-up sets up and describes its own organisation and becomes its Owner. Koora staff work from a separate console at `admin.koorahr.me` and see customer data only under a time-limited grant from the organisation. Full spec: the "Koora feature spec: organisations, roles and admin console" Claude Doc (15 Dec 2026). Built after F4.5, which supplies the audit log that O6 and O8 write to.
+
+### O1 Organisation onboarding wizard
+- Replaces the silent org creation on first sign-in; people arriving through an invite skip it.
+- Steps (only the first is required): organisation (display and legal name, website, logo, industry, headcount band, countries and locations); contacts (primary, billing); settings (time zone, currency, fiscal year start, date format); context (HR, ATS and payroll systems, which pre-select connectors; what they want to see first, which picks a starting dashboard template); team invites.
+- Optional: the website pre-fills name, logo and industry through the AI layer; the user confirms.
+- Done when: sign-up to a named org with a template dashboard takes under 3 minutes, and every field can be edited later.
+
+### O2 Organisation settings page
+- Tabs: Profile, Contacts, Preferences, Members, Data sources, Billing (placeholder until F4.1), Security (support access, audit log), Danger zone (transfer ownership, delete org).
+- Only Owner and Admin edit; Members and Viewers see Profile read-only.
+
+### O3 Roles, invites and ownership
+- Adds a Viewer role (view dashboards, no editing) to Owner, Admin and Member from F3.6.
+- Transfer ownership: the Owner picks an existing Admin, who must accept; the old Owner becomes Admin. An org always has exactly one Owner.
+- Invites can be resent as well as revoked.
+- Done when: route tests prove each role can and cannot do exactly what the role table says.
+
+### O4 Platform roles
+- `User.platformRole` (NONE, SUPPORT, SUPER_ADMIN), separate from org roles, replaces the `PLATFORM_ADMIN_EMAILS` list. Set only by seed script or by a super admin, never through the customer app.
+- Platform roles require two-factor sign-in.
+
+### O5 Admin console at admin.koorahr.me
+- Same Next.js app, a separate route group served on the `admin` subdomain, blocked by middleware for anyone without a platform role.
+- Sections: Organisations (search, filters, detail with sources, sync health, import errors, AI usage, internal notes), Users, Activation (moves here from `/admin/activation`), System health, Support inbox (O7), Announcements, Feature flags.
+- Without a grant the console shows organisation metadata and counts only, never employee rows, dashboards or files.
+
+### O6 Support access grants
+- In Settings → Security an Owner or Admin grants Koora support access: scope (View only, or Set up), duration (24 hours, 7 days, 30 days), optional note. The console can email a request; the grant is still approved inside the org.
+- Under a grant, "Open organisation" opens the customer app inside that org with a fixed banner naming the end date.
+- Every action under a grant goes to the org's audit log; the org can revoke at any time; grants expire on their own. Restricted fields stay hidden unless the scope includes them and the Owner approved it.
+- Done when: without a grant, a console request for that org's employees, dashboards or files is refused and logged.
+
+### O7 Support comms
+- A Help button opens a thread (subject, message, optional screenshot, current page). Threads land in the console inbox grouped by org, with status, internal notes and saved replies.
+- Replies are emailed and shown in the app; customers reply in the app. Replying by email waits on inbound mail (see "Not shipped yet").
+
+### O8 Admin audit
+- Every console action (viewing an org, changing a flag, entering an org under a grant, editing anything) is logged with who, what, when and a reason for entering an org.
+
 ## Phase 5: Self-hosted AI model (last, not now)
 
 Add Koora's own model only after phases 1 to 4 ship and a trigger below is met; until then, every AI feature runs through packages/ai on hosted APIs with the F1.5 privacy layer.
@@ -236,6 +278,13 @@ Add Koora's own model only after phases 1 to 4 ship and a trigger below is met; 
 | Membership | enforce Owner, Admin, Member | 3 |
 | Subscription (new) | plan, band, status, provider IDs | 4 |
 | AuditEvent (new) | actor, action, target, timestamp | 4 |
+| Organisation | legalName, website, logoUrl, industry, sizeBand, countries, locations, timezone, currency, fiscalYearStart, dateFormat, systemsUsed, goals, onboardingCompletedAt | O1 |
+| OrganisationContact (new) | orgId, type (primary, billing), name, email, phone, address | O1 |
+| Role | add VIEWER | O3 |
+| User | platformRole (NONE, SUPPORT, SUPER_ADMIN) | O4 |
+| SupportAccessGrant (new) | orgId, grantedBy, scope, note, expiresAt, revokedAt | O6 |
+| SupportThread, SupportMessage (new) | thread per org with status; messages with author, channel, attachments | O7 |
+| AdminNote, Announcement, FeatureFlag, AdminAuditEvent (new) | console notes, banners, per-org flags, console audit | O5, O8 |
 | Organisation | aiProvider routing setting | 5 |
 
 ## Out of scope
@@ -254,7 +303,7 @@ One feature ID per session, in this order:
 1. F1.1 CI → F1.2 Sentry → F1.3 credential encryption → F1.5 AI privacy layer → F1.6 tests → F1.4, F1.7, F1.8
 2. F2.1 agent tools → F2.2 previews and undo → F2.3 autonomy → F2.9 source drawer → F2.4 → F2.5 → F2.7 → F2.6 → F2.8
 3. F3.1 → F3.4 → F3.2 → F3.3 → F3.6 → F3.5 → F3.8 → F3.9 → F3.7
-4. F4.1 → F4.3 → F4.2 → F4.5 → F4.4 → F4.6
+4. F4.1 → F4.3 → F4.2 → F4.5 → O3 → O4 → O1 → O2 → O5 → O8 → O6 → O7 → F4.4 → F4.6
 5. Phase 5 only when a trigger is met
 
 ## Session prompt template
@@ -280,7 +329,7 @@ Stop after <feature ID> and summarise what changed and what is left.
 | F1.3 Encrypt connector credentials | Done; live in production 11 Dec 2026 |
 | F1.5 AI privacy layer | Done; live in production 12 Dec 2026 |
 | F1.6 Test coverage for the core paths | Done; live in production 12 Dec 2026. 142 tests across the covered paths; line coverage 98–100% |
-| F1.4 Production auth and secrets | In progress on `staging`: rotation runbook, `scripts/set-secret.sh` and the Clerk user move script are done. The Clerk production cutover on `koorahr.me` waits on the dashboard and DNS steps in deployment.md §2 |
+| F1.4 Production auth and secrets | Done; live on `koorahr.me` 15 Dec 2026: Clerk production instance (`clerk.koorahr.me`) with Google sign-in, users moved by `scripts/move-clerk-users.sh`, webhook signed, Resend sending from `notifications@koorahr.me`. Secret rotation still deferred (see "Not shipped yet") |
 | F1.7 Activation tracking | Done; live in production 12 Dec 2026: `ActivationEvent` table with backfill, four steps recorded, `/admin/activation` funnel page |
 | F1.8 Launch housekeeping | Live in production 12 Dec 2026. Terms page at `/terms`, linked from the landing page, privacy policy and sign-up; `staging` merged into `main`. privacy@ mailbox is a Namecheap Private Email step (deployment.md) |
 | F2.1 Agent tool layer | Done on `staging`: tool loop in `packages/ai`, new `packages/agent` (12 tools, layout diff), `POST /api/agent`. The recruitment prompt is proven with a scripted model; the live-model eval waits on a working Groq key (see below) |
@@ -330,7 +379,6 @@ Items skipped or left unfinished, so nothing gets lost. Remove a row when it shi
 | Live-model eval of the agent | F2.1 | The local `GROQ_API_KEY` returns 401 from Groq (revoked or rotated), so the recruitment prompt was only checked with a scripted model | Put a working key in `.env`, then `AGENT_EVAL=1 TEST_DATABASE_URL=… pnpm --filter @koora/agent exec vitest run agent.eval` |
 | Source drawer for charts and tables | F2.9 | The drawer covers every single number (the five KPI cards and custom cards); charts and tables use other analytics functions and would need their own descriptions | Add descriptions for the trend, breakdown, funnel and hires-vs-attrition functions to `describeMetricSource` and a **Source** button in the chart header |
 | Approved metrics in the card builder | F2.5 | Approved metrics reach dashboards through the agent; the manual custom card builder still lists only the built-in presets | Load `/api/metrics` in `CustomCardBuilder` and offer them next to the presets |
-| Email delivery | F2.7, F2.6, F3.6 | No email provider is configured yet, so sync failure alerts and weekly digests are logged ("not sent") instead of emailed, and team invites show a sign-up link to send by hand | Verify a sending domain in Resend (free tier), then set `RESEND_API_KEY`, `EMAIL_FROM` and `APP_URL` on the worker and `RESEND_API_KEY` and `EMAIL_FROM` on Vercel with `scripts/set-secret.sh` (see deployment.md, "Email") |
 | Digest by WhatsApp or Slack | F2.6 | Email only; the content is channel-neutral (`buildDigest`) so another channel is a renderer plus a delivery call | Add a renderer and a sender next to `renderDigestEmail` in `apps/worker/src/jobs/weeklyDigest.ts`, and a channel choice in `DigestSettings` |
 | Digest time zones | F2.6 | Day and hour are in UTC, like scheduled syncs and agent tasks | Store an organisation time zone and convert in `nextWeeklyTime` |
 | Fix duplicates and unmapped values in Koora | F2.8 | Duplicates and unreadable values link to their source; only missing start dates are fixed in Koora, because a sync would overwrite other edits and deleting a person is not reversible | A merge that hides one record (needs a soft-delete column on `Employee` that syncs respect) and a value map per source (raw value → employment type) used by imports and syncs |
@@ -348,7 +396,7 @@ Items skipped or left unfinished, so nothing gets lost. Remove a row when it shi
 | Rate limiting on public share routes | F4.3 | Only wrong passwords are limited (lock after 10); views and widget queries are not rate limited | Per-IP limits on `/share` and `/api/public` (Vercel Firewall rules or Redis counters) |
 | Audit of views and exports | F4.3 | Views are counted per link, but who exported or opened what is not logged | Record them in the F4.5 audit log |
 | Logo upload | F4.2 | The report logo is an https URL to an image hosted elsewhere | Upload to R2 with a signed URL (as in F3.8) and serve it from a public path |
-| Branded report delivery | F4.2 | The branded digest goes out by email, which needs Resend (see the email rows) | Set up Resend; then add a PDF attachment once server-side PDF exists |
+| Branded report delivery | F4.2 | The branded digest is emailed as HTML; no PDF is attached | Add a PDF attachment once server-side PDF exists |
 | Template sync | F4.2 | Copying a dashboard is one-off: later changes to the source do not reach the copies | Store the source layout on each copy and offer "Update from template", with undo |
 | Portable custom-field cards | F4.2 | Cards reading the source's own custom fields or datasets are copied as they are and show an error where no field has the same key | Map fields by key or label on copy, or let the person pick the matching field |
 | Several removals per person | F4.2 | `removedFromOrganisationId` holds one organisation, so undoing a removal only works for the latest one | A per-membership `removedAt` instead of the single slot on `User` |
