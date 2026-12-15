@@ -1,6 +1,17 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { ACTIVATION_STAGES, ROLE_LABELS, SIZE_BANDS, getOrganisationDetail } from '@koora/agent';
+import { prisma } from '@koora/db';
+import {
+  ACTIVATION_STAGES,
+  ENTRY_REASONS,
+  ROLE_LABELS,
+  SIZE_BANDS,
+  entryReasonSchema,
+  entryReasonText,
+  getOrganisationDetail,
+  listAdminLog,
+  recordOrganisationOpen,
+} from '@koora/agent';
 import { AddNoteForm, DeleteNoteButton, FlagToggle, ResendInviteButton } from '@/components/admin/ConsoleActions';
 import { consoleUser, formatDate, formatDateTime } from '@/lib/console';
 
@@ -25,15 +36,76 @@ function Field({ label, value }: { label: string; value: React.ReactNode }) {
 
 const Empty = ({ children }: { children: React.ReactNode }) => <p className="text-neutral-500">{children}</p>;
 
+const INPUT = 'rounded-lg border border-neutral-700 bg-neutral-900 px-3 py-1.5 text-sm text-neutral-100';
+
+/** Asked before the organisation opens (O8): the reason goes into the console log. */
+function ReasonForm({ id, name, error }: { id: string; name: string; error?: string }) {
+  return (
+    <main className="mx-auto max-w-lg space-y-6 pt-8">
+      <Link href="/admin/organisations" className="text-sm text-neutral-400 hover:text-neutral-200">
+        ← Organisations
+      </Link>
+      <div>
+        <h1 className="text-2xl font-semibold text-white">Why are you opening {name}?</h1>
+        <p className="mt-1 text-sm text-neutral-400">
+          Your reason is recorded in the console log with your name and the time.
+        </p>
+      </div>
+      <form method="get" action={`/admin/organisations/${id}`} className="space-y-3">
+        <select name="why" required defaultValue="" className={`${INPUT} w-full`} aria-label="Reason">
+          <option value="" disabled>
+            Choose a reason
+          </option>
+          {Object.entries(ENTRY_REASONS).map(([k, v]) => (
+            <option key={k} value={k}>
+              {v}
+            </option>
+          ))}
+        </select>
+        <input
+          name="detail"
+          maxLength={300}
+          placeholder="Ticket, error or a few words (needed for Something else)"
+          className={`${INPUT} w-full`}
+          aria-label="Details"
+        />
+        {error && <p className="text-sm text-amber-300">{error}</p>}
+        <button className="rounded-lg bg-teal-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-teal-500">Open</button>
+      </form>
+    </main>
+  );
+}
+
 /**
  * One organisation in the console (O5): its profile, people, sources and
  * counts. No employee, candidate or dashboard content: that needs a support
- * grant from the organisation.
+ * grant from the organisation. Opening it needs a reason, which is logged (O8).
  */
-export default async function OrganisationDetailPage({ params }: { params: Promise<{ id: string }> }) {
-  await consoleUser();
+export default async function OrganisationDetailPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const staff = await consoleUser();
   const { id } = await params;
-  const org = await getOrganisationDetail(id);
+  const query = await searchParams;
+  const basic = await prisma.organisation.findUnique({ where: { id }, select: { name: true } });
+  if (!basic) notFound();
+
+  const asked = typeof query.why === 'string';
+  const parsed = entryReasonSchema.safeParse({
+    why: query.why,
+    detail: typeof query.detail === 'string' && query.detail.trim() ? query.detail : undefined,
+  });
+  if (!parsed.success) {
+    return <ReasonForm id={id} name={basic.name} error={asked ? parsed.error.issues[0]?.message : undefined} />;
+  }
+  const reason = entryReasonText(parsed.data);
+  await recordOrganisationOpen(staff, id, reason);
+
+  const [org, log] = await Promise.all([getOrganisationDetail(id), listAdminLog({ organisationId: id }, 15)]);
   if (!org) notFound();
 
   return (
@@ -46,6 +118,12 @@ export default async function OrganisationDetailPage({ params }: { params: Promi
         <p className="mt-1 text-sm text-neutral-400">
           Signed up {formatDate(org.createdAt)} · last active {formatDate(org.lastActiveAt)} · {org.plan} plan · ID{' '}
           <code className="text-neutral-300">{org.id}</code>
+        </p>
+        <p className="mt-1 text-xs text-neutral-500">
+          Opened for: {reason} ·{' '}
+          <Link href={`/admin/organisations/${org.id}`} className="hover:text-neutral-300">
+            change
+          </Link>
         </p>
       </header>
 
@@ -240,6 +318,26 @@ export default async function OrganisationDetailPage({ params }: { params: Promi
               </li>
             ))}
           </ul>
+        </Section>
+
+        <Section title="Staff activity" note="The latest console actions in this organisation, newest first.">
+          {log.length === 0 ? (
+            <Empty>Nothing yet.</Empty>
+          ) : (
+            <ul className="space-y-2">
+              {log.map((e) => (
+                <li key={e.id}>
+                  <span className="text-neutral-300">{e.actor}</span> {e.label.toLowerCase()}
+                  {e.target && <span className="text-neutral-400"> · {e.target}</span>}
+                  {e.reason && <span className="text-neutral-400"> · {e.reason}</span>}
+                  <span className="block text-xs text-neutral-500">{formatDateTime(e.createdAt)}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+          <Link href={`/admin/log?organisationId=${org.id}`} className="mt-3 inline-block text-xs text-teal-300 hover:underline">
+            Full log for this organisation
+          </Link>
         </Section>
       </div>
     </main>

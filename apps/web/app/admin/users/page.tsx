@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { ROLE_LABELS, findUsers } from '@koora/agent';
+import { ROLE_LABELS, findUsers, recordAdminAction } from '@koora/agent';
 import { ForceSignOutButton, ResendInviteButton } from '@/components/admin/ConsoleActions';
 import { consoleUser, formatDate } from '@/lib/console';
 
@@ -8,6 +8,8 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
   const staff = await consoleUser();
   const q = (await searchParams).q?.trim() ?? '';
   const rows = q.length >= 2 ? await findUsers(q) : [];
+  // People's emails are personal data: every search is logged (O8).
+  if (q.length >= 2) await recordAdminAction(staff, 'user.search', { details: { query: q, results: rows.length } });
 
   return (
     <main className="space-y-6">

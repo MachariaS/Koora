@@ -10,6 +10,7 @@ const LINKS = [
   { href: '/admin/activation', label: 'Activation' },
   { href: '/admin/health', label: 'System health' },
   { href: '/admin/announcements', label: 'Announcements' },
+  { href: '/admin/log', label: 'Console log' },
 ];
 
 /** The console's top bar (O5). */

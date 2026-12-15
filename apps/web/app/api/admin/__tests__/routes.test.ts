@@ -10,6 +10,7 @@ const { requirePlatformUser, agent, db, clerk, sendInviteEmail } = vi.hoisted(()
     extendInvite: vi.fn(),
     createAnnouncement: vi.fn(),
     setAnnouncementEnd: vi.fn(),
+    recordAdminAction: vi.fn(),
   },
   db: { user: { findUnique: vi.fn() } },
   clerk: { getSessionList: vi.fn(), revokeSession: vi.fn() },
@@ -60,9 +61,10 @@ const calls: [string, () => Promise<Response>][] = [
 beforeEach(() => {
   vi.clearAllMocks();
   requirePlatformUser.mockResolvedValue(STAFF);
+  agent.recordAdminAction.mockResolvedValue({});
 });
 
-describe('console API routes (O5)', () => {
+describe('console API routes (O5, O8)', () => {
   it.each(calls)('%s: answers 404 to someone without a platform role, and does nothing', async (_name, call) => {
     requirePlatformUser.mockResolvedValue(NextResponse.json({ error: 'Not found.' }, { status: 404 }));
     const res = await call();
@@ -82,6 +84,7 @@ describe('console API routes (O5)', () => {
     const res = await addNote(req('POST', { body: '  Called them.  ' }), ctx({ id: 'org1' }));
     expect(res.status).toBe(201);
     expect(agent.addAdminNote).toHaveBeenCalledWith('staff1', 'org1', { body: 'Called them.' });
+    expect(agent.recordAdminAction).toHaveBeenCalledWith(STAFF, 'note.add', { organisationId: 'org1', target: { type: 'note', id: 'n1' } });
   });
 
   it('refuses bad bodies with 422', async () => {
@@ -100,11 +103,17 @@ describe('console API routes (O5)', () => {
     const res = await setFlag(req('PUT', { key: 'agent', enabled: false }), ctx({ id: 'org1' }));
     expect(await res.json()).toEqual({ previous: true, enabled: false });
     expect(agent.setFeatureFlag).toHaveBeenCalledWith('staff1', 'org1', { key: 'agent', enabled: false });
+    expect(agent.recordAdminAction).toHaveBeenCalledWith(STAFF, 'flag.set', {
+      organisationId: 'org1',
+      target: { type: 'flag', id: 'agent', label: 'agent' },
+      details: { previous: true, enabled: false },
+    });
   });
 
   it('maps an unknown organisation to 404', async () => {
     agent.setFeatureFlag.mockRejectedValue(new AdminError('Organisation not found.', 404));
     expect((await setFlag(req('PUT', { key: 'agent', enabled: false }), ctx({ id: 'nope' }))).status).toBe(404);
+    expect(agent.recordAdminAction).not.toHaveBeenCalled();
   });
 
   it('resends an invite with a link to the app, not the console host', async () => {
@@ -124,24 +133,30 @@ describe('console API routes (O5)', () => {
     expect(base.url).not.toContain('admin.');
     expect(orgId).toBe('org1');
     expect(invite).toMatchObject({ email: 'new@example.com', invitedBy: 'Owner', revoked: false });
+    expect(agent.recordAdminAction).toHaveBeenCalledWith(STAFF, 'invite.resend', expect.objectContaining({ organisationId: 'org1' }));
   });
 
   it('signs a person out only for a super admin', async () => {
-    db.user.findUnique.mockResolvedValue({ clerkId: 'clerk_9' });
+    db.user.findUnique.mockResolvedValue({ clerkId: 'clerk_9', email: 'person@example.com' });
     clerk.getSessionList.mockResolvedValue({ data: [{ id: 's1' }, { id: 's2' }] });
     const res = await signOut(req('POST'), ctx({ id: 'u1' }));
     expect(requirePlatformUser).toHaveBeenCalledWith({ superAdmin: true });
     expect(await res.json()).toEqual({ signedOut: 2 });
     expect(clerk.getSessionList).toHaveBeenCalledWith({ userId: 'clerk_9', status: 'active' });
     expect(clerk.revokeSession).toHaveBeenCalledTimes(2);
+    expect(agent.recordAdminAction).toHaveBeenCalledWith(STAFF, 'user.sign_out', {
+      target: { type: 'user', id: 'u1', label: 'person@example.com' },
+      details: { sessions: 2 },
+    });
   });
 
   it('ends an announcement now and returns the old end for undo', async () => {
     const previous = new Date('2026-12-20T00:00:00Z');
-    agent.setAnnouncementEnd.mockResolvedValue({ previous });
+    agent.setAnnouncementEnd.mockResolvedValue({ previous, announcement: { organisationId: null, message: 'Maintenance tonight.' } });
     const res = await endAnnouncement(req('PATCH', { endsAt: 'now' }), ctx({ id: 'a1' }));
     expect((await res.json()).previous).toBe(previous.toISOString());
     const end = agent.setAnnouncementEnd.mock.calls[0][1] as Date;
     expect(Math.abs(end.getTime() - Date.now())).toBeLessThan(5000);
+    expect(agent.recordAdminAction).toHaveBeenCalledWith(STAFF, 'announcement.end', expect.objectContaining({ organisationId: null }));
   });
 });

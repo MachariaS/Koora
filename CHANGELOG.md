@@ -32,6 +32,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Privacy policy: Gemini row and AI section updated to describe the redaction.
 
 ### Added
+- Console audit trail (O8): every staff action in the admin console is logged with who, what,
+  when and which organisation, and opening an organisation asks for a reason first. A console
+  log page filters it by person, action and organisation.
 - Admin console (O5) at `/admin`, or on its own host with `ADMIN_HOST`: organisations with
   search, filters and a detail page, users with invite resend and sign-out everywhere, the
   activation funnel with stuck organisations, system health, announcement banners and feature

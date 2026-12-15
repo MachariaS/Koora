@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { addAdminNote, adminNoteSchema } from '@koora/agent';
+import { addAdminNote, adminNoteSchema, recordAdminAction } from '@koora/agent';
 import { adminErrorResponse } from '@/lib/console';
 import { requirePlatformUser } from '@/lib/platform';
 import { parseBody } from '@/lib/validation';
@@ -13,6 +13,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   if ('error' in parsed) return parsed.error;
   try {
     const note = await addAdminNote(staff.id, id, parsed.data);
+    await recordAdminAction(staff, 'note.add', { organisationId: id, target: { type: 'note', id: note.id } });
     return NextResponse.json({ note }, { status: 201 });
   } catch (err) {
     return adminErrorResponse(err);

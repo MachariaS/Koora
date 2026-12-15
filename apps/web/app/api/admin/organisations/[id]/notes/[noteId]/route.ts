@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { deleteAdminNote } from '@koora/agent';
+import { deleteAdminNote, recordAdminAction } from '@koora/agent';
 import { adminErrorResponse } from '@/lib/console';
 import { requirePlatformUser } from '@/lib/platform';
 
@@ -10,6 +10,7 @@ export async function DELETE(_request: NextRequest, { params }: { params: Promis
   const { id, noteId } = await params;
   try {
     const note = await deleteAdminNote(id, noteId);
+    await recordAdminAction(staff, 'note.delete', { organisationId: id, target: { type: 'note', id: noteId } });
     return NextResponse.json({ deleted: { body: note.body } });
   } catch (err) {
     return adminErrorResponse(err);

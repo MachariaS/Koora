@@ -237,6 +237,7 @@ model User {
   adminNotes       AdminNote[]
   announcements    Announcement[]
   featureFlags     FeatureFlag[]
+  adminAuditEvents AdminAuditEvent[]
 
   /// The member's own choice; null follows the organisation default.
   autonomyLevel AutonomyLevel?
@@ -928,4 +929,32 @@ model FeatureFlag {
   updatedBy    User?        @relation(fields: [updatedById], references: [id], onDelete: SetNull)
 
   @@unique([organisationId, key])
+}
+
+/// Every Koora staff action in the console (O8): who, what, when, and why
+/// they entered an organisation. Kept after the organisation is deleted, so
+/// it has no link to the Organisation table; the name is copied instead.
+model AdminAuditEvent {
+  id               String   @id @default(cuid())
+  actorId          String?
+  /// The staff member's name or email when recorded.
+  actorLabel       String
+  /// A key from ADMIN_ACTIONS, e.g. "org.open" or "flag.set".
+  action           String
+  organisationId   String?
+  organisationName String?
+  targetType       String?
+  targetId         String?
+  targetLabel      String?
+  /// Why the staff member entered the organisation, in their words.
+  reason           String?
+  /// Small structured facts (old and new value). Never customer records.
+  details          Json?
+  createdAt        DateTime @default(now())
+
+  actor User? @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([createdAt])
+  @@index([organisationId, createdAt])
+  @@index([actorId, createdAt])
 }

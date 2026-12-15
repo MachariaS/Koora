@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { INVITE_DAYS, extendInvite } from '@koora/agent';
+import { INVITE_DAYS, extendInvite, recordAdminAction } from '@koora/agent';
 import { adminErrorResponse } from '@/lib/console';
 import { sendInviteEmail } from '@/lib/invite-email';
 import { requirePlatformUser } from '@/lib/platform';
@@ -23,6 +23,11 @@ export async function POST(_request: NextRequest, { params }: { params: Promise<
       invitedBy: invite.invitedBy?.name ?? invite.invitedBy?.email ?? null,
       expiresAt: invite.expiresAt.toISOString(),
       revoked: false,
+    });
+    await recordAdminAction(staff, 'invite.resend', {
+      organisationId: invite.organisationId,
+      target: { type: 'invite', id: invite.id, label: invite.email },
+      details: { emailed: sent.emailed },
     });
     return NextResponse.json({ expiresAt: invite.expiresAt, emailed: sent.emailed });
   } catch (err) {
