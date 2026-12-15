@@ -3,6 +3,7 @@ import { prisma } from '@koora/db';
 import { ROLE_LABELS, canManage, inviteMember, inviteSchema, listTeam } from '@koora/agent';
 import { parseBody } from '@/lib/validation';
 import { requireOrgUser, teamErrorResponse } from '@/lib/agent/session';
+import { audit } from '@/lib/audit';
 import { emailConfigured, escapeHtml, sendEmail } from '@/lib/email';
 
 /** The team (F3.6): members, waiting invites, and what the caller may change. */
@@ -30,6 +31,10 @@ export async function POST(request: NextRequest) {
   if ('error' in parsed) return parsed.error;
   try {
     const { invite, created } = await inviteMember(user, parsed.data);
+    await audit(user, 'team.invite', { type: 'invite', id: invite.id, label: invite.email }, {
+      role: invite.role,
+      renewed: !created,
+    });
     const signUpUrl = new URL('/sign-up', request.url).toString();
     const org = await prisma.organisation.findUnique({ where: { id: user.organisationId }, select: { name: true } });
     const orgName = org?.name ?? 'a Koora organisation';

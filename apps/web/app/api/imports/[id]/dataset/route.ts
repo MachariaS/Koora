@@ -14,6 +14,7 @@ import {
 import { getImportQueue, IMPORT_JOB_OPTIONS } from '@/lib/queues';
 import { datasetImportSchema, parseBody } from '@/lib/validation';
 import { requireManager } from '@/lib/agent/session';
+import { audit } from '@/lib/audit';
 
 interface Metadata {
   columns?: string[];
@@ -141,5 +142,9 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   await prisma.dataSource.update({ where: { id: importRun.dataSource.id }, data: { name: `${dataset.name} (upload)` } });
 
   await getImportQueue().add('process-import', { importRunId }, IMPORT_JOB_OPTIONS);
+  await audit(manager, 'import.confirm', { type: 'import', id: importRunId, label: dataset.name }, {
+    as: 'dataset',
+    columns: columns.length,
+  });
   return NextResponse.json({ ok: true, datasetId: dataset.id, key: dataset.key });
 }

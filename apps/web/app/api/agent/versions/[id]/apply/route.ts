@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { applyVersion, canApplyAtLevel, getAutonomy } from '@koora/agent';
 import { parseBody, widgetInstanceSchema } from '@/lib/validation';
 import { requireOrgUser, versionErrorResponse } from '@/lib/agent/session';
+import { audit } from '@/lib/audit';
 
 const applySchema = z.object({
   /** Items to apply; every pending item when omitted. */
@@ -33,6 +34,10 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       versionId: id,
       ...parsed.data,
       canManage: user.role !== 'MEMBER',
+    });
+    await audit(user, 'agent.apply', { type: 'dashboard', id: result.layout.id, label: result.layout.name }, {
+      request: result.version.prompt.slice(0, 200),
+      changes: parsed.data.itemIds?.length ?? 'all',
     });
     return NextResponse.json(result);
   } catch (err) {

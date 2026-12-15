@@ -1,5 +1,6 @@
 import { NextRequest } from 'next/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { audit } from '@/lib/audit';
 
 const { db } = vi.hoisted(() => ({
   db: {
@@ -27,7 +28,7 @@ const patch = (body: unknown) =>
 beforeEach(() => {
   vi.clearAllMocks();
   db.user.findUnique.mockResolvedValue({ id: 'u1', organisationId: 'org1', role: 'OWNER' });
-  db.shareLink.findUnique.mockResolvedValue({ organisationId: 'org1' });
+  db.shareLink.findUnique.mockResolvedValue({ organisationId: 'org1', layout: { name: 'Hiring' } });
   db.shareLink.update.mockImplementation(async ({ data }: { data: Record<string, unknown> }) => ({
     id: 'sh1',
     layoutId: 'lay1',
@@ -54,6 +55,10 @@ describe('PATCH /api/dashboard/shares/[id] (F4.3)', () => {
     const on = await PATCH(patch({ revoked: false }), ctx);
     expect((await on.json()).share.status).toBe('active');
     expect(db.shareLink.update.mock.calls[1][0].data).toEqual({ revokedAt: null, failedUnlocks: 0 });
+    expect(vi.mocked(audit).mock.calls.map((c) => [c[1], c[2], c[3]])).toEqual([
+      ['share.update', { type: 'share', id: 'sh1', label: 'Hiring' }, { change: 'turned off' }],
+      ['share.update', { type: 'share', id: 'sh1', label: 'Hiring' }, { change: 'restored' }],
+    ]);
   });
 
   it('refuses another organisation’s link', async () => {

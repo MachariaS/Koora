@@ -5,6 +5,7 @@ import { getImportQueue, IMPORT_JOB_OPTIONS } from '@/lib/queues';
 import { confirmMappingsSchema, parseBody } from '@/lib/validation';
 import { MappingError, saveMappingChoices } from '@/lib/mappings';
 import { requireManager } from '@/lib/agent/session';
+import { audit } from '@/lib/audit';
 import { FILE_DELETED_MESSAGE, fileDeleted } from '@/lib/imports';
 
 export async function POST(
@@ -21,7 +22,7 @@ export async function POST(
 
   const importRun = await prisma.importRun.findUnique({
     where: { id: importRunId },
-    include: { dataSource: { select: { organisationId: true } } },
+    include: { dataSource: { select: { organisationId: true, name: true } } },
   });
   if (!importRun) return NextResponse.json({ error: 'Not found' }, { status: 404 });
 
@@ -57,6 +58,10 @@ export async function POST(
 
   // Enqueue the processing job
   await getImportQueue().add('process-import', { importRunId }, IMPORT_JOB_OPTIONS);
+  await audit(manager, 'import.confirm', { type: 'import', id: importRunId, label: importRun.dataSource.name }, {
+    as: 'people',
+    fields: mappings.length,
+  });
 
   return NextResponse.json({ ok: true });
 }

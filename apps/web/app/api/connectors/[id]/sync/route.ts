@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@koora/db';
 import { getImportQueue, IMPORT_JOB_OPTIONS } from '@/lib/queues';
 import { requireManager } from '@/lib/agent/session';
+import { audit } from '@/lib/audit';
 
 export async function POST(
   _request: NextRequest,
@@ -18,7 +19,7 @@ export async function POST(
 
   const [user, dataSource] = await Promise.all([
     prisma.user.findUnique({ where: { clerkId }, select: { organisationId: true } }),
-    prisma.dataSource.findUnique({ where: { id: dataSourceId }, select: { organisationId: true, kind: true } }),
+    prisma.dataSource.findUnique({ where: { id: dataSourceId }, select: { organisationId: true, kind: true, name: true } }),
   ]);
 
   if (!dataSource || dataSource.organisationId !== user?.organisationId) {
@@ -44,6 +45,7 @@ export async function POST(
   }
 
   const job = await getImportQueue().add('connector-sync', { dataSourceId }, IMPORT_JOB_OPTIONS);
+  await audit(manager, 'source.sync', { type: 'source', id: dataSourceId, label: dataSource.name });
 
   return NextResponse.json({ jobId: job.id, jobName: 'connector-sync' });
 }

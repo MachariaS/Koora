@@ -7,6 +7,7 @@ import { getImportQueue, IMPORT_JOB_OPTIONS } from '@/lib/queues';
 import { confirmMappingsSchema, parseBody } from '@/lib/validation';
 import { MappingError, currentChoices, saveMappingChoices } from '@/lib/mappings';
 import { requireManager } from '@/lib/agent/session';
+import { audit } from '@/lib/audit';
 import { FILE_DELETED_MESSAGE, fileDeleted } from '@/lib/imports';
 
 function resolveDetectColumnsConnector(kind: string): ConnectorAdapter | null {
@@ -129,6 +130,7 @@ export async function POST(
     if (err instanceof MappingError) return NextResponse.json({ error: err.message }, { status: 422 });
     throw err;
   }
+  await audit(manager, 'source.mapping', { type: 'source', id: dataSourceId, label: dataSource.name }, { fields: mappings.length });
 
   if (file) {
     const importRun = await prisma.importRun.create({

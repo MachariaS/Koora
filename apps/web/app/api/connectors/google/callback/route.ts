@@ -5,6 +5,7 @@ import { prisma, recordActivation } from '@koora/db';
 import { verifyOAuthState } from '@/lib/oauthState';
 import { getImportQueue, IMPORT_JOB_OPTIONS } from '@/lib/queues';
 import { requireManager } from '@/lib/agent/session';
+import { audit } from '@/lib/audit';
 
 export async function GET(request: NextRequest) {
   const manager = await requireManager();
@@ -64,6 +65,9 @@ export async function GET(request: NextRequest) {
       },
     });
     await recordActivation(prisma, user.organisationId, 'SOURCE_CONNECTED');
+    await audit(manager, 'source.connect', { type: 'source', id: dataSource.id, label: dataSource.name }, {
+      kind: 'Google Sheets',
+    });
 
     // Kick off column detection right away so the mapping prompt is ready
     // by the time the user lands back on the Data Sources page.

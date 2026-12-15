@@ -111,6 +111,7 @@ model Organisation {
   invites           Invite[]
   shareLinks        ShareLink[]
   memberships       Membership[]
+  auditEvents       AuditEvent[]
 
   /// The agency organisation that manages this one (F4.2). Gives the agency
   /// no access by itself: people reach a client only through a Membership.
@@ -144,6 +145,7 @@ model User {
   invitesSent      Invite[]
   shareLinks       ShareLink[]
   memberships      Membership[]
+  auditEvents      AuditEvent[]
 
   /// The member's own choice; null follows the organisation default.
   autonomyLevel AutonomyLevel?
@@ -743,4 +745,43 @@ model DimensionAlias {
   organisation Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
 
   @@unique([organisationId, dimension, aliasKey])
+}
+
+// ── AuditEvent (F4.5) ─────────────────────────────────────────────────────────
+
+/// Who or what did something recorded in the audit log.
+enum AuditActorType {
+  USER
+  AGENT
+  SYSTEM
+  PUBLIC
+}
+
+/// One entry in an organisation's audit log (F4.5): who viewed, exported,
+/// changed or deleted what. Owners and Admins read it; entries older than
+/// 12 months are deleted by the worker's daily audit-retention job.
+model AuditEvent {
+  id             String         @id @default(cuid())
+  organisationId String
+  actorType      AuditActorType @default(USER)
+  actorUserId    String?
+  /// The actor's name or email when recorded, so the entry still reads the
+  /// same after the person leaves.
+  actorLabel     String?
+  /// A key from AUDIT_ACTIONS, e.g. "dashboard.update".
+  action         String
+  targetType     String?
+  targetId       String?
+  /// The target's name when recorded (a dashboard, source or email address).
+  targetLabel    String?
+  /// Small structured facts about the change (old and new role, row counts).
+  /// Never employee or candidate records.
+  details        Json?
+  createdAt      DateTime       @default(now())
+
+  organisation Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  actorUser    User?        @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([organisationId, createdAt])
+  @@index([createdAt])
 }

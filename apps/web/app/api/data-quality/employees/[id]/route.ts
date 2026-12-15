@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { setEmployeeStartDate } from '@koora/analytics';
 import { parseBody } from '@/lib/validation';
 import { requireManager } from '@/lib/agent/session';
+import { audit } from '@/lib/audit';
 
 const patchSchema = z.object({
   /** A calendar date (YYYY-MM-DD) or an ISO time, or null to clear it again (undo). */
@@ -24,5 +25,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
   const date = startDate === null ? null : new Date(/^\d{4}-\d{2}-\d{2}$/.test(startDate) ? `${startDate}T00:00:00Z` : startDate);
   const saved = await setEmployeeStartDate(user.organisationId, id, date);
   if (!saved) return NextResponse.json({ error: 'Not found.' }, { status: 404 });
+  // The person is named by id only: the log holds no employee records.
+  await audit(user, 'data.employee_update', { type: 'employee', id }, { field: 'start date', cleared: date === null });
   return NextResponse.json({ employee: saved });
 }

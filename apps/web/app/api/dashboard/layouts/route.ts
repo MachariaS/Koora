@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { prisma } from '@koora/db';
 import { layoutConfigSchema, parseBody } from '@/lib/validation';
+import { audit } from '@/lib/audit';
 
 export async function GET() {
   const { userId: clerkId } = await auth();
@@ -63,5 +64,10 @@ export async function POST(request: NextRequest) {
     },
   });
 
+  await audit({ id: user.id, organisationId: user.organisationId }, 'dashboard.create', {
+    type: 'dashboard',
+    id: layout.id,
+    label: layout.name,
+  });
   return NextResponse.json({ layout });
 }

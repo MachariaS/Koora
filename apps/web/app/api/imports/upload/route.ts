@@ -4,6 +4,7 @@ import { extname } from 'path';
 import { prisma } from '@koora/db';
 import { MAX_PROXIED_BYTES, saveImportFile } from '@koora/storage';
 import { requireManager } from '@/lib/agent/session';
+import { audit } from '@/lib/audit';
 import { startFileImport } from '@/lib/imports';
 
 // Vercel rejects request bodies over 4.5 MB before they reach this route, so
@@ -56,5 +57,9 @@ export async function POST(request: NextRequest) {
   }
 
   const fileKey = await saveImportFile(file.name, Buffer.from(await file.arrayBuffer()));
-  return NextResponse.json(await startFileImport({ organisationId, fileName: file.name, fileSize: file.size, fileKey }));
+  const started = await startFileImport({ organisationId, fileName: file.name, fileSize: file.size, fileKey });
+  await audit({ id: manager.id, organisationId }, 'import.upload', { type: 'import', id: started.importRunId, label: file.name }, {
+    bytes: file.size,
+  });
+  return NextResponse.json(started);
 }

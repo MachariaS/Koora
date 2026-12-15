@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import { cookies } from 'next/headers';
-import { prisma } from '@koora/db';
+import { prisma, recordAudit } from '@koora/db';
 import { StaticDashboard } from '@/components/dashboard/StaticDashboard';
 import { PrintButton } from '@/components/dashboard/PrintButton';
 import { SharePasswordForm } from '@/components/dashboard/SharePasswordForm';
@@ -67,6 +67,15 @@ export default async function SharedDashboardPage({ params }: { params: Promise<
   await prisma.shareLink.update({
     where: { id: share.id },
     data: { viewCount: { increment: 1 }, lastViewedAt: new Date() },
+  });
+  // Viewers are anonymous: one entry per link per hour, without who opened it.
+  await recordAudit(prisma, {
+    organisationId: share.organisationId,
+    actorType: 'PUBLIC',
+    actorLabel: 'Someone with the link',
+    action: 'share.view',
+    target: { type: 'share', id: share.id, label: share.layoutName },
+    dedupeMinutes: 60,
   });
 
   const filters = currentFilters(share.filters);

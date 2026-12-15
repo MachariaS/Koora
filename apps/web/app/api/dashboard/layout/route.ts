@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { prisma } from '@koora/db';
 import { layoutConfigSchema, parseBody } from '@/lib/validation';
+import { audit } from '@/lib/audit';
 
 export async function GET(request: NextRequest) {
   const { userId: clerkId } = await auth();
@@ -94,5 +95,13 @@ export async function POST(request: NextRequest) {
     }
   }
 
+  // The canvas saves on every edit, so one entry per person and dashboard per 10 minutes.
+  await audit(
+    { id: user.id, organisationId: user.organisationId },
+    'dashboard.update',
+    { type: 'dashboard', id: layout.id, label: layout.name },
+    undefined,
+    { dedupeMinutes: 10 },
+  );
   return NextResponse.json({ layout });
 }

@@ -1,6 +1,7 @@
 import { auth } from '@clerk/nextjs/server';
 import { notFound, redirect } from 'next/navigation';
 import { prisma } from '@koora/db';
+import { audit } from '@/lib/audit';
 import { StaticDashboard } from '@/components/dashboard/StaticDashboard';
 import { PrintButton } from '@/components/dashboard/PrintButton';
 import type { LayoutConfig } from '@/lib/widgets/registry';
@@ -17,7 +18,7 @@ export default async function DashboardPrintPage({
 }) {
   const { userId: clerkId } = await auth();
   if (!clerkId) redirect('/sign-in');
-  const user = await prisma.user.findUnique({ where: { clerkId }, select: { organisationId: true } });
+  const user = await prisma.user.findUnique({ where: { clerkId }, select: { id: true, organisationId: true } });
   if (!user?.organisationId) notFound();
 
   const sp = await searchParams;
@@ -28,6 +29,14 @@ export default async function DashboardPrintPage({
     prisma.organisation.findUnique({ where: { id: user.organisationId }, select: { name: true } }),
   ]);
   if (!layout || layout.organisationId !== user.organisationId) notFound();
+  // Opening this page is the export; reloads within 10 minutes count once.
+  await audit(
+    { id: user.id, organisationId: user.organisationId },
+    'dashboard.export_pdf',
+    { type: 'dashboard', id: layout.id, label: layout.name },
+    undefined,
+    { dedupeMinutes: 10 },
+  );
 
   const filters = filtersFromQuery(sp);
   const widgets = (layout.layoutConfig as unknown as LayoutConfig | null)?.widgets ?? [];

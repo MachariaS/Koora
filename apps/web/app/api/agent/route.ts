@@ -15,6 +15,7 @@ import {
 import { getAIClient, parseAIError, AIRateLimitError } from '@platform/ai';
 import { layoutConfigSchema, parseBody, widgetInstanceSchema } from '@/lib/validation';
 import { requireOrgUser } from '@/lib/agent/session';
+import { audit } from '@/lib/audit';
 
 // The tool loop makes up to 12 model calls.
 export const maxDuration = 60;
@@ -123,6 +124,15 @@ export async function POST(request: NextRequest) {
               widgets,
             })
           : undefined;
+        if (autoApplied) {
+          await audit(
+            { id: user.id, organisationId },
+            'agent.auto_apply',
+            { type: 'dashboard', id: autoApplied.layout.id, label: autoApplied.layout.name },
+            { request: body.prompt.slice(0, 200), changes: autoIds.length },
+            { actorType: 'AGENT' },
+          );
+        }
         send({
           type: 'result',
           result: {

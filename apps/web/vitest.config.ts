@@ -2,6 +2,7 @@ import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
+  test: { setupFiles: ['./vitest.setup.ts'] },
   resolve: {
     // Match the `@/*` path alias in tsconfig.json so route handlers can be imported in tests.
     // @koora/analytics is reached through tsconfig paths only, so mirror that here too.

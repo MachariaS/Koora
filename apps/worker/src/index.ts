@@ -8,6 +8,7 @@ import { weeklyDigestProcessor } from './jobs/weeklyDigest.js';
 import { agentTasksProcessor } from './jobs/agentTasks.js';
 import { scheduledSyncsProcessor } from './jobs/scheduledSyncs.js';
 import { fileRetentionProcessor } from './jobs/fileRetention.js';
+import { auditRetentionProcessor } from './jobs/auditRetention.js';
 import { createDeadLetterQueue, handleJobFailure } from './lib/deadLetter.js';
 
 const redisUrl = process.env.REDIS_URL ?? 'redis://localhost:6379';
@@ -45,6 +46,8 @@ const worker = new Worker(
         return scheduledSyncsProcessor(job, importQueue);
       case 'file-retention':
         return fileRetentionProcessor(job);
+      case 'audit-retention':
+        return auditRetentionProcessor(job);
       case 'ping':
         return { ok: true, receivedAt: new Date().toISOString() };
       default:
@@ -89,6 +92,9 @@ async function bootstrap() {
 
   // File retention (F3.9) — once a day, in the quiet hours.
   await importQueue.add('file-retention', {}, { repeat: { pattern: '20 3 * * *' }, jobId: 'daily-file-retention' });
+
+  // Audit log retention (F4.5) — entries are kept 12 months.
+  await importQueue.add('audit-retention', {}, { repeat: { pattern: '40 3 * * *' }, jobId: 'daily-audit-retention' });
 }
 
 // Heroku (and ECS) send SIGTERM on deploys and restarts — let in-flight jobs

@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { getDigestSettings, saveDigestSettings } from '@koora/agent';
 import { parseBody } from '@/lib/validation';
 import { requireOrgUser, versionErrorResponse, requireManager } from '@/lib/agent/session';
+import { audit } from '@/lib/audit';
 
 const putSchema = z
   .object({
@@ -31,7 +32,10 @@ export async function PUT(request: NextRequest) {
   const parsed = await parseBody(request, putSchema);
   if ('error' in parsed) return parsed.error;
   try {
-    return NextResponse.json({ digest: await saveDigestSettings(user.organisationId, user.id, parsed.data) });
+    const digest = await saveDigestSettings(user.organisationId, user.id, parsed.data);
+    const { enabled, dayOfWeek, hour, recipients } = parsed.data;
+    await audit(user, 'org.digest', undefined, { enabled, dayOfWeek, hour, recipients: recipients.length });
+    return NextResponse.json({ digest });
   } catch (err) {
     return versionErrorResponse(err);
   }

@@ -4,6 +4,7 @@ import { prisma } from '@koora/db';
 import { isSyncableKind, nextSyncTime } from '@koora/connectors';
 import { parseBody } from '@/lib/validation';
 import { requireManager } from '@/lib/agent/session';
+import { audit } from '@/lib/audit';
 
 const scheduleSchema = z.object({
   frequency: z.enum(['MANUAL', 'DAILY', 'WEEKLY']),
@@ -19,7 +20,7 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
   if ('error' in parsed) return parsed.error;
   const { id } = await params;
 
-  const source = await prisma.dataSource.findUnique({ where: { id }, select: { organisationId: true, kind: true } });
+  const source = await prisma.dataSource.findUnique({ where: { id }, select: { organisationId: true, kind: true, name: true } });
   if (!source || source.organisationId !== user.organisationId) {
     return NextResponse.json({ error: 'Not found.' }, { status: 404 });
   }
@@ -38,5 +39,6 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
     },
     select: { id: true, syncFrequency: true, syncDayOfWeek: true, syncHour: true, nextSyncAt: true },
   });
+  await audit(user, 'source.schedule', { type: 'source', id, label: source.name }, { frequency, dayOfWeek, hour });
   return NextResponse.json(saved);
 }

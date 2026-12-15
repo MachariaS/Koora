@@ -4,6 +4,7 @@ import { listMemberships, prisma } from '@koora/db';
 import { canManage, createOrganisation, createOrganisationSchema, invitationsFor } from '@koora/agent';
 import { parseBody } from '@/lib/validation';
 import { requireOrgUser, teamErrorResponse } from '@/lib/agent/session';
+import { audit } from '@/lib/audit';
 
 async function verifiedEmails(): Promise<string[]> {
   const clerkUser = await currentUser();
@@ -37,6 +38,9 @@ export async function POST(request: NextRequest) {
   if ('error' in parsed) return parsed.error;
   try {
     const organisation = await createOrganisation(user, parsed.data);
+    const target = { type: 'organisation', id: organisation.id, label: organisation.name };
+    await audit({ id: user.id, organisationId: organisation.id }, 'org.create', target);
+    if (organisation.managedBy) await audit(user, 'org.client_create', target);
     return NextResponse.json({ organisation }, { status: 201 });
   } catch (err) {
     return teamErrorResponse(err);

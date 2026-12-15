@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { autonomyUpdateSchema, getAutonomy, updateAutonomy } from '@koora/agent';
 import { parseBody } from '@/lib/validation';
 import { requireOrgUser, versionErrorResponse } from '@/lib/agent/session';
+import { audit } from '@/lib/audit';
 
 /** The caller's autonomy level, and the organisation default and maximum. */
 export async function GET() {
@@ -29,6 +30,11 @@ export async function PATCH(request: NextRequest) {
       { organisationId: user.organisationId, userId: user.id, role: user.role },
       parsed.data,
     );
+    // A person's own level is theirs; only the organisation's limits are logged.
+    const { orgDefault, orgMax } = parsed.data;
+    if (orgDefault !== undefined || orgMax !== undefined) {
+      await audit(user, 'org.autonomy', undefined, { orgDefault, orgMax });
+    }
     return NextResponse.json({
       ...settings,
       canManageOrg: user.role !== 'MEMBER',

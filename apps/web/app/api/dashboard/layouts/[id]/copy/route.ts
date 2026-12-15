@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@koora/db';
 import { parseBody } from '@/lib/validation';
 import { requireOrgUser } from '@/lib/agent/session';
+import { audit } from '@/lib/audit';
 import { copyLayoutSchema, organisationSpecificWidgets, undoCopySchema } from '@/lib/workspaces';
 
 const MANAGER_ROLES = ['OWNER', 'ADMIN'] as const;
@@ -61,6 +62,17 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     ),
   );
   const names = new Map(managed.map((m) => [m.organisationId, m.organisation.name]));
+  // Logged in the source organisation and in each one that received a copy.
+  await audit(user, 'dashboard.copy', { type: 'dashboard', id: source.id, label: source.name }, {
+    to: managed.map((m) => m.organisation.name),
+  });
+  for (const c of copies) {
+    await audit({ id: user.id, organisationId: c.organisationId }, 'dashboard.create', {
+      type: 'dashboard',
+      id: c.id,
+      label: source.name,
+    }, { copiedFrom: 'another organisation' });
+  }
   return NextResponse.json(
     {
       copies: copies.map((c) => ({ layoutId: c.id, organisationId: c.organisationId, organisationName: names.get(c.organisationId) })),
@@ -79,7 +91,7 @@ export async function DELETE(request: NextRequest) {
 
   const layouts = await prisma.dashboardLayout.findMany({
     where: { id: { in: parsed.data.layoutIds }, createdByUserId: user.id },
-    select: { id: true, organisationId: true },
+    select: { id: true, organisationId: true, name: true },
   });
   const managed = new Set(
     (await managedOrganisations(user.id, [...new Set(layouts.map((l) => l.organisationId))])).map((m) => m.organisationId),
@@ -89,5 +101,12 @@ export async function DELETE(request: NextRequest) {
     return NextResponse.json({ error: 'Not found.' }, { status: 404 });
   }
   await prisma.dashboardLayout.deleteMany({ where: { id: { in: deletable } } });
+  for (const l of layouts) {
+    await audit({ id: user.id, organisationId: l.organisationId }, 'dashboard.copy_undo', {
+      type: 'dashboard',
+      id: l.id,
+      label: l.name,
+    });
+  }
   return NextResponse.json({ deleted: deletable.length });
 }

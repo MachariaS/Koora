@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { setOrgMetricArchived } from '@koora/agent';
 import { parseBody } from '@/lib/validation';
 import { versionErrorResponse, requireManager } from '@/lib/agent/session';
+import { audit } from '@/lib/audit';
 
 const patchSchema = z.object({ archived: z.boolean() });
 
@@ -15,6 +16,9 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
   const { id } = await params;
   try {
     const metric = await setOrgMetricArchived(user.organisationId, id, parsed.data.archived);
+    await audit(user, 'metric.update', { type: 'metric', id, label: metric.name }, {
+      change: parsed.data.archived ? 'archived' : 'restored',
+    });
     return NextResponse.json({ metric });
   } catch (err) {
     return versionErrorResponse(err);

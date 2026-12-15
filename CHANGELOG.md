@@ -32,6 +32,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Privacy policy: Gemini row and AI section updated to describe the redaction.
 
 ### Added
+- Audit log (F4.5). Owners and Admins see who viewed, exported, changed or deleted what under
+  Settings → Audit log, including changes the agent made on its own, filtered by kind and date.
+  Covers dashboards, share links and their opens, PDF exports, agent changes and tasks, data
+  sources, imports, data fixes, dimensions, metrics, the team and organisation settings. Entries
+  hold names and counts, never employee records, and are deleted after 12 months by a daily
+  worker job.
 - Search setup: `robots.txt`, `sitemap.xml` (home, privacy, terms), canonical links, a share
   preview image and Open Graph/Twitter tags. Signed-in pages, sign-in and share links are marked
   `noindex` and disallowed in `robots.txt`.

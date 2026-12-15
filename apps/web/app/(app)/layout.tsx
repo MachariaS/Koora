@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import { auth, currentUser } from '@clerk/nextjs/server';
 import { redirect } from 'next/navigation';
 import { Nav } from '@/components/nav';
-import { prisma, recordActivation } from '@koora/db';
+import { prisma, recordActivation, recordAudit } from '@koora/db';
 import { acceptInvite } from '@koora/agent';
 
 // Signed-in pages hold customer data: keep them out of search even if a link leaks.
@@ -51,7 +51,10 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         .filter((e) => e.verification?.status === 'verified')
         .map((e) => e.emailAddress);
       const joined = await acceptInvite(user.id, verified);
-      if (joined) user = { ...user, organisationId: joined };
+      if (joined) {
+        user = { ...user, organisationId: joined };
+        await recordAudit(prisma, { organisationId: joined, userId: user.id, action: 'team.invite_accept' });
+      }
     }
 
     // Every user needs a home organisation to own data sources, employees, etc.

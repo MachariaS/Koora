@@ -1,5 +1,6 @@
 import { NextRequest } from 'next/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { audit } from '@/lib/audit';
 
 const { db, agent, VersionError } = vi.hoisted(() => {
   class VersionError extends Error {
@@ -63,8 +64,8 @@ describe('agent version routes', () => {
 
   it('applies the chosen items for the caller’s organisation', async () => {
     agent.applyVersion.mockResolvedValue({
-      version: { id: 'v1' },
-      layout: { id: 'l1' },
+      version: { id: 'v1', prompt: 'Add a hires chart' },
+      layout: { id: 'l1', name: 'Hiring' },
       created: false,
     });
     const res = await apply(
@@ -83,6 +84,12 @@ describe('agent version routes', () => {
       layoutId: 'l1',
       canManage: false,
     });
+    expect(audit).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'u1', organisationId: 'org1' }),
+      'agent.apply',
+      { type: 'dashboard', id: 'l1', label: 'Hiring' },
+      { request: 'Add a hires chart', changes: 1 },
+    );
 
     // Owners and Admins may approve metrics and scheduled reports too (F3.6).
     db.user.findUnique.mockResolvedValue({ id: 'u1', organisationId: 'org1', role: 'ADMIN' });

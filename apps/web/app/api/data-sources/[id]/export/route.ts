@@ -2,6 +2,7 @@ import { auth } from '@clerk/nextjs/server';
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@koora/db';
 import { requireManager } from '@/lib/agent/session';
+import { audit } from '@/lib/audit';
 
 const COLUMNS = [
   ['Employee ID', 'externalId'],
@@ -40,7 +41,7 @@ export async function GET(
 
   const { id } = await params;
   const [user, source] = await Promise.all([
-    prisma.user.findUnique({ where: { clerkId }, select: { organisationId: true } }),
+    prisma.user.findUnique({ where: { clerkId }, select: { id: true, organisationId: true } }),
     prisma.dataSource.findUnique({ where: { id }, select: { name: true, organisationId: true } }),
   ]);
   if (!source || !user?.organisationId || source.organisationId !== user.organisationId) {
@@ -57,6 +58,13 @@ export async function GET(
     COLUMNS.map(([h]) => h).join(','),
     ...employees.map((e) => COLUMNS.map(([, f]) => cell(e[f])).join(',')),
   ];
+
+  await audit(
+    { id: user.id, organisationId: user.organisationId },
+    'source.export',
+    { type: 'source', id, label: source.name },
+    { rows: employees.length },
+  );
 
   const base = source.name.replace(/\.(csv|xlsx)$/i, '').replace(/[^\w.-]+/g, '_').slice(0, 80) || 'data-source';
   return new NextResponse(lines.join('\r\n') + '\r\n', {

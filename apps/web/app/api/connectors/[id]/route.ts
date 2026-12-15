@@ -3,12 +3,13 @@ import { NextRequest, NextResponse } from 'next/server';
 import { importFileKeys, prisma } from '@koora/db';
 import { deleteImportFile } from '@koora/storage';
 import { requireManager } from '@/lib/agent/session';
+import { audit } from '@/lib/audit';
 
 /** Returns the data source if it belongs to the caller's organisation. */
 async function findOwnedSource(clerkId: string, dataSourceId: string) {
   const [user, dataSource] = await Promise.all([
     prisma.user.findUnique({ where: { clerkId }, select: { organisationId: true } }),
-    prisma.dataSource.findUnique({ where: { id: dataSourceId }, select: { id: true, organisationId: true } }),
+    prisma.dataSource.findUnique({ where: { id: dataSourceId }, select: { id: true, organisationId: true, name: true } }),
   ]);
   if (!dataSource || !user?.organisationId || dataSource.organisationId !== user.organisationId) {
     return null;
@@ -28,7 +29,8 @@ export async function PATCH(
   if (!clerkId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
   const { id } = await params;
-  if (!(await findOwnedSource(clerkId, id))) {
+  const source = await findOwnedSource(clerkId, id);
+  if (!source) {
     return NextResponse.json({ error: 'Not found.' }, { status: 404 });
   }
 
@@ -47,6 +49,7 @@ export async function PATCH(
     data: { name: name.trim() },
     select: { id: true, name: true },
   });
+  await audit(manager, 'source.update', { type: 'source', id, label: updated.name }, { renamedFrom: source.name });
   return NextResponse.json(updated);
 }
 
@@ -67,7 +70,8 @@ export async function DELETE(
   if (!clerkId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
   const { id: dataSourceId } = await params;
-  if (!(await findOwnedSource(clerkId, dataSourceId))) {
+  const source = await findOwnedSource(clerkId, dataSourceId);
+  if (!source) {
     return NextResponse.json({ error: 'Not found.' }, { status: 404 });
   }
 
@@ -95,5 +99,8 @@ export async function DELETE(
     prisma.dataSource.delete({ where: { id: dataSourceId } }),
   ]);
 
+  await audit(manager, 'source.delete', { type: 'source', id: dataSourceId, label: source.name }, {
+    importedRecords: purge ? 'deleted' : 'kept',
+  });
   return NextResponse.json({ ok: true, purged: purge });
 }

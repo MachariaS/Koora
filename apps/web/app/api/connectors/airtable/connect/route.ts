@@ -4,6 +4,7 @@ import { airtableConnector, encryptCredentials } from '@koora/connectors';
 import { prisma, recordActivation } from '@koora/db';
 import { airtableConnectSchema, parseBody } from '@/lib/validation';
 import { requireManager } from '@/lib/agent/session';
+import { audit } from '@/lib/audit';
 
 export async function POST(request: NextRequest) {
   const manager = await requireManager();
@@ -39,6 +40,7 @@ export async function POST(request: NextRequest) {
     },
   });
   await recordActivation(prisma, user.organisationId, 'SOURCE_CONNECTED');
+  await audit(manager, 'source.connect', { type: 'source', id: dataSource.id, label: dataSource.name }, { kind: 'Airtable' });
 
   return NextResponse.json({ dataSourceId: dataSource.id });
 }

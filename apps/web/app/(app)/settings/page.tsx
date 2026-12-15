@@ -6,6 +6,7 @@ import { DimensionsSection } from '@/components/settings/DimensionsSection';
 import { TeamSection } from '@/components/settings/TeamSection';
 import { DeleteOrganisationSection } from '@/components/settings/DeleteOrganisationSection';
 import { BrandingSection } from '@/components/settings/BrandingSection';
+import { AuditLogSection } from '@/components/settings/AuditLogSection';
 
 interface AutonomyState {
   level: AutonomyLevel;
@@ -181,6 +182,8 @@ export default function SettingsPage() {
         onChange={setTasks}
         onError={setError}
       />
+
+      {autonomy.canManageOrg && <AuditLogSection />}
 
       <DeleteOrganisationSection />
     </main>

@@ -3,6 +3,7 @@ import { prisma } from '@koora/db';
 import { brandingSchema, setBranding } from '@koora/agent';
 import { parseBody } from '@/lib/validation';
 import { requireManager, requireOrgUser, teamErrorResponse } from '@/lib/agent/session';
+import { audit } from '@/lib/audit';
 
 /** The organisation's report branding (F4.2), and the clients it manages. */
 export async function GET() {
@@ -28,7 +29,9 @@ export async function PATCH(request: NextRequest) {
   const parsed = await parseBody(request, brandingSchema);
   if ('error' in parsed) return parsed.error;
   try {
-    return NextResponse.json(await setBranding(user, parsed.data));
+    const result = await setBranding(user, parsed.data);
+    await audit(user, 'org.branding', undefined, { logo: result.brandLogoUrl ? 'set' : 'removed' });
+    return NextResponse.json(result);
   } catch (err) {
     return teamErrorResponse(err);
   }

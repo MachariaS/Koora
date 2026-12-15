@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@koora/db';
 import { requireManager } from '@/lib/agent/session';
+import { audit } from '@/lib/audit';
 import { parseBody } from '@/lib/validation';
 import { createShareSchema, hashSharePassword, newShareToken, shareSummary } from '@/lib/shares';
 
@@ -8,7 +9,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** The organisation's layout, or null: sharing works on any dashboard of the caller's organisation. */
 async function orgLayout(layoutId: string, organisationId: string) {
-  const layout = await prisma.dashboardLayout.findUnique({ where: { id: layoutId }, select: { id: true, organisationId: true } });
+  const layout = await prisma.dashboardLayout.findUnique({ where: { id: layoutId }, select: { id: true, organisationId: true, name: true } });
   return layout && layout.organisationId === organisationId ? layout : null;
 }
 
@@ -36,7 +37,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   const user = await requireManager();
   if (user instanceof NextResponse) return user;
   const { id } = await params;
-  if (!(await orgLayout(id, user.organisationId))) return NextResponse.json({ error: 'Not found.' }, { status: 404 });
+  const layout = await orgLayout(id, user.organisationId);
+  if (!layout) return NextResponse.json({ error: 'Not found.' }, { status: 404 });
 
   const parsed = await parseBody(request, createShareSchema);
   if ('error' in parsed) return parsed.error;
@@ -56,6 +58,10 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     include: { createdBy: { select: { name: true, email: true } } },
   });
 
+  await audit(user, 'share.create', { type: 'share', id: share.id, label: layout.name }, {
+    expiresInDays,
+    password: Boolean(password),
+  });
   const url = new URL(`/share/${token}`, request.url).toString();
   return NextResponse.json({ share: shareSummary(share), url }, { status: 201 });
 }

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createTask, listTasks, taskInputSchema } from '@koora/agent';
 import { parseBody } from '@/lib/validation';
 import { requireOrgUser, versionErrorResponse } from '@/lib/agent/session';
+import { audit } from '@/lib/audit';
 
 /** The caller's scheduled agent tasks. */
 export async function GET() {
@@ -19,6 +20,9 @@ export async function POST(request: NextRequest) {
   if ('error' in parsed) return parsed.error;
   try {
     const task = await createTask({ organisationId: user.organisationId, userId: user.id }, parsed.data);
+    await audit(user, 'agent.task_create', { type: 'task', id: task.id, label: task.layoutName }, {
+      cadence: task.cadence,
+    });
     return NextResponse.json({ task }, { status: 201 });
   } catch (err) {
     return versionErrorResponse(err);

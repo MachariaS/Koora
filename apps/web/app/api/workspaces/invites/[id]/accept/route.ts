@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { currentUser } from '@clerk/nextjs/server';
 import { acceptInvitation } from '@koora/agent';
 import { requireOrgUser, teamErrorResponse } from '@/lib/agent/session';
+import { audit } from '@/lib/audit';
 
 /**
  * Accepts an invite to another organisation (F4.2) and switches to it. The
@@ -17,6 +18,7 @@ export async function POST(_request: NextRequest, { params }: { params: Promise<
     .map((e) => e.emailAddress);
   try {
     const organisationId = await acceptInvitation(user.id, id, verified);
+    await audit({ id: user.id, organisationId }, 'team.invite_accept', { type: 'invite', id });
     return NextResponse.json({ organisationId });
   } catch (err) {
     return teamErrorResponse(err);

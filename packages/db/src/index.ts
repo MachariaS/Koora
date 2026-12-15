@@ -22,3 +22,4 @@ export * from './dimensions';
 export * from './employeeMatch';
 export * from './organisationDeletion';
 export * from './memberships';
+export * from './audit';

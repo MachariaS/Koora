@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { undoVersion } from '@koora/agent';
 import { parseBody, widgetInstanceSchema } from '@/lib/validation';
 import { requireOrgUser, versionErrorResponse } from '@/lib/agent/session';
+import { audit } from '@/lib/audit';
 
 const undoSchema = z.object({
   layoutId: z.string().min(1).nullish(),
@@ -22,6 +23,9 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       versionId: id,
       ...parsed.data,
       canManage: user.role !== 'MEMBER',
+    });
+    await audit(user, 'agent.undo', { type: 'dashboard', id: result.layout.id, label: result.layout.name }, {
+      change: result.version.summary,
     });
     return NextResponse.json(result);
   } catch (err) {

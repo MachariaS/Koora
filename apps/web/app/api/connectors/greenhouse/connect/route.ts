@@ -5,6 +5,7 @@ import { encryptCredentials, greenhouseConnector } from '@koora/connectors';
 import { prisma, recordActivation } from '@koora/db';
 import { parseBody } from '@/lib/validation';
 import { requireManager } from '@/lib/agent/session';
+import { audit } from '@/lib/audit';
 
 const connectSchema = z.object({
   apiKey: z.string().trim().min(1, 'apiKey is required.'),
@@ -45,6 +46,7 @@ export async function POST(request: NextRequest) {
     },
   });
   await recordActivation(prisma, user.organisationId, 'SOURCE_CONNECTED');
+  await audit(manager, 'source.connect', { type: 'source', id: dataSource.id, label: dataSource.name }, { kind: 'Greenhouse' });
 
   return NextResponse.json({ dataSourceId: dataSource.id });
 }

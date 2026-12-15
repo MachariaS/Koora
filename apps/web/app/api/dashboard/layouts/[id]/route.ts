@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { prisma } from '@koora/db';
 import { parseBody } from '@/lib/validation';
+import { audit } from '@/lib/audit';
 
 async function loadOwnedLayout(layoutId: string, clerkId: string) {
   const [user, layout] = await Promise.all([
@@ -13,7 +14,7 @@ async function loadOwnedLayout(layoutId: string, clerkId: string) {
   if (!layout || !user || layout.organisationId !== user.organisationId || layout.createdByUserId !== user.id) {
     return null;
   }
-  return layout;
+  return { layout, actor: { id: user.id, organisationId: layout.organisationId } };
 }
 
 export async function PATCH(
@@ -24,8 +25,8 @@ export async function PATCH(
   if (!clerkId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
   const { id } = await params;
-  const layout = await loadOwnedLayout(id, clerkId);
-  if (!layout) return NextResponse.json({ error: 'Not found.' }, { status: 404 });
+  const owned = await loadOwnedLayout(id, clerkId);
+  if (!owned) return NextResponse.json({ error: 'Not found.' }, { status: 404 });
 
   const parsed = await parseBody(
     request,
@@ -37,6 +38,12 @@ export async function PATCH(
     where: { id },
     data: { name: parsed.data.name },
   });
+  await audit(
+    owned.actor,
+    'dashboard.rename',
+    { type: 'dashboard', id, label: updated.name },
+    { from: owned.layout.name },
+  );
 
   return NextResponse.json({ layout: updated });
 }
@@ -49,10 +56,11 @@ export async function DELETE(
   if (!clerkId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
   const { id } = await params;
-  const layout = await loadOwnedLayout(id, clerkId);
-  if (!layout) return NextResponse.json({ error: 'Not found.' }, { status: 404 });
+  const owned = await loadOwnedLayout(id, clerkId);
+  if (!owned) return NextResponse.json({ error: 'Not found.' }, { status: 404 });
 
   await prisma.dashboardLayout.delete({ where: { id } });
+  await audit(owned.actor, 'dashboard.delete', { type: 'dashboard', id, label: owned.layout.name });
 
   return NextResponse.json({ ok: true });
 }

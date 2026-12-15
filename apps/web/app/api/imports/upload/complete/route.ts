@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@koora/db';
 import { importFileSize, isOrganisationUploadKey, maxImportBytes } from '@koora/storage';
 import { requireManager } from '@/lib/agent/session';
+import { audit } from '@/lib/audit';
 import { startFileImport } from '@/lib/imports';
 import { parseBody, uploadCompleteSchema } from '@/lib/validation';
 
@@ -36,5 +37,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'The file is empty or over the size limit.' }, { status: 422 });
   }
 
-  return NextResponse.json(await startFileImport({ organisationId: user.organisationId, fileName, fileSize, fileKey }));
+  const started = await startFileImport({ organisationId: user.organisationId, fileName, fileSize, fileKey });
+  await audit(user, 'import.upload', { type: 'import', id: started.importRunId, label: fileName }, { bytes: fileSize });
+  return NextResponse.json(started);
 }
