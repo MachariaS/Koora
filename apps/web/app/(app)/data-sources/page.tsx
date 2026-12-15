@@ -743,6 +743,9 @@ export default function DataSourcesPage() {
   const [mappingUndo, setMappingUndo] = useState<{ dataSourceId: string; name: string; previous: MappingSaved['previous'] } | null>(null);
   const [undoing, setUndoing] = useState(false);
   const autoOpenedRef = useRef<Set<string>>(new Set());
+  // Connectors matching the systems named in the sign-up wizard (O1).
+  const suggested = new Set((searchParams.get('suggested') ?? '').split(',').filter(Boolean));
+  const welcome = searchParams.get('welcome') === '1';
 
   const flashToast = useCallback((msg: string) => {
     setToast(msg);
@@ -1071,8 +1074,16 @@ export default function DataSourcesPage() {
       {/* Available connectors */}
       <section className="space-y-4">
         <h2 className="text-xl font-bold text-white">Add a data source</h2>
+        {welcome && (
+          <p className="rounded-xl bg-teal-500/10 px-4 py-3 text-sm text-teal-100 ring-1 ring-teal-500/30">
+            Your organisation is ready, with a first dashboard. Connect your data to fill it in
+            {suggested.size > 0 ? ': the sources marked Suggested match the systems you told us about.' : '.'}
+          </p>
+        )}
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {AVAILABLE_CONNECTORS.map((c) => (
+          {[...AVAILABLE_CONNECTORS]
+            .sort((a, b) => Number(suggested.has(b.kind)) - Number(suggested.has(a.kind)))
+            .map((c) => (
             <div
               key={c.kind}
               className="relative flex flex-col gap-4 rounded-2xl bg-neutral-900 p-5 ring-1 ring-neutral-800"
@@ -1080,7 +1091,14 @@ export default function DataSourcesPage() {
               <div className="flex items-center gap-3">
                 <KindBadge kind={c.kind} />
                 <div>
-                  <p className="text-sm font-semibold text-white">{c.label}</p>
+                  <p className="text-sm font-semibold text-white">
+                    {c.label}
+                    {suggested.has(c.kind) && (
+                      <span className="ml-2 rounded-full bg-teal-500/15 px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide text-teal-300">
+                        Suggested
+                      </span>
+                    )}
+                  </p>
                   <p className="text-xs text-neutral-500">{c.description}</p>
                 </div>
               </div>

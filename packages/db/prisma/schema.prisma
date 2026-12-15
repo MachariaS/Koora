@@ -136,6 +136,69 @@ model Organisation {
   ownerTransferFromId      String?
   ownerTransferToId        String?
   ownerTransferRequestedAt DateTime?
+
+  // ── Profile (O1, edited in Settings O2) ──
+  /// Registered name, when it differs from the display name.
+  legalName             String?
+  /// HTTPS address of the organisation's website.
+  website               String?
+  /// The organisation's logo is `brandLogoUrl` above, used on reports too.
+  industry              String?
+  sizeBand              SizeBand?
+  /// ISO 3166 alpha-2 codes.
+  countries             String[]   @default([])
+  /// Main offices or sites, as the organisation names them.
+  locations             String[]   @default([])
+  /// IANA time zone, e.g. Africa/Nairobi.
+  timezone              String     @default("Africa/Nairobi")
+  /// ISO 4217 code.
+  currency              String     @default("KES")
+  /// Month the fiscal year starts, 1 = January.
+  fiscalYearStart       Int        @default(1)
+  dateFormat            DateFormat @default(DMY)
+  /// HR, ATS and payroll systems named at sign-up: { hr?, ats?, payroll? }.
+  systemsUsed           Json?
+  /// What they wanted to see first: HIRING, ATTRITION, HEADCOUNT, COSTS.
+  goals                 String[]   @default([])
+  /// Set when the sign-up wizard is finished. Organisations from before O1 have it set to their creation time.
+  onboardingCompletedAt DateTime?
+
+  contacts OrganisationContact[]
+}
+
+enum SizeBand {
+  S1_50
+  S51_250
+  S251_1000
+  S1000_PLUS
+}
+
+enum DateFormat {
+  DMY
+  MDY
+  YMD
+}
+
+enum ContactKind {
+  PRIMARY
+  BILLING
+}
+
+/// Who Koora talks to at an organisation (O1): one primary contact, and a billing contact when it differs.
+model OrganisationContact {
+  id             String      @id @default(cuid())
+  organisationId String
+  kind           ContactKind
+  name           String
+  email          String
+  phone          String?
+  address        String?
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
+
+  organisation Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+
+  @@unique([organisationId, kind])
 }
 
 /// Koora staff roles for the admin console (O4). NONE for every customer.
@@ -148,17 +211,17 @@ enum PlatformRole {
 // ── User ──────────────────────────────────────────────────────────────────────
 
 model User {
-  id             String   @id @default(cuid())
-  clerkId        String   @unique
-  email          String   @unique
+  id             String       @id @default(cuid())
+  clerkId        String       @unique
+  email          String       @unique
   name           String?
-  role           Role     @default(MEMBER)
+  role           Role         @default(MEMBER)
   /// Koora staff access to the admin console (O4), separate from any
   /// organisation role. Set only by the seed script or a super admin.
   platformRole   PlatformRole @default(NONE)
   organisationId String?
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
 
   organisation     Organisation?     @relation(fields: [organisationId], references: [id], onDelete: SetNull)
   dashboardLayouts DashboardLayout[]

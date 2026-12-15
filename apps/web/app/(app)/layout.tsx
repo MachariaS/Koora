@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import { auth, currentUser } from '@clerk/nextjs/server';
 import { redirect } from 'next/navigation';
 import { Nav } from '@/components/nav';
-import { prisma, recordActivation, recordAudit } from '@koora/db';
+import { prisma, recordAudit } from '@koora/db';
 import { acceptInvite } from '@koora/agent';
 
 // Signed-in pages hold customer data: keep them out of search even if a link leaks.
@@ -13,7 +13,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   if (!userId) redirect('/sign-in');
 
   // Ensure a DB User record exists for this Clerk user, and that it belongs to
-  // an organisation. The Clerk webhook handles user creation in production, but
+  // an organisation (by invite, or else through the sign-up wizard). The Clerk webhook handles user creation in production, but
   // in local dev the webhook can't reach localhost so we create the row here on
   // first visit.
   // - findUnique first: avoids calling currentUser() (a Clerk network round-trip) on every render.
@@ -57,30 +57,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       }
     }
 
-    // Every user needs a home organisation to own data sources, employees, etc.
-    // New signups (and accounts created before this flow existed) get one created here.
-    if (!user.organisationId) {
-      const slug = `org-${userId.replace(/^user_/, '').toLowerCase()}`;
-      let org;
-      try {
-        org = await prisma.organisation.create({
-          data: { name: name ? `${name}'s Organisation` : 'My Organisation', slug },
-        });
-      } catch (e) {
-        if ((e as { code?: string }).code !== 'P2002') throw e;
-        org = await prisma.organisation.findUniqueOrThrow({ where: { slug } });
-      }
-      // Conditional, so an invite accepted by a request at the same moment is not overwritten.
-      const claimed = await prisma.user.updateMany({ where: { id: user.id, organisationId: null }, data: { organisationId: org.id, role: 'OWNER' } });
-      if (claimed.count > 0) {
-        await prisma.membership.upsert({
-          where: { userId_organisationId: { userId: user.id, organisationId: org.id } },
-          create: { userId: user.id, organisationId: org.id, role: 'OWNER' },
-          update: {},
-        });
-      }
-      await recordActivation(prisma, org.id, 'SIGNED_UP', org.createdAt);
-    }
+    // Everyone else names their organisation in the sign-up wizard (O1).
+    if (!user.organisationId) redirect('/onboarding');
   }
 
   return (

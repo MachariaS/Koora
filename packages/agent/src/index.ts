@@ -12,3 +12,4 @@ export * from './registry';
 export * from './digest';
 export * from './team';
 export * from './platform';
+export * from './organisationProfile';

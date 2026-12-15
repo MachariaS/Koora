@@ -32,6 +32,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Privacy policy: Gemini row and AI section updated to describe the redaction.
 
 ### Added
+- Sign-up wizard (O1). New organisations name themselves and add their contacts, settings,
+  systems and goals in five steps (only the name is required), can fill in the name, logo and
+  industry from their website, start with a dashboard that matches their goals, and invite
+  their team. People who arrive by invite skip it.
 - Platform roles for Koora staff (O4): Support and Super admin, separate from organisation
   roles, set only by a seed script or a super admin, and always needing two-step verification.
   The activation page now uses them instead of an email list.

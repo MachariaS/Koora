@@ -522,7 +522,7 @@ export async function createOrganisation(
   const managedBy = input.managed && actor.organisationId && canManage(actor.role) ? actor.organisationId : null;
   const created = await prisma.$transaction(async (tx) => {
     const org = await tx.organisation.create({
-      data: { name: input.name, slug: `org-${randomUUID()}`, managedByOrganisationId: managedBy },
+      data: { name: input.name, slug: `org-${randomUUID()}`, managedByOrganisationId: managedBy, onboardingCompletedAt: new Date() },
       select: { id: true, name: true, createdAt: true, managedBy: { select: { name: true } } },
     });
     await addMembership(tx, actor.id, org.id, 'OWNER', { activate: true });

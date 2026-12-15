@@ -58,6 +58,7 @@ export const AUDIT_ACTIONS = {
   'org.digest': { label: 'Changed the weekly digest', category: 'change' },
   'org.branding': { label: 'Changed the report logo', category: 'change' },
   'org.create': { label: 'Created this organisation', category: 'team' },
+  'org.profile': { label: 'Changed the organisation’s details', category: 'change' },
   'org.client_create': { label: 'Created a client organisation', category: 'team' },
 } as const satisfies Record<string, { label: string; category: AuditCategory }>;
 
