@@ -22,6 +22,12 @@ export const ADMIN_ACTIONS = {
   'access.view': 'Viewed data under a support grant',
   'access.refused': 'Was refused data without a grant',
   'access.sync': 'Started a sync under a support grant',
+  'thread.reply': 'Replied to a help thread',
+  'thread.note': 'Added an internal note to a help thread',
+  'thread.status': 'Changed a help thread’s status',
+  'thread.screenshot': 'Opened a help thread screenshot',
+  'reply.save': 'Saved a reply',
+  'reply.delete': 'Deleted a saved reply',
 } as const;
 export type AdminAction = keyof typeof ADMIN_ACTIONS;
 export const adminActionKeys = Object.keys(ADMIN_ACTIONS) as [AdminAction, ...AdminAction[]];

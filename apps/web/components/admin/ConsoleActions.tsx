@@ -316,9 +316,9 @@ export function EndAnnouncementButton({ id }: { id: string }) {
 }
 
 /** Asks the organisation for support access (O6); its Owner and Admins get an email. */
-export function RequestAccessForm({ organisationId }: { organisationId: string }) {
+export function RequestAccessForm({ organisationId, defaultReason = '' }: { organisationId: string; defaultReason?: string }) {
   const [scope, setScope] = useState<'VIEW' | 'SETUP'>('VIEW');
-  const [reason, setReason] = useState('');
+  const [reason, setReason] = useState(defaultReason);
   const { busy, run, status } = useAction();
   return (
     <form
@@ -369,6 +369,171 @@ export function SupportSyncButton({ organisationId, sourceId }: { organisationId
         }
       >
         Sync now
+      </button>
+      {status}
+    </span>
+  );
+}
+
+type ThreadStatus = 'OPEN' | 'WAITING' | 'CLOSED';
+const THREAD_STATUS_LABELS: Record<ThreadStatus, string> = { OPEN: 'Open', WAITING: 'Waiting on customer', CLOSED: 'Closed' };
+
+/** Replies to a help thread, or adds an internal note (O7). Saved replies fill the box. */
+export function StaffReplyForm({ threadId, savedReplies }: { threadId: string; savedReplies: { id: string; title: string; body: string }[] }) {
+  const [message, setMessage] = useState('');
+  const [internal, setInternal] = useState(false);
+  const [status, setStatus] = useState<'' | ThreadStatus>('');
+  const { busy, run, status: feedback } = useAction();
+  return (
+    <form
+      className="space-y-2"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        const ok = await run(
+          `/api/admin/support/threads/${threadId}/messages`,
+          'POST',
+          { message, internal, ...(status ? { status } : {}) },
+          (data) => ({
+            message: internal ? 'Note added.' : data.emailed ? 'Reply sent and emailed.' : 'Reply sent. Email is not set up, so it shows in the app only.',
+          }),
+        );
+        if (ok) {
+          setMessage('');
+          setStatus('');
+        }
+      }}
+    >
+      {savedReplies.length > 0 && (
+        <select
+          className={INPUT}
+          aria-label="Saved reply"
+          value=""
+          onChange={(e) => {
+            const r = savedReplies.find((x) => x.id === e.target.value);
+            if (r) setMessage((m) => (m.trim() ? `${m}\n\n${r.body}` : r.body));
+          }}
+        >
+          <option value="">Insert a saved reply…</option>
+          {savedReplies.map((r) => (
+            <option key={r.id} value={r.id}>
+              {r.title}
+            </option>
+          ))}
+        </select>
+      )}
+      <textarea
+        value={message}
+        onChange={(e) => setMessage(e.target.value)}
+        rows={6}
+        maxLength={5000}
+        className={`${INPUT} w-full ${internal ? 'border-amber-700' : ''}`}
+        aria-label={internal ? 'Internal note' : 'Reply'}
+        placeholder={internal ? 'Only Koora staff see notes.' : 'The customer sees this in Koora and by email.'}
+      />
+      <div className="flex flex-wrap items-center gap-3 text-sm">
+        <label className="flex items-center gap-2 text-neutral-300">
+          <input type="checkbox" checked={internal} onChange={(e) => setInternal(e.target.checked)} />
+          Internal note
+        </label>
+        <select value={status} onChange={(e) => setStatus(e.target.value as '' | ThreadStatus)} className={INPUT} aria-label="Status after sending">
+          <option value="">{internal ? 'Keep status' : 'Then: waiting on customer'}</option>
+          {(Object.keys(THREAD_STATUS_LABELS) as ThreadStatus[]).map((s) => (
+            <option key={s} value={s}>
+              Then: {THREAD_STATUS_LABELS[s].toLowerCase()}
+            </option>
+          ))}
+        </select>
+        <button className={PRIMARY} disabled={busy || !message.trim()}>
+          {internal ? 'Add note' : 'Send reply'}
+        </button>
+        {feedback}
+      </div>
+    </form>
+  );
+}
+
+/** Sets a thread's status, with undo (O7). */
+export function ThreadStatusButtons({ threadId, current }: { threadId: string; current: ThreadStatus }) {
+  const { busy, run, status } = useAction();
+  const url = `/api/admin/support/threads/${threadId}`;
+  return (
+    <span className="flex flex-wrap items-center gap-2">
+      {(Object.keys(THREAD_STATUS_LABELS) as ThreadStatus[])
+        .filter((s) => s !== current)
+        .map((s) => (
+          <button
+            key={s}
+            type="button"
+            className={BUTTON}
+            disabled={busy}
+            onClick={() =>
+              run(url, 'PATCH', { status: s }, (data) => ({
+                message: `Marked ${THREAD_STATUS_LABELS[s].toLowerCase()}.`,
+                undo: async () => {
+                  await send(url, 'PATCH', { status: data.previous });
+                },
+              }))
+            }
+          >
+            Mark {THREAD_STATUS_LABELS[s].toLowerCase()}
+          </button>
+        ))}
+      {status}
+    </span>
+  );
+}
+
+/** Adds a saved reply (O7). */
+export function SavedReplyForm() {
+  const [title, setTitle] = useState('');
+  const [body, setBody] = useState('');
+  const { busy, run, status } = useAction();
+  return (
+    <form
+      className="space-y-2"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        const ok = await run('/api/admin/support/replies', 'POST', { title, body }, () => ({ message: 'Saved.' }));
+        if (ok) {
+          setTitle('');
+          setBody('');
+        }
+      }}
+    >
+      <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={100} placeholder="Name" className={`${INPUT} w-full`} aria-label="Name" />
+      <textarea value={body} onChange={(e) => setBody(e.target.value)} rows={4} maxLength={5000} className={`${INPUT} w-full`} aria-label="Reply text" />
+      <div className="flex items-center gap-3">
+        <button className={PRIMARY} disabled={busy || !title.trim() || !body.trim()}>
+          Save reply
+        </button>
+        {status}
+      </div>
+    </form>
+  );
+}
+
+/** Deletes a saved reply, with undo (O7). */
+export function DeleteSavedReplyButton({ id }: { id: string }) {
+  const { busy, run, status } = useAction();
+  return (
+    <span className="flex items-center gap-2">
+      <button
+        type="button"
+        className="text-xs text-neutral-500 hover:text-red-300"
+        disabled={busy}
+        onClick={() =>
+          run(`/api/admin/support/replies/${id}`, 'DELETE', undefined, (data) => {
+            const deleted = data.deleted as { title: string; body: string };
+            return {
+              message: 'Deleted.',
+              undo: async () => {
+                await send('/api/admin/support/replies', 'POST', deleted);
+              },
+            };
+          })
+        }
+      >
+        Delete
       </button>
       {status}
     </span>

@@ -1,6 +1,7 @@
 'use client';
 
 import Image from 'next/image';
+import { HelpButton } from '@/components/help/HelpButton';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useMemo } from 'react';
@@ -108,6 +109,8 @@ export function Nav() {
             );
           })}
         </nav>
+
+        <HelpButton />
 
         <SignOutButton redirectUrl="/sign-in">
           <button

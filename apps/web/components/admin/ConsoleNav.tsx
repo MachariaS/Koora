@@ -5,6 +5,7 @@ import { usePathname } from 'next/navigation';
 import { SignOutButton } from '@clerk/nextjs';
 
 const LINKS = [
+  { href: '/admin/support', label: 'Support' },
   { href: '/admin/organisations', label: 'Organisations' },
   { href: '/admin/users', label: 'Users' },
   { href: '/admin/activation', label: 'Activation' },

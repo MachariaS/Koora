@@ -32,6 +32,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Privacy policy: Gemini row and AI section updated to describe the redaction.
 
 ### Added
+- Help and support inbox (O7): a Help button on every page sends Koora Support a question with
+  an optional screenshot and the page it came from. Replies are emailed and shown under Help,
+  where the conversation continues. The console has a support inbox grouped by organisation,
+  with open, waiting and closed threads, internal notes, saved replies, and the organisation's
+  support access shown next to each thread with a one-click request.
 - Support access (O6): under Settings → Security, Owners and Admins let Koora Support in for
   24 hours, 7 days or 30 days, View only or Set up, and can end it at once. A banner tells
   everyone while Support has access, and every look is in the organisation's audit log. Staff

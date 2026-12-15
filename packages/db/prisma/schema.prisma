@@ -169,6 +169,7 @@ model Organisation {
   announcements   Announcement[]
   supportGrants   SupportAccessGrant[]
   supportRequests SupportAccessRequest[]
+  supportThreads  SupportThread[]
   featureFlags    FeatureFlag[]
 }
 
@@ -243,6 +244,9 @@ model User {
   supportGrantsGiven   SupportAccessGrant[]   @relation("SupportGrantGivenBy")
   supportGrantsRevoked SupportAccessGrant[]   @relation("SupportGrantRevokedBy")
   supportRequests      SupportAccessRequest[]
+  supportThreads       SupportThread[]        @relation("SupportThreadCreatedBy")
+  supportMessages      SupportMessage[]       @relation("SupportMessageAuthor")
+  supportSavedReplies  SupportSavedReply[]    @relation("SupportSavedReplyCreatedBy")
 
   /// The member's own choice; null follows the organisation default.
   autonomyLevel AutonomyLevel?
@@ -1010,4 +1014,70 @@ model SupportAccessRequest {
   requestedBy  User?        @relation(fields: [requestedById], references: [id], onDelete: SetNull)
 
   @@index([organisationId, createdAt])
+}
+
+// ── Help threads (O7) ─────────────────────────────────────────────────────────
+// A customer opens a thread from the Help button; Koora staff answer from the
+// console inbox. Internal notes are messages of kind NOTE and never reach the
+// organisation.
+
+enum SupportThreadStatus {
+  OPEN
+  WAITING
+  CLOSED
+}
+
+enum SupportMessageKind {
+  CUSTOMER
+  STAFF
+  NOTE
+}
+
+model SupportThread {
+  id             String              @id @default(cuid())
+  organisationId String
+  createdById    String?
+  subject        String
+  status         SupportThreadStatus @default(OPEN)
+  /// The app page the customer was on when they asked.
+  pagePath       String?
+  lastMessageAt  DateTime            @default(now())
+  createdAt      DateTime            @default(now())
+  updatedAt      DateTime            @updatedAt
+
+  organisation Organisation     @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  createdBy    User?            @relation("SupportThreadCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  messages     SupportMessage[]
+
+  @@index([organisationId, lastMessageAt])
+  @@index([status, lastMessageAt])
+}
+
+model SupportMessage {
+  id            String             @id @default(cuid())
+  threadId      String
+  kind          SupportMessageKind
+  authorId      String?
+  /// Kept so the thread still reads right after the author leaves.
+  authorName    String
+  body          String
+  /// Storage key of an optional screenshot.
+  screenshotKey String?
+  createdAt     DateTime           @default(now())
+
+  thread SupportThread @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  author User?         @relation("SupportMessageAuthor", fields: [authorId], references: [id], onDelete: SetNull)
+
+  @@index([threadId, createdAt])
+}
+
+model SupportSavedReply {
+  id          String   @id @default(cuid())
+  title       String
+  body        String
+  createdById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  createdBy User? @relation("SupportSavedReplyCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
 }

@@ -14,6 +14,11 @@ const { requirePlatformUser, agent, db, clerk, sendInviteEmail, sendEmail, queue
     requestSupportAccess: vi.fn(),
     openSupportData: vi.fn(),
     authoriseSupportSync: vi.fn(),
+    staffReply: vi.fn(),
+    setThreadStatus: vi.fn(),
+    consoleScreenshotKey: vi.fn(),
+    createSavedReply: vi.fn(),
+    deleteSavedReply: vi.fn(),
   },
   db: { user: { findUnique: vi.fn() }, fieldMapping: { count: vi.fn() } },
   clerk: { getSessionList: vi.fn(), revokeSession: vi.fn() },
@@ -41,6 +46,11 @@ import { PATCH as endAnnouncement } from '../announcements/[id]/route';
 import { POST as requestAccess } from '../organisations/[id]/access-requests/route';
 import { GET as openData } from '../organisations/[id]/data/[kind]/route';
 import { POST as supportSync } from '../organisations/[id]/sources/[sourceId]/sync/route';
+import { PATCH as threadStatus } from '../support/threads/[id]/route';
+import { POST as threadReply } from '../support/threads/[id]/messages/route';
+import { GET as threadScreenshot } from '../support/threads/[id]/messages/[messageId]/screenshot/route';
+import { POST as saveReply } from '../support/replies/route';
+import { DELETE as deleteReply } from '../support/replies/[id]/route';
 
 const STAFF = { id: 'staff1', email: 'staff@koorahr.me', name: 'Staff', platformRole: 'SUPPORT' };
 const ctx = <T extends object>(p: T) => ({ params: Promise.resolve(p) });
@@ -69,6 +79,11 @@ const calls: [string, () => Promise<Response>][] = [
   ['request access', () => requestAccess(req('POST', { scope: 'VIEW', reason: 'Ticket 12' }), ctx({ id: 'org1' }))],
   ['open data', () => openData(req('GET'), ctx({ id: 'org1', kind: 'employees' }))],
   ['support sync', () => supportSync(req('POST'), ctx({ id: 'org1', sourceId: 's1' }))],
+  ['thread status', () => threadStatus(req('PATCH', { status: 'CLOSED' }), ctx({ id: 't1' }))],
+  ['thread reply', () => threadReply(req('POST', { message: 'Fixed.' }), ctx({ id: 't1' }))],
+  ['thread screenshot', () => threadScreenshot(req('GET'), ctx({ id: 't1', messageId: 'm1' }))],
+  ['save reply', () => saveReply(req('POST', { title: 'Hi', body: 'Hello' }))],
+  ['delete reply', () => deleteReply(req('DELETE'), ctx({ id: 'r1' }))],
 ];
 
 beforeEach(() => {
@@ -204,5 +219,29 @@ describe('console API routes (O5, O8)', () => {
     const res = await supportSync(req('POST'), ctx({ id: 'org1', sourceId: 's1' }));
     expect(await res.json()).toEqual({ jobId: 'job1', jobName: 'connector-sync' });
     expect(queue.add).toHaveBeenCalledWith('connector-sync', { dataSourceId: 's1' }, {});
+  });
+
+  it('emails a staff reply to whoever asked, and never emails an internal note', async () => {
+    agent.staffReply.mockResolvedValue({ message: { id: 'm2' }, status: 'WAITING', subject: 'Import stuck', organisationName: 'Acme', recipient: 'mo@acme.co' });
+    const res = await threadReply(req('POST', { message: 'Re-share the sheet.' }), ctx({ id: 't1' }));
+    expect(res.status).toBe(201);
+    expect((await res.json()).emailed).toBe(true);
+    expect(agent.staffReply).toHaveBeenCalledWith(STAFF, 't1', { message: 'Re-share the sheet.', internal: false });
+    const email = sendEmail.mock.calls[0]![0];
+    expect(email.to).toEqual(['mo@acme.co']);
+    expect(email.text).toContain('/help/t1');
+
+    sendEmail.mockClear();
+    agent.staffReply.mockResolvedValue({ message: { id: 'm3' }, status: 'WAITING', subject: 'Import stuck', organisationName: 'Acme', recipient: null });
+    const note = await threadReply(req('POST', { message: 'Big sheet.', internal: true }), ctx({ id: 't1' }));
+    expect((await note.json()).emailed).toBe(false);
+    expect(sendEmail).not.toHaveBeenCalled();
+  });
+
+  it('passes a missing thread through as 404 and rejects an unknown status', async () => {
+    agent.setThreadStatus.mockRejectedValue(new AdminError('Conversation not found.', 404));
+    expect((await threadStatus(req('PATCH', { status: 'CLOSED' }), ctx({ id: 'nope' }))).status).toBe(404);
+    expect((await threadStatus(req('PATCH', { status: 'SNOOZED' }), ctx({ id: 't1' }))).status).toBe(422);
+    expect(agent.setThreadStatus).toHaveBeenCalledTimes(1);
   });
 });
