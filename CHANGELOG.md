@@ -32,6 +32,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Privacy policy: Gemini row and AI section updated to describe the redaction.
 
 ### Added
+- BambooHR connector (F4.4): connect with your subdomain and an API key to bring in employees,
+  departments, locations, managers and job history, on demand or on a schedule. Koora asks only
+  for a fixed list of work fields; pay, identity numbers, date of birth, gender, ethnicity and
+  health are never requested.
 - Help and support inbox (O7): a Help button on every page sends Koora Support a question with
   an optional screenshot and the page it came from. Replies are emailed and shown under Help,
   where the conversation continues. The console has a support inbox grouped by organisation,

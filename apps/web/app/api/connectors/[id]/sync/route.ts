@@ -26,7 +26,7 @@ export async function POST(
     return NextResponse.json({ error: 'Not found.' }, { status: 404 });
   }
 
-  if (!['GREENHOUSE', 'GOOGLE_SHEETS', 'AIRTABLE'].includes(dataSource.kind)) {
+  if (!['GREENHOUSE', 'BAMBOOHR', 'GOOGLE_SHEETS', 'AIRTABLE'].includes(dataSource.kind)) {
     return NextResponse.json(
       { error: `Manual sync is not supported for ${dataSource.kind} sources.` },
       { status: 400 },

@@ -291,6 +291,72 @@ function GreenhouseModal({ onClose, onSuccess }: { onClose: () => void; onSucces
   );
 }
 
+// ── BambooHR modal ────────────────────────────────────────────────────────────
+
+function BambooHRModal({ onClose, onSuccess }: { onClose: () => void; onSuccess: () => void }) {
+  const [subdomain, setSubdomain] = useState('');
+  const [apiKey, setApiKey] = useState('');
+  const [name, setName] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function connect() {
+    if (!subdomain.trim() || !apiKey.trim()) { setError('Subdomain and API key are required.'); return; }
+    setLoading(true); setError(null);
+    try {
+      const res = await fetch('/api/connectors/bamboohr/connect', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ subdomain: subdomain.trim(), apiKey: apiKey.trim(), name: name.trim() || 'BambooHR' }),
+      });
+      const body = (await res.json()) as { error?: string };
+      if (!res.ok) { setError(body.error ?? 'Connection failed.'); return; }
+      onSuccess();
+    } catch {
+      setError('Network error.');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  const input = 'w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-2 text-sm text-white placeholder-neutral-600 focus:border-teal-500 focus:outline-none';
+  return (
+    <Modal onClose={onClose}>
+      <div className="mb-4 flex items-center gap-3">
+        <KindBadge kind="BAMBOOHR" />
+        <h2 className="text-base font-semibold text-white">Connect BambooHR</h2>
+      </div>
+      <p className="mb-4 text-sm text-neutral-400">
+        Koora reads names, work email, department, division, job title, location, hire and leaving dates, status,
+        employment type, manager and job history. It never asks for pay, identity numbers, date of birth, gender,
+        ethnicity or health. Create an API key in BambooHR under your name → API Keys.
+      </p>
+      <label className="block space-y-1.5">
+        <span className="text-xs font-medium text-neutral-400">Source name (optional)</span>
+        <input value={name} onChange={(e) => setName(e.target.value)} placeholder="BambooHR — Acme Corp" className={input} />
+      </label>
+      <label className="mt-3 block space-y-1.5">
+        <span className="text-xs font-medium text-neutral-400">Subdomain *</span>
+        <span className="flex items-center gap-2">
+          <input value={subdomain} onChange={(e) => setSubdomain(e.target.value)} placeholder="acme" className={input} />
+          <span className="shrink-0 text-sm text-neutral-500">.bamboohr.com</span>
+        </span>
+      </label>
+      <label className="mt-3 block space-y-1.5">
+        <span className="text-xs font-medium text-neutral-400">API key *</span>
+        <input value={apiKey} onChange={(e) => setApiKey(e.target.value)} type="password" placeholder="••••••••••••••••" className={input} />
+      </label>
+      {error && <p className="mt-2 text-sm text-red-400">{error}</p>}
+      <div className="mt-5 flex gap-2">
+        <button onClick={onClose} className="flex-1 rounded-lg border border-neutral-700 py-2 text-sm text-neutral-400 hover:text-neutral-200">Cancel</button>
+        <button onClick={connect} disabled={loading} className="flex-1 rounded-lg bg-teal-600 py-2 text-sm font-semibold text-white hover:bg-teal-500 disabled:opacity-50">
+          {loading ? 'Connecting…' : 'Connect'}
+        </button>
+      </div>
+    </Modal>
+  );
+}
+
 // ── Google Sheets modal ───────────────────────────────────────────────────────
 
 function GoogleSheetsModal({ onClose }: { onClose: () => void }) {
@@ -622,7 +688,7 @@ const AVAILABLE_CONNECTORS = [
   { kind: 'GOOGLE_SHEETS', label: 'Google Sheets', description: 'OAuth 2.0', comingSoon: false },
   { kind: 'AIRTABLE', label: 'Airtable', description: 'Personal access token', comingSoon: false },
   { kind: 'LEVER', label: 'Lever', description: 'OAuth 2.0', comingSoon: true },
-  { kind: 'BAMBOOHR', label: 'BambooHR', description: 'Subdomain + API key', comingSoon: true },
+  { kind: 'BAMBOOHR', label: 'BambooHR', description: 'Subdomain + API key', comingSoon: false },
   { kind: 'WORKDAY', label: 'Workday', description: 'RaaS API', comingSoon: true },
 ] as const;
 
@@ -904,6 +970,7 @@ export default function DataSourcesPage() {
       {/* Modals */}
       {modal === 'CSV' && <CsvModal onClose={closeModal} onSuccess={afterConnect} />}
       {modal === 'GREENHOUSE' && <GreenhouseModal onClose={closeModal} onSuccess={afterConnect} />}
+      {modal === 'BAMBOOHR' && <BambooHRModal onClose={closeModal} onSuccess={afterConnect} />}
       {modal === 'GOOGLE_SHEETS' && <GoogleSheetsModal onClose={closeModal} />}
       {modal === 'AIRTABLE' && <AirtableModal onClose={closeModal} onSuccess={afterConnect} />}
       {modal === 'disconnect' && disconnectTarget && (
@@ -1017,7 +1084,7 @@ export default function DataSourcesPage() {
                     Map columns →
                   </button>
                 )}
-                {!detecting && !needsMapping && ['GREENHOUSE', 'GOOGLE_SHEETS', 'AIRTABLE'].includes(src.kind) && (
+                {!detecting && !needsMapping && ['GREENHOUSE', 'BAMBOOHR', 'GOOGLE_SHEETS', 'AIRTABLE'].includes(src.kind) && (
                   <button
                     onClick={() => triggerSync(src.id)}
                     disabled={syncing.has(src.id)}
@@ -1058,7 +1125,7 @@ export default function DataSourcesPage() {
                   Delete
                 </button>
               </div>
-              {['GREENHOUSE', 'GOOGLE_SHEETS', 'AIRTABLE'].includes(src.kind) && !detecting && !needsMapping && (
+              {['GREENHOUSE', 'BAMBOOHR', 'GOOGLE_SHEETS', 'AIRTABLE'].includes(src.kind) && !detecting && !needsMapping && (
                 <SyncSchedule
                   source={src}
                   onSaved={(update) =>

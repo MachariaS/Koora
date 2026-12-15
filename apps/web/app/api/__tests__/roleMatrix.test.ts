@@ -73,6 +73,7 @@ async function statusOf(call: Call): Promise<number | 'passed'> {
 
 const routes: Record<string, { allowed: Role[]; call: () => Promise<Call> }> = {
   // Owners and Admins only.
+  'bamboohr connect': { allowed: ['OWNER', 'ADMIN'], call: async () => { const m = await import('../connectors/bamboohr/connect/route'); return () => m.POST(req({})); } },
   'connectors PATCH': { allowed: ['OWNER', 'ADMIN'], call: async () => { const m = await import('../connectors/[id]/route'); return () => m.PATCH(req({ name: 'n' }), params); } },
   'imports upload-url POST': { allowed: ['OWNER', 'ADMIN'], call: async () => { const m = await import('../imports/upload-url/route'); return () => m.POST(req({ fileName: 'a.csv', contentType: 'text/csv', size: 10 })); } },
   'data-source schedule PUT': { allowed: ['OWNER', 'ADMIN'], call: async () => { const m = await import('../data-sources/[id]/schedule/route'); return () => m.PUT(req({ frequency: 'DAILY' }), params); } },
@@ -105,6 +106,8 @@ const routes: Record<string, { allowed: Role[]; call: () => Promise<Call> }> = {
   'insights suggest POST': { allowed: ['OWNER', 'ADMIN', 'MEMBER'], call: async () => { const m = await import('../insights/route'); return () => m.POST(req({ type: 'suggest' })); } },
 
   // Everyone, Viewers included.
+  'help threads GET': { allowed: ['OWNER', 'ADMIN', 'MEMBER', 'VIEWER'], call: async () => { const m = await import('../support/threads/route'); return () => m.GET(); } },
+  'help threads POST': { allowed: ['OWNER', 'ADMIN', 'MEMBER', 'VIEWER'], call: async () => { const m = await import('../support/threads/route'); return () => m.POST(req({})); } },
   'team GET': { allowed: ['OWNER', 'ADMIN', 'MEMBER', 'VIEWER'], call: async () => { const m = await import('../team/route'); return () => m.GET(); } },
   'metrics GET': { allowed: ['OWNER', 'ADMIN', 'MEMBER', 'VIEWER'], call: async () => { const m = await import('../metrics/route'); return () => m.GET(new NextRequest('http://localhost/api/metrics')); } },
   'insights explain POST': { allowed: ['OWNER', 'ADMIN', 'MEMBER', 'VIEWER'], call: async () => { const m = await import('../insights/route'); return () => m.POST(req({ type: 'explain' })); } },

@@ -290,7 +290,7 @@ export default async function OrganisationDetailPage({
                       {s.status.toLowerCase()} · {s.syncFrequency.toLowerCase()} · last {formatDateTime(s.lastSyncedAt)}
                     </span>
                   </div>
-                  {canSync && ['GREENHOUSE', 'GOOGLE_SHEETS', 'AIRTABLE'].includes(s.kind) && (
+                  {canSync && ['GREENHOUSE', 'BAMBOOHR', 'GOOGLE_SHEETS', 'AIRTABLE'].includes(s.kind) && (
                     <div className="mt-1">
                       <SupportSyncButton organisationId={org.id} sourceId={s.id} />
                     </div>
