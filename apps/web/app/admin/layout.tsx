@@ -1,15 +1,16 @@
 import type { Metadata } from 'next';
 import { notFound, redirect } from 'next/navigation';
+import { hasAuthenticator } from '@koora/agent';
 import { getPlatformAccess } from '@/lib/platform';
-import { TwoFactorRequired } from '@/components/admin/TwoFactorRequired';
+import { TwoFactorGate } from '@/components/admin/TwoFactorGate';
 import { ConsoleNav } from '@/components/admin/ConsoleNav';
 
 export const metadata: Metadata = { title: 'Console', robots: { index: false, follow: false } };
 export const dynamic = 'force-dynamic';
 
 /**
- * The Koora admin console (O5), for staff with a platform role and two-step
- * verification (O4). Everyone else gets a 404. Without a support grant it
+ * The Koora admin console (O5), for staff with a platform role who have entered
+ * an authenticator code (O4). Everyone else gets a 404. Without a support grant it
  * shows metadata and counts only.
  */
 export default async function ConsoleLayout({ children }: { children: React.ReactNode }) {
@@ -24,7 +25,7 @@ export default async function ConsoleLayout({ children }: { children: React.Reac
           <div className="mx-auto max-w-[1440px] px-6 py-8">{children}</div>
         </>
       ) : (
-        <TwoFactorRequired />
+        <TwoFactorGate email={access.staff.email} isSetUp={await hasAuthenticator(access.staff.id)} />
       )}
     </div>
   );

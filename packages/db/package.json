@@ -20,6 +20,7 @@
     "migrate:deploy": "prisma migrate deploy",
     "seed": "ts-node --transpile-only prisma/seed.ts",
     "platform-role": "ts-node --transpile-only prisma/setPlatformRole.ts",
+    "reset-two-factor": "ts-node --transpile-only prisma/resetTwoFactor.ts",
     "typecheck": "tsc --noEmit"
   },
   "prisma": {

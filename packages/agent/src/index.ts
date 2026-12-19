@@ -12,6 +12,7 @@ export * from './registry';
 export * from './digest';
 export * from './team';
 export * from './platform';
+export * from './staffTwoFactor';
 export * from './organisationProfile';
 export * from './admin';
 export * from './adminAudit';

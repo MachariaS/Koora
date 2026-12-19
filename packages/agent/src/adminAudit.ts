@@ -28,6 +28,9 @@ export const ADMIN_ACTIONS = {
   'thread.screenshot': 'Opened a help thread screenshot',
   'reply.save': 'Saved a reply',
   'reply.delete': 'Deleted a saved reply',
+  'two_factor.set_up': 'Set up their authenticator app',
+  'two_factor.sign_in': 'Signed in to the console',
+  'two_factor.locked': 'Was locked out after wrong codes',
 } as const;
 export type AdminAction = keyof typeof ADMIN_ACTIONS;
 export const adminActionKeys = Object.keys(ADMIN_ACTIONS) as [AdminAction, ...AdminAction[]];

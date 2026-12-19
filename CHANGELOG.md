@@ -7,6 +7,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ## [Unreleased]
 
 ### Security
+- The admin console now has its own authenticator check (O4): staff scan a QR code on their first
+  visit and enter a six-digit code for each sign-in session after that. It comes with single-use
+  backup codes and a lockout after five wrong codes, and no longer depends on Clerk's two-step
+  verification. `reset-two-factor` resets a lost authenticator.
 - Signed-in pages now carry `noindex, nofollow`, so a leaked link never lands in search results.
 - Membership of an organisation now comes from its own table (F4.2). Being an organisation's
   managing agency gives no access to its data; copying a dashboard needs Owner or Admin in every

@@ -247,6 +247,7 @@ model User {
   supportThreads       SupportThread[]        @relation("SupportThreadCreatedBy")
   supportMessages      SupportMessage[]       @relation("SupportMessageAuthor")
   supportSavedReplies  SupportSavedReply[]    @relation("SupportSavedReplyCreatedBy")
+  staffTwoFactor       StaffTwoFactor?
 
   /// The member's own choice; null follows the organisation default.
   autonomyLevel AutonomyLevel?
@@ -968,6 +969,41 @@ model AdminAuditEvent {
   @@index([createdAt])
   @@index([organisationId, createdAt])
   @@index([actorId, createdAt])
+}
+
+/// A staff member's authenticator app for the console (O4). Customers never
+/// have one. Deleting the row resets it and ends their console sessions.
+model StaffTwoFactor {
+  userId         String    @id
+  /// The authenticator secret, sealed with CREDENTIALS_KEYS and bound to the user.
+  secret         Json
+  /// When this secret was made. Setting up again before confirming replaces it.
+  startedAt      DateTime
+  /// Set by the first right code; until then nothing is unlocked.
+  confirmedAt    DateTime?
+  /// The 30-second step of the last code accepted, so a code works once.
+  lastStep       Int       @default(0)
+  /// SHA-256 of the backup codes not used yet.
+  backupCodes    String[]
+  failedAttempts Int       @default(0)
+  lockedUntil    DateTime?
+
+  user     User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sessions StaffConsoleSession[]
+}
+
+/// Proof that a staff member passed the second step in one sign-in session.
+model StaffConsoleSession {
+  /// SHA-256 of the token in the browser's cookie.
+  tokenHash      String   @id
+  userId         String
+  clerkSessionId String
+  expiresAt      DateTime
+  createdAt      DateTime @default(now())
+
+  twoFactor StaffTwoFactor @relation(fields: [userId], references: [userId], onDelete: Cascade)
+
+  @@index([userId])
 }
 
 /// What Koora Support may do under a grant (O6). VIEW reads; SETUP also helps

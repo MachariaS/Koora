@@ -30,11 +30,11 @@ export type PlatformDecision = 'allowed' | 'no_role' | 'needs_two_factor';
 
 /**
  * Whether someone may use the admin console. Pure. Every platform role needs
- * two-factor sign-in, which Clerk reports.
+ * an authenticator code in this sign-in session (staffTwoFactor.ts).
  */
-export function decidePlatformAccess(role: PlatformRole | null | undefined, twoFactorEnabled: boolean): PlatformDecision {
+export function decidePlatformAccess(role: PlatformRole | null | undefined, passedTwoFactor: boolean): PlatformDecision {
   if (!role || role === 'NONE') return 'no_role';
-  return twoFactorEnabled ? 'allowed' : 'needs_two_factor';
+  return passedTwoFactor ? 'allowed' : 'needs_two_factor';
 }
 
 export function isSuperAdmin(role: PlatformRole | null | undefined): boolean {
