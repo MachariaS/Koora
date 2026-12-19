@@ -4,6 +4,7 @@ import { deleteTestOrg, hasTestDatabase } from '@koora/db/src/testing';
 import { createRedactor } from '@platform/ai';
 import { seedAnalyticsOrg } from '../../../analytics/src/__tests__/fixtures';
 import { runAgent } from '../agent';
+import type { ChangeItem } from '../layout';
 import { scriptedClient } from './helpers';
 
 describe.skipIf(!hasTestDatabase)('runAgent', () => {
@@ -80,5 +81,52 @@ describe.skipIf(!hasTestDatabase)('runAgent', () => {
     expect(JSON.stringify(requests)).not.toContain('E One');
     expect(result.layoutAfter.widgets[0]!.config.title).toBe('E One view');
     expect(result.message).toBe('Added a card for E One.');
+  });
+
+  describe('carrying on from a preview (D3.1)', () => {
+    const card = {
+      id: 'c1', widgetType: 'custom-card', x: 0, y: 0, w: 6, h: 4,
+      config: { title: 'Staff', metricConfig: { field: 'employee.count', aggregation: 'count', filters: [], rateFilters: [], groupBy: 'employee.department' } },
+    } as const;
+    const pending = { items: [{ id: 'add:c1', kind: 'add', widget: card }] as unknown as ChangeItem[] };
+    const run = (client: Parameters<typeof runAgent>[0]['client'], prompt: string, extra: Partial<Parameters<typeof runAgent>[0]> = {}) =>
+      runAgent({ organisationId: orgId, prompt, layout: { widgets: [] }, client, model: 'test', redactor: createRedactor(), pending, ...extra });
+
+    it('edits the waiting card and proposes the whole change against the live dashboard', async () => {
+      const { client, requests } = scriptedClient([
+        { calls: [{ name: 'update_widget', args: { widgetId: 'c1', config: { metricChanges: { groupBy: 'employee.startDate', dateLevel: 'month' } } } }] },
+        { content: 'Now by month.' },
+      ]);
+      const result = await run(client, 'make it monthly', { focusWidgetId: 'c1' });
+      expect(result.calls.filter((c) => c.error)).toEqual([]);
+      expect(result.items).toMatchObject([
+        { kind: 'add', widget: { id: 'c1', config: { title: 'Staff', metricConfig: { groupBy: 'employee.startDate', dateLevel: 'month' } } } },
+      ]);
+      const system = String(requests[0]!.messages[0]!.content);
+      expect(system).toContain('discard_pending_changes');
+      expect(system).toContain('"Staff" (id c1)');
+    });
+
+    it('starts over when asked', async () => {
+      const { client } = scriptedClient([
+        { calls: [{ name: 'discard_pending_changes', args: {} }, { name: 'add_widget', args: { widgetType: 'kpi-headcount' } }] },
+        { content: 'Started over.' },
+      ]);
+      const result = await run(client, 'forget that, just show headcount');
+      expect(result.items).toMatchObject([{ kind: 'add', widget: { widgetType: 'kpi-headcount' } }]);
+    });
+
+    it('keeps building a dashboard that does not exist yet', async () => {
+      const { client } = scriptedClient([{ calls: [{ name: 'add_widget', args: { widgetType: 'kpi-hires' } }] }, { content: 'Added.' }]);
+      const result = await run(client, 'add hires', { pending: { ...pending, newDashboardName: 'Board pack' } });
+      expect(result.newDashboardName).toBe('Board pack');
+      expect(result.items.map((i) => i.kind)).toEqual(['add', 'add']);
+    });
+
+    it('offers no discard tool when nothing is waiting', async () => {
+      const { client, requests } = scriptedClient([{ content: 'Hello.' }]);
+      await run(client, 'hi', { pending: undefined });
+      expect(JSON.stringify(requests)).not.toContain('discard_pending_changes');
+    });
   });
 });

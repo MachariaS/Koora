@@ -5,7 +5,7 @@ import { WIDGET_REGISTRY, newWidgetId } from '@/lib/widgets/registry';
 import type { WidgetInstance, WidgetConfig } from '@/lib/widgets/registry';
 import type { MetricConfig, MetricResult } from '@koora/analytics';
 import { summariseItems } from '@koora/agent/layout';
-import { runAgentRequest, stepLabel, type AgentRunResult } from './agentApi';
+import { runAgentRequest, stepLabel, type AgentRunResult, type PendingChanges } from './agentApi';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -34,16 +34,25 @@ interface Props {
   layoutId: string | null;
   widgets: WidgetInstance[];
   onAgentResult: (result: AgentRunResult) => void;
+  /** Changes in the preview, not applied yet: a request carries on from them (D3.1). */
+  pending?: PendingChanges;
+  /** The card the next request is about. */
+  focus?: { id: string; title: string } | null;
+  onClearFocus?: () => void;
+  /** Goes up each time something on the dashboard asks for a change, which is the agent's job. */
+  agentRequests?: number;
 }
 
 // ── Suggested prompts ─────────────────────────────────────────────────────────
 
 const AGENT_SUGGESTIONS = [
-  'Build a recruitment dashboard for the last 90 days',
+  'Show exits by department and location for the last 12 months as a stacked bar',
+  'Build a board pack for Q4',
+  'Tidy this dashboard',
   'Why did headcount change in the last 90 days?',
-  'Improve this dashboard',
-  'Add a chart of hires vs attrition',
 ];
+
+const FOCUS_SUGGESTIONS = ['Make it monthly', 'Only full-time staff', 'Show the last 12 months', 'Break it down by location too'];
 
 const ASK_SUGGESTIONS = [
   'What is our current headcount?',
@@ -61,7 +70,7 @@ const BUILD_SUGGESTIONS = [
 
 // ── Component ─────────────────────────────────────────────────────────────────
 
-export function AICopilot({ open, onClose, organisationId, onAddWidget, layoutId, widgets, onAgentResult }: Props) {
+export function AICopilot({ open, onClose, organisationId, onAddWidget, layoutId, widgets, onAgentResult, pending: carriedOn, focus, onClearFocus, agentRequests = 0 }: Props) {
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState('');
   const [streaming, setStreaming] = useState(false);
@@ -72,6 +81,10 @@ export function AICopilot({ open, onClose, organisationId, onAddWidget, layoutId
   useEffect(() => {
     if (open) setTimeout(() => inputRef.current?.focus(), 150);
   }, [open]);
+
+  useEffect(() => {
+    if (agentRequests) setMode('agent');
+  }, [agentRequests]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -210,7 +223,7 @@ export function AICopilot({ open, onClose, organisationId, onAddWidget, layoutId
 
     const steps: string[] = [];
     try {
-      const result = await runAgentRequest({ prompt: text, layoutId, widgets, history }, (tool, ok) => {
+      const result = await runAgentRequest({ prompt: text, layoutId, widgets, history, pending: carriedOn, focusWidgetId: focus?.id }, (tool, ok) => {
         steps.push(`${stepLabel(tool)}${ok ? '' : ' (retrying)'}`);
         update({ steps: [...steps] });
       });
@@ -396,7 +409,7 @@ export function AICopilot({ open, onClose, organisationId, onAddWidget, layoutId
                     : "Describe a number you want to track — I'll configure a card you can add to your dashboard."}
               </p>
               <div className="space-y-2">
-                {(mode === 'agent' ? AGENT_SUGGESTIONS : mode === 'ask' ? ASK_SUGGESTIONS : BUILD_SUGGESTIONS).map(
+                {(mode === 'agent' ? (focus ? FOCUS_SUGGESTIONS : AGENT_SUGGESTIONS) : mode === 'ask' ? ASK_SUGGESTIONS : BUILD_SUGGESTIONS).map(
                   (s) => (
                     <button
                       key={s}
@@ -463,6 +476,21 @@ export function AICopilot({ open, onClose, organisationId, onAddWidget, layoutId
 
         {/* Input */}
         <div className="border-t border-neutral-800 p-4">
+          {mode === 'agent' && carriedOn && carriedOn.itemIds.length > 0 && (
+            <p className="mb-2 text-xs text-neutral-500">
+              Carries on from the {carriedOn.itemIds.length} change{carriedOn.itemIds.length === 1 ? '' : 's'} in the preview.
+            </p>
+          )}
+          {mode === 'agent' && focus && (
+            <p className="mb-2 flex items-center gap-1.5 rounded-lg border border-teal-500/30 bg-teal-500/10 px-2 py-1 text-xs text-teal-200">
+              <span className="min-w-0 flex-1 truncate">About “{focus.title}”</span>
+              <button type="button" onClick={onClearFocus} disabled={streaming} aria-label="Ask about the whole dashboard instead" className="text-teal-300 hover:text-white">
+                <svg className="h-3 w-3" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">
+                  <path d="M2 2l8 8M10 2L2 10" />
+                </svg>
+              </button>
+            </p>
+          )}
           <div className="flex items-end gap-2 rounded-xl border border-neutral-700 bg-neutral-900 px-3 py-2 focus-within:border-teal-500">
             <textarea
               ref={inputRef}
@@ -471,7 +499,9 @@ export function AICopilot({ open, onClose, organisationId, onAddWidget, layoutId
               onKeyDown={handleKeyDown}
               placeholder={
                 mode === 'agent'
-                  ? 'What should I build or change?'
+                  ? focus
+                    ? 'What should change on this card?'
+                    : 'What should I build or change?'
                   : mode === 'ask'
                     ? 'Ask a question…'
                     : 'Describe a metric…'

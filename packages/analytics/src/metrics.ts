@@ -587,6 +587,12 @@ function validateFilterValue(filter: MetricFilter, field: MetricField): string |
   if (filter.operator === 'contains' && field.type !== 'string') {
     return `Operator "contains" is only supported for text fields: ${filter.field}`;
   }
+  // Built-in lists are database enums, which refuse any other value. An organisation's own lists are text.
+  const allowed = METRIC_FIELDS[filter.field]?.enumValues;
+  if (allowed && ['equals', 'not_equals', 'in', 'not_in'].includes(filter.operator)) {
+    const wrong = [filter.value].flat().find((v) => !allowed.includes(String(v)));
+    if (wrong !== undefined) return `${field.label} has no value "${wrong}". Use one of: ${allowed.join(', ')}.`;
+  }
   return null;
 }
 

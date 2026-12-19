@@ -84,6 +84,15 @@ export const DATE_WINDOW_LABELS: Record<string, string> = {
   custom: 'Custom range',
 };
 
+// Mirrors DIMENSION_LABELS in @koora/db, which client code cannot import.
+export const DIMENSION_OPTIONS = [
+  { value: 'department', label: 'Department' },
+  { value: 'location', label: 'Location' },
+  { value: 'month', label: 'Month' },
+  { value: 'employee', label: 'Employee ID' },
+  { value: 'manager', label: 'Manager' },
+] as const;
+
 /** Operators offered for a given field, based on its type and whether it has enumValues. */
 export function operatorsFor(field: MetricField): MetricOperator[] {
   switch (field.type) {

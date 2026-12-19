@@ -1,7 +1,9 @@
 'use client';
 
 import { describeItem, isSensitive, summariseItems } from '@koora/agent/layout';
+import { cardAfter } from '@/lib/widgets/cardSummary';
 import type { VersionView } from './agentApi';
+import { CardSummary, useFieldLabels } from './CardSummary';
 
 interface Props {
   version: VersionView;
@@ -14,7 +16,18 @@ interface Props {
   error: string | null;
   /** At the Suggest level the person makes the changes themselves. */
   readOnly?: boolean;
+  /** Opens the copilot to change the proposal in words. */
+  onAsk: () => void;
+  /** Opens the one proposed card in the settings panel, when there is just one. */
+  onAdjust?: () => void;
+  /** The settings panel is open and applies the change from there. */
+  adjusting?: boolean;
 }
+
+/** More cards than this and each summary starts folded. */
+const OPEN_SUMMARIES = 2;
+const QUIET_BUTTON =
+  'h-9 rounded-xl border border-neutral-800 px-3 text-xs font-medium text-neutral-300 hover:border-neutral-700 hover:text-white disabled:opacity-50';
 
 const KIND_STYLE: Record<string, string> = {
   add: 'bg-emerald-500/15 text-emerald-300',
@@ -43,7 +56,12 @@ export function ChangePreview({
   busy,
   error,
   readOnly = false,
+  onAsk,
+  onAdjust,
+  adjusting = false,
 }: Props) {
+  const fields = useFieldLabels();
+  const cards = version.items.filter((i) => cardAfter(i)?.widgetType === 'custom-card').length;
   const pending = version.items.filter((i) => version.pendingItemIds.includes(i.id));
   const blocked = version.items.filter((i) => !i.applicable);
   const allSelected = pending.length > 0 && pending.every((i) => selected.includes(i.id));
@@ -65,6 +83,9 @@ export function ChangePreview({
         {readOnly ? (
           <div className="flex shrink-0 items-center gap-3">
             <span className="text-xs text-neutral-500">Your level is Suggest: make these changes yourself.</span>
+            <button onClick={onAsk} disabled={busy} className={QUIET_BUTTON}>
+              Ask for a change
+            </button>
             <button
               onClick={onReject}
               disabled={busy}
@@ -73,8 +94,18 @@ export function ChangePreview({
               Dismiss
             </button>
           </div>
+        ) : adjusting ? (
+          <span className="text-xs text-neutral-400">Check and apply it in the settings panel.</span>
         ) : (
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
+            <button onClick={onAsk} disabled={busy} className={QUIET_BUTTON}>
+              Ask for a change
+            </button>
+            {onAdjust && (
+              <button onClick={onAdjust} disabled={busy} className={QUIET_BUTTON}>
+                Card settings
+              </button>
+            )}
             <button
               onClick={onReject}
               disabled={busy}
@@ -107,11 +138,11 @@ export function ChangePreview({
           const isPending = version.pendingItemIds.includes(item.id);
           const applied = version.appliedItemIds.includes(item.id);
           return (
-            <li key={item.id}>
+            <li key={item.id} className="rounded-lg border border-neutral-800 bg-neutral-900/60">
               <label
                 className={[
-                  'flex items-center gap-2 rounded-lg border border-neutral-800 bg-neutral-900/60 px-2.5 py-1.5 text-xs',
-                  isPending ? 'cursor-pointer hover:border-neutral-700' : 'opacity-60',
+                  'flex items-center gap-2 px-2.5 py-1.5 text-xs',
+                  isPending ? 'cursor-pointer' : 'opacity-60',
                 ].join(' ')}
               >
                 <input
@@ -119,7 +150,7 @@ export function ChangePreview({
                   hidden={readOnly}
                   className="accent-teal-500"
                   checked={applied || selected.includes(item.id)}
-                  disabled={!isPending || busy}
+                  disabled={!isPending || busy || adjusting}
                   onChange={() => onToggle(item.id)}
                 />
                 <span className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${KIND_STYLE[item.kind] ?? ''}`}>
@@ -134,6 +165,14 @@ export function ChangePreview({
                   </span>
                 ) : null}
               </label>
+              {cardAfter(item)?.widgetType === 'custom-card' && (
+                <details open={cards <= OPEN_SUMMARIES} className="border-t border-neutral-800/70 px-2.5 py-1.5">
+                  <summary className="cursor-pointer text-[11px] text-neutral-500 hover:text-neutral-300">What it shows</summary>
+                  <div className="mt-1.5">
+                    <CardSummary item={item} fields={fields} />
+                  </div>
+                </details>
+              )}
             </li>
           );
         })}

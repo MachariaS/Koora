@@ -212,4 +212,54 @@ describe.skipIf(!hasTestDatabase)('agent tools', () => {
     await tool(ctx, 'schedule_report')({ day: 'monday', recipients: ['HR@example.com'] });
     expect(ctx.proposals[0]).toMatchObject({ kind: 'schedule_report', report: { dayOfWeek: 1, recipients: ['hr@example.com'] } });
   });
+
+  it('find_values lists a field’s values with counts, in this organisation only', async () => {
+    const find = tool(makeCtx(orgId), 'find_values');
+    const { values } = (await find({ field: 'employee.department' })) as { values: Array<{ value: string; records: number }> };
+    expect(values.map((v) => v.value)).toEqual(expect.arrayContaining(['Engineering', 'Sales', 'Marketing']));
+    expect(values.reduce((sum, v) => sum + v.records, 0)).toBe(6);
+    expect((await find({ field: 'employee.department', search: 'eng' })).values).toMatchObject([{ value: 'Engineering' }]);
+    expect((await find({ field: 'employee.department', search: 'zzz' })).otherValues).toContain('Sales');
+    const noise = (await tool(makeCtx(noiseOrgId), 'find_values')({ field: 'employee.department' })) as { values: Array<{ records: number }> };
+    expect(noise.values.reduce((sum, v) => sum + v.records, 0)).toBeLessThan(6);
+  });
+
+  it('find_values refuses restricted fields, dates and numbers', async () => {
+    const find = tool(makeCtx(orgId), 'find_values');
+    await expect(find({ field: 'offer.baseSalary' })).rejects.toThrow(/restricted/);
+    await expect(find({ field: 'employee.startDate' })).rejects.toThrow(/not a text or list field/);
+    await expect(find({ field: 'employee.fullName' })).rejects.toThrow(/Unknown field|not a text/);
+  });
+
+  it('edits part of a card’s metric and reports what it now shows (D3.1)', async () => {
+    const ctx = makeCtx(orgId);
+    const metricConfig = { field: 'employee.count', aggregation: 'count', groupBy: 'employee.department' };
+    const added = await tool(ctx, 'add_widget')({ widgetType: 'custom-card', config: { title: 'Staff', metricConfig } });
+    expect(added.shows).toMatchObject({ groups: expect.any(Number) });
+    const widgetId = added.widgetId as string;
+    const active = { field: 'employee.status', operator: 'equals', value: 'ACTIVE' };
+    const edited = await tool(ctx, 'update_widget')({ widgetId, config: { metricChanges: { addFilters: [active] } } });
+    expect(edited.shows).toMatchObject({ value: '4', groups: 3 });
+    expect(ctx.layout.widgets[0]!.config).toMatchObject({ title: 'Staff', metricConfig: { groupBy: 'employee.department', filters: [active] } });
+
+    const changes = (filter: object) => tool(ctx, 'update_widget')({ widgetId, config: { metricChanges: { addFilters: [filter] } } });
+    // A wrong value says so in words, not as a database error.
+    await expect(changes({ ...active, value: 'active' })).rejects.toThrow(/Use one of: ACTIVE/);
+    const none = await changes({ field: 'employee.department', operator: 'equals', value: 'engineering' });
+    expect(JSON.stringify(none.shows)).toMatch(/No records match/);
+    await expect(tool(ctx, 'update_widget')({ widgetId, config: { metricConfig, metricChanges: { groupBy: null } } })).rejects.toThrow('not both');
+  });
+
+  it('turns a saved preset into an editable metric, but not a built-in widget', async () => {
+    const ctx = makeCtx(orgId);
+    const card = await tool(ctx, 'add_widget')({ widgetType: 'custom-card', config: { metricKey: 'active-headcount' } });
+    await tool(ctx, 'update_widget')({ widgetId: card.widgetId, config: { metricChanges: { groupBy: 'employee.department' } } });
+    const { config } = ctx.layout.widgets.find((w) => w.id === card.widgetId)!;
+    expect(config.metricConfig).toMatchObject({ groupBy: 'employee.department' });
+    expect(config.metricKey).toBeUndefined();
+    const kpi = await tool(ctx, 'add_widget')({ widgetType: 'kpi-hires' });
+    await expect(
+      tool(ctx, 'update_widget')({ widgetId: kpi.widgetId, config: { metricChanges: { groupBy: 'employee.department' } } }),
+    ).rejects.toThrow(/fixed metric/);
+  });
 });

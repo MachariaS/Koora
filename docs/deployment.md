@@ -355,6 +355,7 @@ settings a report stays approved and its page says it was not sent.
 
 ## Things to know
 
+- **Ask to build or change a card (D3.1)** needs no migration, settings or jobs. The worker shares the changed packages, so deploy it along with the web app.
 - **Chart marks and forecasts (D3.3)** need no migration, settings or jobs. The worker shares the changed packages, so deploy it along with the web app.
 - **Targets and point explanations (D2.6, D3.2)** need no migration, settings or jobs. The worker shares the changed packages, so deploy it along with the web app.
 - **Calculated fields and dataset links (D1.5, D1.4)** need migrations `20261220090000_calculated_fields` and `20261220100000_dataset_links` (applied by the worker's release step, so deploy the worker before the web app). No settings or jobs.

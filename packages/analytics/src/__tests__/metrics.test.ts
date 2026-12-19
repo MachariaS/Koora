@@ -15,6 +15,7 @@ describe('executeMetric validation (no database needed)', () => {
     ['a config that fails the schema', { field: 'employee.count' }, /Required|Invalid/],
     ['an unknown field', { field: 'employee.salary', aggregation: 'count' }, /Unknown field/],
     ['an aggregation the field does not support', { field: 'employee.count', aggregation: 'sum' }, /not supported/],
+    ['a value a built-in list does not have', { field: 'employee.count', aggregation: 'count', filters: [{ field: 'employee.status', operator: 'in', value: ['ACTIVE', 'on leave'] }] }, /has no value "on leave"\. Use one of: ACTIVE/],
     ['a filter on another model', { field: 'employee.count', aggregation: 'count', filters: [{ field: 'offer.status', operator: 'equals', value: 'ACCEPTED' }] }, /Invalid filter field/],
     ['"between" with one value', { field: 'employee.count', aggregation: 'count', filters: [{ field: 'employee.startDate', operator: 'between', value: ['2026-01-01'] }] }, /two values/],
     ['"contains" on a non-text field', { field: 'employee.count', aggregation: 'count', filters: [{ field: 'employee.status', operator: 'contains', value: 'ACT' }] }, /only supported for text/],

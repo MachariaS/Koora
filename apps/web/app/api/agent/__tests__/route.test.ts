@@ -1,7 +1,7 @@
 import { NextRequest } from 'next/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { db, runAgent, proposeVersion, applyVersion, getAutonomy, isFeatureEnabled } = vi.hoisted(() => ({
+const { db, runAgent, proposeVersion, applyVersion, getAutonomy, isFeatureEnabled, getVersion, rejectVersion } = vi.hoisted(() => ({
   db: {
     user: { findUnique: vi.fn() },
     dashboardLayout: { findUnique: vi.fn() },
@@ -11,6 +11,8 @@ const { db, runAgent, proposeVersion, applyVersion, getAutonomy, isFeatureEnable
   applyVersion: vi.fn(),
   getAutonomy: vi.fn(),
   isFeatureEnabled: vi.fn(),
+  getVersion: vi.fn(),
+  rejectVersion: vi.fn(),
 }));
 
 vi.mock('@clerk/nextjs/server', () => ({
@@ -25,13 +27,15 @@ vi.mock('@koora/agent', async () => ({
   applyVersion,
   getAutonomy,
   isFeatureEnabled,
+  getVersion,
+  rejectVersion,
   // The real rule: removals, metrics and reports always wait for review.
   autoApplyIds: (level: string, items: Array<{ id: string; kind: string }>) =>
     level === 'AUTO_WITH_UNDO' || level === 'SCHEDULED'
       ? items.filter((i) => !['remove', 'propose_metric', 'schedule_report'].includes(i.kind)).map((i) => i.id)
       : [],
   createOrgRedactor: async () => ({}),
-  VersionError: class extends Error {},
+  VersionError: (await vi.importActual<typeof import('@koora/agent')>('@koora/agent')).VersionError,
 }));
 vi.mock('@platform/ai', () => ({
   getAIClient: () => ({
@@ -42,6 +46,7 @@ vi.mock('@platform/ai', () => ({
   AIRateLimitError: class extends Error {},
 }));
 
+import { VersionError } from '@koora/agent';
 import { POST } from '../route';
 
 function post(body: unknown) {
@@ -193,6 +198,58 @@ describe('POST /api/agent', () => {
     const result = evs.find((e) => e.type === 'result').result;
     expect(result.autoApplied.layout.id).toBe('l1');
     expect(result.version.pendingItemIds).toEqual(['remove:w1']);
+  });
+
+  describe('carrying on from a preview (D3.1)', () => {
+    const add = { id: 'add:x', kind: 'add', widget };
+    const metric = { id: 'metric:m', kind: 'propose_metric' };
+    const old = { id: 'v0', layoutId: 'l1', newDashboardName: null, items: [add, metric], pendingItemIds: ['add:x', 'metric:m'] };
+
+    beforeEach(() => {
+      db.dashboardLayout.findUnique.mockResolvedValue({ organisationId: 'org1', name: 'Main', layoutConfig: { widgets: [] } });
+      getVersion.mockResolvedValue(old);
+      rejectVersion.mockResolvedValue({});
+    });
+    const follow = (itemIds: string[]) => post({ prompt: 'Make it monthly', layoutId: 'l1', focusWidgetId: 'w1', pending: { versionId: 'v0', itemIds } });
+
+    it('hands the agent the selected changes from the stored proposal, then closes it', async () => {
+      await events(await follow(['add:x', 'made-up']));
+      expect(getVersion).toHaveBeenCalledWith('org1', 'v0');
+      expect(runAgent.mock.calls[0][0]).toMatchObject({ pending: { items: [add] }, focusWidgetId: 'w1' });
+      expect(rejectVersion).toHaveBeenCalledWith('org1', 'v0');
+      expect(rejectVersion.mock.invocationCallOrder[0]).toBeGreaterThan(proposeVersion.mock.invocationCallOrder[0]!);
+    });
+
+    it('leaves out changes that were applied already', async () => {
+      getVersion.mockResolvedValue({ ...old, pendingItemIds: ['metric:m'] });
+      await events(await follow(['add:x', 'metric:m']));
+      expect(runAgent.mock.calls[0][0].pending).toEqual({ items: [metric] });
+    });
+
+    it('carries a new dashboard’s name until the dashboard exists', async () => {
+      getVersion.mockResolvedValue({ ...old, layoutId: null, newDashboardName: 'Board pack' });
+      await events(await follow(['add:x']));
+      expect(runAgent.mock.calls[0][0].pending.newDashboardName).toBe('Board pack');
+      getVersion.mockResolvedValue({ ...old, newDashboardName: 'Board pack' });
+      await events(await follow(['add:x']));
+      expect(runAgent.mock.calls[1][0].pending.newDashboardName).toBeUndefined();
+    });
+
+    it('refuses another organisation’s proposal and another dashboard’s', async () => {
+      getVersion.mockRejectedValueOnce(new VersionError('Not found', 404));
+      expect((await follow(['add:x'])).status).toBe(404);
+      getVersion.mockResolvedValueOnce({ ...old, layoutId: 'l9' });
+      expect((await follow(['add:x'])).status).toBe(409);
+      expect(runAgent).not.toHaveBeenCalled();
+    });
+
+    it('keeps the old proposal open when the run fails, and does not fail when it is closed already', async () => {
+      runAgent.mockRejectedValueOnce(new Error('boom'));
+      await events(await follow(['add:x']));
+      expect(rejectVersion).not.toHaveBeenCalled();
+      rejectVersion.mockRejectedValueOnce(new VersionError('closed', 409));
+      expect((await events(await follow(['add:x']))).map((e) => e.type)).toEqual(['step', 'result', 'done']);
+    });
   });
 
   it('reports a failed run as an error event', async () => {

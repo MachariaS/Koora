@@ -6,16 +6,19 @@ import {
   autoApplyIds,
   createOrgRedactor,
   getAutonomy,
+  getVersion,
   isFeatureEnabled,
   proposeVersion,
+  rejectVersion,
   runAgent,
   type ApplyResult,
   type AutonomyLevel,
   type VersionView,
+  VersionError,
 } from '@koora/agent';
 import { getAIClient, parseAIError, AIRateLimitError } from '@platform/ai';
 import { layoutConfigSchema, parseBody, widgetInstanceSchema } from '@/lib/validation';
-import { requireEditor } from '@/lib/agent/session';
+import { requireEditor, versionErrorResponse } from '@/lib/agent/session';
 import { audit } from '@/lib/audit';
 
 // The tool loop makes up to 12 model calls.
@@ -36,6 +39,10 @@ const agentRequestSchema = z.object({
     )
     .max(20)
     .optional(),
+  /** The proposal on screen, not applied yet: this request carries on from it (D3.1). */
+  pending: z.object({ versionId: z.string().min(1), itemIds: z.array(z.string().min(1)).max(100) }).optional(),
+  /** The card the request is about. */
+  focusWidgetId: z.string().min(1).max(100).optional(),
 });
 
 type AgentEvent =
@@ -87,6 +94,22 @@ export async function POST(request: NextRequest) {
     }
   }
 
+  // The changes being followed up come from our own record, never from the browser.
+  let pending: { items: VersionView['items']; newDashboardName?: string } | undefined;
+  if (body.pending) {
+    try {
+      const version = await getVersion(organisationId, body.pending.versionId);
+      if (version.layoutId && version.layoutId !== body.layoutId) throw new VersionError('Those changes belong to another dashboard.', 409);
+      const wanted = new Set(body.pending.itemIds.filter((id) => version.pendingItemIds.includes(id)));
+      const items = version.items.filter((i) => wanted.has(i.id));
+      // Once part of a new dashboard is applied, it has an id and is the one being edited.
+      const newDashboardName = version.layoutId ? null : version.newDashboardName;
+      if (items.length) pending = { items, ...(newDashboardName ? { newDashboardName } : {}) };
+    } catch (err) {
+      return versionErrorResponse(err);
+    }
+  }
+
   const { level: autonomy } = await getAutonomy(organisationId, user.id);
   const redactor = await createOrgRedactor(organisationId);
   const { client, provider } = getAIClient({ containsCustomerData: true });
@@ -102,6 +125,8 @@ export async function POST(request: NextRequest) {
           history: body.history,
           layout: { widgets: widgets ?? [] },
           layoutName,
+          pending,
+          focusWidgetId: body.focusWidgetId,
           client,
           model: provider.defaultModel,
           provider: provider.name,
@@ -117,6 +142,12 @@ export async function POST(request: NextRequest) {
           items: result.items,
           newDashboardName: result.newDashboardName,
         });
+        // The new proposal holds everything still wanted from the old one, so the old one closes.
+        if (body.pending) {
+          await rejectVersion(organisationId, body.pending.versionId).catch((err: unknown) => {
+            if (!(err instanceof VersionError)) throw err;
+          });
+        }
         const autoIds = autoApplyIds(autonomy, result.items).filter((id) => version.pendingItemIds.includes(id));
         const autoApplied = autoIds.length
           ? await applyVersion({

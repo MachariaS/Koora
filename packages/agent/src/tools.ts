@@ -15,9 +15,12 @@ import {
   metricConfigSchema,
   metricFilterSchema,
   type MetricConfig,
+  type MetricFieldRegistry,
+  type MetricResult,
 } from '@koora/analytics';
 import type { LoopTool } from '@platform/ai';
 import { toJsonSchema } from './jsonSchema';
+import { applyMetricChanges, metricChangesSchema } from './metricChanges';
 import { chartUnavailableFor, compactVisual, usesSplit, visualSpecSchema } from './visual';
 import { takesTarget, targetSchema } from './target';
 import { WIDGET_REGISTRY, type LayoutConfig, type WidgetConfig, type WidgetInstance } from './widgets';
@@ -49,6 +52,8 @@ export interface AgentContext {
   nextId: (prefix: string) => string;
   /** Extra tools registered by later features (explain, audit). */
   extraTools?: LoopTool[];
+  /** Set when the run starts from changes the person has not applied yet: puts the saved dashboard back. */
+  discardPending?: () => void;
 }
 
 export function defineTool<S extends z.ZodTypeAny>(
@@ -84,6 +89,9 @@ export const widgetConfigInputSchema = z.object({
   limit: z.number().int().min(1).max(50).optional().describe('table-recent-hires only: rows to show'),
   metricKey: z.string().optional().describe('custom-card: a preset or approved metric key from list_metrics'),
   metricConfig: metricConfigSchema.optional().describe('custom-card: a full metric definition (see describe_fields)'),
+  metricChanges: metricChangesSchema
+    .optional()
+    .describe('update_widget on a custom-card: changes only these parts of its metric and keeps the rest. Use this for edits, not metricConfig'),
   ignoreFilters: z
     .boolean()
     .optional()
@@ -107,12 +115,13 @@ export async function buildWidgetConfig(
   ctx: AgentContext,
   widgetType: string,
   input: WidgetConfigInput,
-): Promise<{ config: WidgetConfig; ignored: string[] }> {
+): Promise<{ config: WidgetConfig; ignored: string[]; shows?: CardNumbers }> {
   const def = WIDGET_REGISTRY[widgetType];
   if (!def) throw new Error(`Unknown widget type "${widgetType}". Call list_metrics for valid types.`);
 
   const config: WidgetConfig = {};
   const ignored: string[] = [];
+  let shows: CardNumbers | undefined;
 
   if (input.dateRange) {
     if (def.configSchema.dateRange) config.dateRange = input.dateRange;
@@ -147,6 +156,7 @@ export async function buildWidgetConfig(
       }
       config.metricConfig = metricConfigSchema.parse(input.metricConfig);
       config.title = input.title ?? 'Custom metric';
+      shows = cardNumbers(config, check);
     } else if (input.metricKey) {
       const orgMetric = ctx.orgMetrics.find((m) => m.key === input.metricKey);
       if (orgMetric) {
@@ -169,7 +179,51 @@ export async function buildWidgetConfig(
     if (input.title) config.title = input.title;
   }
 
-  return { config, ignored };
+  return { config, ignored, ...(shows ? { shows } : {}) };
+}
+
+/** What a custom card now shows, so the agent notices a filter that matches nothing. */
+interface CardNumbers {
+  value: string;
+  groups?: number;
+  secondGroups?: number;
+  warnings?: string[];
+}
+
+function cardNumbers(config: WidgetConfig, result: MetricResult): CardNumbers {
+  const metric = config.metricConfig!;
+  const warnings: string[] = [];
+  const filtered = metric.filters.length > 0 || Boolean(metric.denominator?.filters.length);
+  if (filtered && !result.value && !result.breakdown?.some((b) => b.value)) {
+    warnings.push('No records match. Check the spelling and capitals of each filter value with find_values, or the period.');
+  }
+  if (!config.ignoreFilters && metric.dateField && metric.dateWindow && metric.dateWindow !== 'all_time') {
+    warnings.push("The dashboard's dates replace this period. Set ignoreFilters true if the person asked for this period.");
+  }
+  return {
+    value: result.formattedValue,
+    ...(result.breakdown ? { groups: result.breakdown.length } : {}),
+    ...(result.split ? { secondGroups: result.split.columns.length } : {}),
+    ...(warnings.length ? { warnings } : {}),
+  };
+}
+
+/** The metric behind a custom card, with a title to keep when it came from a preset. */
+function cardMetric(config: WidgetConfig): { metric: MetricConfig; title?: string } | null {
+  if (config.metricConfig) return { metric: config.metricConfig, title: config.title };
+  const preset = config.metricKey ? CUSTOM_CARD_PRESETS[config.metricKey] : undefined;
+  return preset ? { metric: metricConfigSchema.parse(preset.config), title: config.title ?? preset.label } : null;
+}
+
+// ── Values of a field ────────────────────────────────────────────────────────
+
+const MAX_VALUES = 40;
+
+/** The field that counts a dataset's records. */
+function countFieldOf(model: string, fields: MetricFieldRegistry): string | undefined {
+  return Object.entries(fields).find(
+    ([, f]) => f.model === model && f.column === null && f.aggregations.includes('count') && !f.headcount && !f.related,
+  )?.[0];
 }
 
 function summariseWidget(w: WidgetInstance) {
@@ -327,6 +381,41 @@ export function buildTools(ctx: AgentContext): LoopTool[] {
     ),
 
     defineTool(
+      'find_values',
+      'Lists the values a text or list field holds, with how many records have each. Call it before filtering by a value: equals and in match exact spelling and capitals. One idea is often several values, e.g. clinical staff may be Nurse, Doctor and Clinical Officer.',
+      z.object({
+        field: z.string().describe('A groupable, filterable field key from describe_fields'),
+        search: z.string().trim().max(60).optional().describe('Only values containing this text'),
+      }),
+      async ({ field: key, search }) => {
+        const fields = await getMetricFields(organisationId);
+        const field = fields[key];
+        if (!field) throw new Error(`Unknown field: ${key}. Call describe_fields.`);
+        if (field.restricted) throw new Error(`${key} is restricted.`);
+        if (!field.groupable || !field.filterable || field.type === 'date' || field.type === 'number') {
+          throw new Error(`${key} is not a text or list field with values to list.`);
+        }
+        const count = countFieldOf(field.model, fields);
+        // Structure, not people: no employee numbers.
+        if (!count || field.dimension === 'employee') throw new Error(`The values of ${key} cannot be listed.`);
+        const result = await executeMetric(organisationId, metricConfigSchema.parse({ field: count, aggregation: 'count', groupBy: key }));
+        if (result.error) throw new Error(result.error);
+        const all = result.breakdown ?? [];
+        const records = all.reduce((sum, b) => sum + b.value, 0);
+        if (all.length > 12 && all.length > records / 2) {
+          throw new Error(`${key} is different for nearly every record, so it looks like a name or a number, not a category. Its values are not listed.`);
+        }
+        const wanted = search?.toLowerCase();
+        const found = wanted ? all.filter((b) => b.label.toLowerCase().includes(wanted)) : all;
+        return {
+          values: found.slice(0, MAX_VALUES).map((b) => ({ value: b.label, records: b.value })),
+          ...(found.length > MAX_VALUES ? { notShown: found.length - MAX_VALUES } : {}),
+          ...(wanted && !found.length ? { otherValues: all.slice(0, MAX_VALUES).map((b) => b.label) } : {}),
+        };
+      },
+    ),
+
+    defineTool(
       'get_dashboard',
       'Shows the dashboard being edited: every widget with its id, type, title, position and config.',
       z.object({}),
@@ -356,14 +445,15 @@ export function buildTools(ctx: AgentContext): LoopTool[] {
         ...sizeSchema,
       }),
       async ({ widgetType, config: input, w, h }) => {
-        const { config, ignored } = await buildWidgetConfig(ctx, widgetType, input ?? {});
+        if (input?.metricChanges) throw new Error('metricChanges edits an existing card: use it with update_widget, or pass metricConfig here.');
+        const { config, ignored, shows } = await buildWidgetConfig(ctx, widgetType, input ?? {});
         const size = defaultSize(widgetType);
         const width = w ?? size.w;
         const height = h ?? size.h;
         const slot = findSlot(ctx.layout.widgets, width, height);
         const widget: WidgetInstance = { id: ctx.nextId('w'), widgetType, ...slot, w: width, h: height, config };
         ctx.layout = { widgets: [...ctx.layout.widgets, widget] };
-        return { widgetId: widget.id, title: widgetLabel(widget), ...(ignored.length ? { ignoredOptions: ignored } : {}) };
+        return { widgetId: widget.id, title: widgetLabel(widget), ...(shows ? { shows } : {}), ...(ignored.length ? { ignoredOptions: ignored } : {}) };
       },
     ),
 
@@ -375,19 +465,45 @@ export function buildTools(ctx: AgentContext): LoopTool[] {
         const widget = findWidget(ctx, widgetId);
         let config = widget.config;
         let ignored: string[] = [];
+        let shows: CardNumbers | undefined;
+        let notes: string[] = [];
         if (input) {
+          const { metricChanges, ...rest } = input;
+          if (metricChanges) {
+            if (widget.widgetType !== 'custom-card') {
+              throw new Error(`${widgetLabel(widget)} is a built-in widget with a fixed metric. Add a custom-card that shows what was asked for instead.`);
+            }
+            if (rest.metricConfig) throw new Error('Pass metricChanges or metricConfig, not both.');
+            // With a metricKey too, the changes apply to that metric.
+            const orgMetric = ctx.orgMetrics.find((m) => m.key === rest.metricKey);
+            const base = orgMetric
+              ? { metric: orgMetric.config, title: orgMetric.name }
+              : cardMetric(rest.metricKey ? { metricKey: rest.metricKey } : widget.config);
+            if (!base) throw new Error('This card has no metric to change. Pass a full metricConfig.');
+            const changed = applyMetricChanges(base.metric, metricChanges, await getMetricFields(organisationId));
+            rest.metricConfig = changed.config;
+            rest.title ??= base.title;
+            delete rest.metricKey;
+            notes = changed.notes;
+          }
           const merged: WidgetConfigInput = {
             ...(widget.config as WidgetConfigInput),
-            ...input,
-            ...(input.metricConfig ? { metricKey: undefined } : {}),
-            ...(input.metricKey ? { metricConfig: undefined } : {}),
-            ...(input.visual ? { visual: { ...compactVisual(widget.config.visual), ...input.visual } } : {}),
+            ...rest,
+            ...(rest.metricConfig ? { metricKey: undefined } : {}),
+            ...(rest.metricKey ? { metricConfig: undefined } : {}),
+            ...(rest.visual ? { visual: { ...compactVisual(widget.config.visual), ...rest.visual } } : {}),
           };
-          ({ config, ignored } = await buildWidgetConfig(ctx, widget.widgetType, merged));
+          ({ config, ignored, shows } = await buildWidgetConfig(ctx, widget.widgetType, merged));
         }
         const updated: WidgetInstance = { ...widget, config, w: w ?? widget.w, h: h ?? widget.h };
         ctx.layout = { widgets: ctx.layout.widgets.map((x) => (x.id === widgetId ? updated : x)) };
-        return { ok: true, ...(ignored.length ? { ignoredOptions: ignored } : {}) };
+        return {
+          ok: true,
+          title: widgetLabel(updated),
+          ...(shows ? { shows } : {}),
+          ...(notes.length ? { notes } : {}),
+          ...(ignored.length ? { ignoredOptions: ignored } : {}),
+        };
       },
     ),
 
@@ -428,6 +544,8 @@ export function buildTools(ctx: AgentContext): LoopTool[] {
         if (result.error) throw new Error(`Metric is not valid: ${result.error}`);
         const config = metricConfigSchema.parse(metricConfig);
         const fieldsUsed = metricFieldsUsed(config);
+        // A second version of the same metric takes the first one's place.
+        ctx.proposals = ctx.proposals.filter((p) => p.kind !== 'propose_metric' || p.metric.name !== name);
         ctx.proposals.push({
           id: ctx.nextId('metric'),
           kind: 'propose_metric',
@@ -450,6 +568,8 @@ export function buildTools(ctx: AgentContext): LoopTool[] {
         if (unknown.length) {
           throw new Error(`${unknown.length} recipient(s) are not Koora users in this organisation. Invite them first.`);
         }
+        // There is one digest schedule, so a new one replaces it.
+        ctx.proposals = ctx.proposals.filter((p) => p.kind !== 'schedule_report');
         ctx.proposals.push({
           id: ctx.nextId('report'),
           kind: 'schedule_report',
@@ -459,6 +579,21 @@ export function buildTools(ctx: AgentContext): LoopTool[] {
       },
     ),
   ];
+
+  const { discardPending } = ctx;
+  if (discardPending) {
+    tools.push(
+      defineTool(
+        'discard_pending_changes',
+        'Drops every change the person has not applied yet and goes back to the saved dashboard. Use only when they want to start over or no longer want those changes.',
+        z.object({}),
+        async () => {
+          discardPending();
+          return { ok: true, widgets: ctx.layout.widgets.map(summariseWidget) };
+        },
+      ),
+    );
+  }
 
   return [...tools, ...explainTools(ctx, defineTool), ...(ctx.extraTools ?? [])];
 }

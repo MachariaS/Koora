@@ -19,6 +19,11 @@ export interface AgentRunResult {
   stopReason: string;
 }
 
+export interface PendingChanges {
+  versionId: string;
+  itemIds: string[];
+}
+
 export interface ApplyResponse {
   version: VersionView;
   layout: { id: string; name: string; layoutConfig: LayoutConfig };
@@ -37,6 +42,9 @@ export async function runAgentRequest(
     layoutId: string | null;
     widgets: WidgetInstance[];
     history: Array<{ role: 'user' | 'assistant'; content: string }>;
+    /** The proposal on screen, to carry on from. */
+    pending?: PendingChanges;
+    focusWidgetId?: string;
   },
   onStep: (tool: string, ok: boolean) => void,
 ): Promise<AgentRunResult> {
@@ -127,6 +135,8 @@ const STEP_LABELS: Record<string, string> = {
   update_widget: 'Changing a widget',
   remove_widget: 'Removing a widget',
   reorder_widgets: 'Arranging widgets',
+  find_values: 'Looking up the values in a field',
+  discard_pending_changes: 'Starting over',
   propose_metric: 'Drafting a metric',
   schedule_report: 'Drafting a report schedule',
   explain_change: 'Breaking down the change',

@@ -29,6 +29,8 @@ interface Props {
   actions?: ReactNode;
   /** A Viewer (O3): no edit button, and nothing is ever saved. */
   readOnly?: boolean;
+  /** Opens Ask Koora on one card. */
+  onAskAbout?: (widgetId: string) => void;
 }
 
 const BADGE_STYLE: Record<PreviewBadge, { ring: string; chip: string; label: string }> = {
@@ -48,6 +50,7 @@ export function DashboardCanvas({
   preview,
   actions,
   readOnly = false,
+  onAskAbout,
 }: Props) {
   const [editModeState, setEditMode] = useState(false);
   const previewing = Boolean(preview);
@@ -303,6 +306,7 @@ export function DashboardCanvas({
                   onRemove={() => handleRemoveWidget(widget.id)}
                   interactive={!previewing && !editMode}
                   onFiltersChange={onFiltersChange}
+                  onAsk={readOnly || !onAskAbout || badge === 'removed' ? undefined : () => onAskAbout(widget.id)}
                   onConfigChange={readOnly ? undefined : (config) => handleUpdateConfig(widget.id, config)}
                 />
               </div>

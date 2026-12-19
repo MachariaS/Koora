@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { chartUnavailable, compactVisual, PRESETS_WITH_BREAKDOWN, recommendedChart, usesSplit, type VisualSpec } from '@koora/agent/visual';
 import { CardAppearance } from './CardAppearance';
 import { TargetField, draftTarget, targetDraft } from './TargetField';
@@ -15,6 +15,7 @@ import {
   AGGREGATION_LABELS,
   OPERATOR_LABELS,
   DATE_WINDOW_LABELS,
+  DIMENSION_OPTIONS,
   operatorsFor,
 } from '@/lib/widgets/metricFieldOptions';
 import type { MetricConfig, MetricField, MetricFilter, MetricOperator, MetricModel, Aggregation } from '@koora/analytics';
@@ -23,6 +24,16 @@ interface Props {
   widget: WidgetInstance;
   onApply: (config: WidgetConfig) => void;
   onClose: () => void;
+  /** A panel at the side that leaves the dashboard visible, for a card Koora just made or changed (D3.1). */
+  side?: {
+    heading: string;
+    note: string;
+    applyLabel: string;
+    busy: boolean;
+    error: string | null;
+    /** Draws the card with the settings as they stand, above them. */
+    renderPreview: (config: WidgetConfig) => ReactNode;
+  };
 }
 
 type Mode = 'preset' | 'custom';
@@ -67,15 +78,6 @@ const ZONE_NAMES: Record<Zone, string> = {
   filters: 'Filters',
   period: 'Period',
 };
-
-// Mirrors DIMENSION_LABELS in @koora/db, which client code cannot import.
-const DIMENSION_OPTIONS = [
-  { value: 'department', label: 'Department' },
-  { value: 'location', label: 'Location' },
-  { value: 'month', label: 'Month' },
-  { value: 'employee', label: 'Employee ID' },
-  { value: 'manager', label: 'Manager' },
-] as const;
 
 function defaultFilterDraft(model: MetricModel, fields: FieldRegistry): FilterDraft | null {
   const entry = Object.entries(fields).find(([, f]) => f.model === model && f.filterable);
@@ -235,7 +237,7 @@ function FilterRow({
   );
 }
 
-export function CustomCardBuilder({ widget, onApply, onClose }: Props) {
+export function CustomCardBuilder({ widget, onApply, onClose, side }: Props) {
   const presetOptions = WIDGET_REGISTRY['custom-card']!.configSchema.metricKey?.options ?? [];
   const initial = widget.config;
   const initialCustom = initial.metricConfig;
@@ -278,6 +280,7 @@ export function CustomCardBuilder({ widget, onApply, onClose }: Props) {
 
   // Built-in fields, plus this organisation's custom fields (F3.1).
   const [fields, setFields] = useState<FieldRegistry>(CLIENT_METRIC_FIELDS);
+  const [fieldsReady, setFieldsReady] = useState(false);
   const [fieldsVersion, setFieldsVersion] = useState(0);
   const [canManage, setCanManage] = useState(false);
   const [writingField, setWritingField] = useState(false);
@@ -307,6 +310,9 @@ export function CustomCardBuilder({ widget, onApply, onClose }: Props) {
       })
       .catch(() => {
         // Built-in fields still work without the custom ones.
+      })
+      .finally(() => {
+        if (!cancelled) setFieldsReady(true);
       });
     return () => {
       cancelled = true;
@@ -505,7 +511,7 @@ export function CustomCardBuilder({ widget, onApply, onClose }: Props) {
     return config;
   }
 
-  function handleApply() {
+  function draftConfig(): WidgetConfig {
     const savedVisual = compactVisual(visual);
     const savedTarget = draftTarget(target);
     const shared = {
@@ -514,15 +520,30 @@ export function CustomCardBuilder({ widget, onApply, onClose }: Props) {
       ...(savedTarget ? { target: savedTarget } : {}),
     };
     if (mode === 'preset') {
-      onApply({ metricKey, ...shared });
-      return;
+      return { metricKey, ...shared };
     }
     const metricConfig = buildMetricConfig();
     const defaultTitle = isRatio
       ? `${currentField?.label ?? field} per ${fields[denField]?.label ?? denField}`
       : `${AGGREGATION_LABELS[aggregation]} of ${currentField?.label ?? field}`;
-    onApply({ metricConfig, title: title.trim() || defaultTitle, ...shared });
+    return { metricConfig, title: title.trim() || defaultTitle, ...shared };
   }
+
+  // Until the organisation's own fields arrive, the form cannot rebuild a card
+  // that uses them, so the card as it came stands. The same goes for a form
+  // nobody touched: what it rebuilds may say the same thing differently.
+  const draft = draftConfig();
+  const draftKey = JSON.stringify(draft);
+  const untouchedKey = useRef<string | null>(null);
+  if (fieldsReady && untouchedKey.current === null) untouchedKey.current = draftKey;
+  const current = untouchedKey.current === null || untouchedKey.current === draftKey ? widget.config : draft;
+  const currentKey = JSON.stringify(current);
+  const [previewKey, setPreviewKey] = useState(currentKey);
+  useEffect(() => {
+    // Each change asks the server for new numbers, so wait for a pause in typing.
+    const timeout = setTimeout(() => setPreviewKey(currentKey), 400);
+    return () => clearTimeout(timeout);
+  }, [currentKey]);
 
   // What the chart settings apply to: nothing, groups, or periods.
   const breakdownKind = mode === 'preset' ? (PRESETS_WITH_BREAKDOWN.includes(metricKey) ? 'group' : 'none') : axisKind(groupBy, zones);
@@ -566,19 +587,31 @@ export function CustomCardBuilder({ widget, onApply, onClose }: Props) {
   const denominatorMeasurable = measurableFields.filter(([, f]) => simpleAggregations(f).length > 0);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" onClick={onClose}>
+    <div
+      className={side ? 'fixed inset-y-0 right-0 z-40 w-full max-w-2xl' : 'fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4'}
+      onClick={side ? undefined : onClose}
+    >
       <div
-        className={`max-h-[85vh] w-full ${mode === 'custom' ? 'max-w-4xl' : 'max-w-2xl'} overflow-y-auto rounded-2xl bg-neutral-900 p-6 ring-1 ring-neutral-800 shadow-2xl`}
+        role="dialog"
+        aria-label={side?.heading ?? 'Configure custom metric card'}
+        className={side ? 'h-full overflow-y-auto border-l border-neutral-800 bg-neutral-900 p-6 shadow-2xl' : `max-h-[85vh] w-full ${mode === 'custom' ? 'max-w-4xl' : 'max-w-2xl'} overflow-y-auto rounded-2xl bg-neutral-900 p-6 ring-1 ring-neutral-800 shadow-2xl`}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="mb-5 flex items-center justify-between">
-          <h2 className="text-base font-semibold text-white">Configure — Custom Metric Card</h2>
-          <button onClick={onClose} className="text-neutral-400 hover:text-neutral-200">
+          <h2 className="text-base font-semibold text-white">{side?.heading ?? 'Configure — Custom Metric Card'}</h2>
+          <button onClick={onClose} aria-label="Close" className="text-neutral-400 hover:text-neutral-200">
             <svg className="h-4 w-4" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
               <path d="M2 2l8 8M10 2L2 10" />
             </svg>
           </button>
         </div>
+
+        {side && (
+          <div className="mb-5 space-y-3">
+            <p className="text-xs text-neutral-400">{side.note}</p>
+            <div className="h-80">{side.renderPreview(JSON.parse(previewKey) as WidgetConfig)}</div>
+          </div>
+        )}
 
         <div className="mb-5 flex gap-2">
           <button
@@ -945,12 +978,17 @@ export function CustomCardBuilder({ widget, onApply, onClose }: Props) {
           />
         )}
 
-        <div className="mt-6 flex gap-2">
+        {side?.error && <p role="alert" className="mt-4 text-xs text-red-400">{side.error}</p>}
+        <div className={`mt-6 flex gap-2 ${side ? 'sticky -bottom-6 -mx-6 -mb-6 border-t border-neutral-800 bg-neutral-900 px-6 py-4' : ''}`}>
           <button onClick={onClose} className="flex-1 rounded-lg border border-neutral-700 py-2 text-sm text-neutral-400 hover:text-neutral-200">
-            Cancel
+            {side ? 'Close' : 'Cancel'}
           </button>
-          <button onClick={handleApply} className="flex-1 rounded-lg bg-teal-600 py-2 text-sm font-semibold text-white hover:bg-teal-500">
-            Apply
+          <button
+            onClick={() => onApply(current)}
+            disabled={!fieldsReady || side?.busy}
+            className="flex-1 rounded-lg bg-teal-600 py-2 text-sm font-semibold text-white hover:bg-teal-500 disabled:opacity-50"
+          >
+            {side?.busy ? 'Applying…' : (side?.applyLabel ?? 'Apply')}
           </button>
         </div>
       </div>

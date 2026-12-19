@@ -8,10 +8,13 @@ import { DashboardSidebar } from './DashboardSidebar';
 import type { FilterField } from '@/lib/filterFields';
 import type { SidebarLayout } from './DashboardSidebar';
 import { FilterBar } from '@/components/analytics/FilterBar';
-import type { WidgetInstance, LayoutConfig } from '@/lib/widgets/registry';
+import type { WidgetInstance, LayoutConfig, WidgetConfig } from '@/lib/widgets/registry';
 import { makeDefaultLayout, newWidgetId, WIDGET_REGISTRY } from '@/lib/widgets/registry';
 import type { FilterValues } from '@/components/analytics/FilterBar';
-import { buildPreview } from '@koora/agent/layout';
+import { buildPreview, widgetLabel } from '@koora/agent/layout';
+import { soleCard } from '@/lib/widgets/cardSummary';
+import { CustomCardBuilder } from './CustomCardBuilder';
+import { WidgetRenderer } from './WidgetRenderer';
 import { ChangePreview } from './ChangePreview';
 import { VersionHistory } from './VersionHistory';
 import { ShareDialog } from './ShareDialog';
@@ -75,6 +78,11 @@ export function DashboardShell({
   const [changeBusy, setChangeBusy] = useState(false);
   const [changeError, setChangeError] = useState<string | null>(null);
   const [lastApplied, setLastApplied] = useState<VersionView | null>(null);
+  // The card Koora just made or changed, open in the settings panel (D3.1).
+  // `itemIds` are the changes still to apply; without them it is applied already.
+  const [adjusting, setAdjusting] = useState<{ widget: WidgetInstance; itemIds?: string[] } | null>(null);
+  const [focusId, setFocusId] = useState<string | null>(null);
+  const [agentRequests, setAgentRequests] = useState(0);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [historyKey, setHistoryKey] = useState(0);
   const [shareOpen, setShareOpen] = useState(false);
@@ -107,7 +115,7 @@ export function DashboardShell({
   }, []);
 
   const handleApplied = useCallback(
-    (res: ApplyResponse, message: string) => {
+    (res: ApplyResponse, message: string, adjusted?: WidgetInstance) => {
       setLastApplied(res.version);
       setHistoryKey((k) => k + 1);
       showProposal(res.version, message);
@@ -115,7 +123,8 @@ export function DashboardShell({
         openLayout(res.layout.id);
         return;
       }
-      setWidgets(res.layout.layoutConfig.widgets);
+      // What the person adjusted in the panel goes on top of what was proposed; undo still takes both back.
+      setWidgets(res.layout.layoutConfig.widgets.map((w) => (w.id === adjusted?.id ? { ...w, config: adjusted.config } : w)));
       setCurrentLayoutId(res.layout.id);
       if (res.created) router.refresh();
     },
@@ -127,12 +136,26 @@ export function DashboardShell({
       if (result.autoApplied) handleApplied(result.autoApplied, result.message);
       else showProposal(result.version, result.message, result.autonomy === 'SUGGEST');
       if (result.version.pendingItemIds.length > 0) setCopilotOpen(false);
+      // One card: show what it was set up to measure, ready to adjust.
+      const { version } = result.autoApplied ?? result;
+      const card = version.newDashboardName ? null : soleCard(version.items);
+      if (!card) {
+        setAdjusting(null);
+        return;
+      }
+      setFocusId(card.widget.id);
+      const waiting = card.itemIds.filter((id) => version.pendingItemIds.includes(id));
+      if (result.autonomy === 'SUGGEST') setAdjusting(null);
+      else {
+        setAdjusting({ widget: card.widget, ...(waiting.length ? { itemIds: waiting } : {}) });
+        setCopilotOpen(false);
+      }
     },
     [handleApplied, showProposal],
   );
 
   const handleApply = useCallback(
-    async (itemIds?: string[]) => {
+    async (itemIds?: string[], adjusted?: WidgetInstance) => {
       if (!proposal) return;
       setChangeBusy(true);
       setChangeError(null);
@@ -142,7 +165,8 @@ export function DashboardShell({
           layoutId: currentLayoutId,
           widgets,
         });
-        handleApplied(res, proposal.message);
+        handleApplied(res, proposal.message, adjusted);
+        setAdjusting(null);
       } catch (err) {
         setChangeError(err instanceof Error ? err.message : 'Could not apply the changes.');
       } finally {
@@ -151,6 +175,24 @@ export function DashboardShell({
     },
     [proposal, currentLayoutId, widgets, handleApplied],
   );
+
+  const handleAdjusted = (config: WidgetConfig) => {
+    if (!adjusting) return;
+    const widget = { ...adjusting.widget, config };
+    if (adjusting.itemIds) {
+      void handleApply(adjusting.itemIds, widget);
+      return;
+    }
+    setWidgets((prev) => prev.map((w) => (w.id === widget.id ? { ...w, config } : w)));
+    setAdjusting(null);
+  };
+
+  const askAgent = (widgetId?: string) => {
+    if (widgetId) setFocusId(widgetId);
+    setAdjusting(null);
+    setAgentRequests((n) => n + 1);
+    setCopilotOpen(true);
+  };
 
   const handleReject = useCallback(async () => {
     if (!proposal) return;
@@ -172,6 +214,7 @@ export function DashboardShell({
         widgets,
       });
       setLastApplied(null);
+      setAdjusting(null);
       setHistoryKey((k) => k + 1);
       if (proposal?.version.id === version.id) setProposal(null);
       if (res.layout.id === currentLayoutId) setWidgets(res.layout.layoutConfig.widgets);
@@ -225,7 +268,10 @@ export function DashboardShell({
           History
         </button>
         <button
-          onClick={() => setCopilotOpen(true)}
+          onClick={() => {
+            setAdjusting(null);
+            setCopilotOpen(true);
+          }}
           className="group flex items-center gap-2 rounded-xl border border-teal-500/30 bg-gradient-to-b from-teal-500/15 to-teal-500/5 px-4 py-2 text-sm font-medium text-teal-300 shadow-[0_0_24px_-8px_rgba(45,212,191,0.5)] transition hover:border-teal-400/50 hover:text-teal-200"
         >
           <svg
@@ -245,6 +291,10 @@ export function DashboardShell({
     </div>
   );
 
+  const proposedCard = proposal && !proposal.readOnly && !proposal.version.newDashboardName ? soleCard(proposal.version.items) : null;
+  const proposedIds = proposedCard?.itemIds.filter((id) => proposal!.version.pendingItemIds.includes(id)) ?? [];
+  const focusWidget = (preview?.widgets ?? widgets).find((w) => w.id === focusId);
+
   const copilot = (
     <AICopilot
       open={copilotOpen}
@@ -254,6 +304,10 @@ export function DashboardShell({
       layoutId={currentLayoutId}
       widgets={widgets}
       onAgentResult={handleAgentResult}
+      pending={proposal ? { versionId: proposal.version.id, itemIds: selected.filter((id) => proposal.version.pendingItemIds.includes(id)) } : undefined}
+      focus={focusWidget ? { id: focusWidget.id, title: widgetLabel(focusWidget) } : null}
+      onClearFocus={() => setFocusId(null)}
+      agentRequests={agentRequests}
     />
   );
 
@@ -268,6 +322,9 @@ export function DashboardShell({
       busy={changeBusy}
       error={changeError}
       readOnly={proposal.readOnly}
+      onAsk={() => askAgent()}
+      onAdjust={proposedCard && proposedIds.length ? () => setAdjusting({ widget: proposedCard.widget, itemIds: proposedIds }) : undefined}
+      adjusting={Boolean(adjusting?.itemIds)}
     />
   ) : lastApplied && lastApplied.status !== 'UNDONE' ? (
     <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-neutral-800 bg-neutral-900/60 px-4 py-2 text-sm">
@@ -298,6 +355,7 @@ export function DashboardShell({
       onUndo={handleUndo}
       onReview={(v) => {
         setHistoryOpen(false);
+        setAdjusting(null);
         showProposal(v, v.summary);
       }}
     />
@@ -431,10 +489,31 @@ export function DashboardShell({
             preview={preview}
             actions={exportActions}
             readOnly={!canEdit}
+            onAskAbout={askAgent}
           />
         )}
 
         {canEdit && copilot}
+        {canEdit && adjusting && (
+          <CustomCardBuilder
+            key={`${proposal?.version.id ?? ''}:${adjusting.widget.id}`}
+            widget={adjusting.widget}
+            onApply={handleAdjusted}
+            onClose={() => setAdjusting(null)}
+            side={{
+              heading: 'Check what Koora set up',
+              note: adjusting.itemIds
+                ? 'Not on your dashboard yet. Change anything that is not what you meant, then add it.'
+                : 'Already on your dashboard. Change anything that is not what you meant.',
+              applyLabel: adjusting.itemIds ? 'Apply to dashboard' : 'Save changes',
+              busy: changeBusy,
+              error: changeError,
+              renderPreview: (config) => (
+                <WidgetRenderer widget={{ ...adjusting.widget, config }} filters={filters} editMode={false} layoutId={currentLayoutId} readOnly />
+              ),
+            }}
+          />
+        )}
         {canEdit && history}
         {shareOpen && currentLayoutId && (
           <ShareDialog

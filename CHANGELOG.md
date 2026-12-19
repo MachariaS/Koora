@@ -36,6 +36,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Privacy policy: Gemini row and AI section updated to describe the redaction.
 
 ### Added
+- Ask to build or change a card (D3.1): describe a card, such as "exits by department and location for
+  the last 12 months as a stacked bar", and it opens with its settings beside a live preview, so you can
+  check what Koora chose and adjust it before applying. Say "make it monthly" or "only full-time staff"
+  to change it. Point at any card and choose Ask Koora to change that one. A follow-up carries on from
+  the changes still in the preview, and the preview lists what each card shows and what it showed before.
 - Insights on the chart (D3.3): custom cards that group by period mark unusual values, changes of
   level, and new highs and lows, with a one-line note on hover. Months that are not over yet are
   never judged. Turn the marks off under Appearance.
