@@ -458,7 +458,13 @@ export interface MetricSplit {
   /** Each column with its subtotal over every row. */
   columns: Array<{ label: string; value: number }>;
   /** `row` is a breakdown label and `column` a column label. Pairs without records are left out. */
-  cells: Array<{ row: string; column: string; value: number }>;
+  cells: Array<{
+    row: string;
+    column: string;
+    value: number;
+    /** For an average or a rate: how many records it covers, so one large group can be weighed against a small one. */
+    n?: number;
+  }>;
   /** The measure over every record in the table. */
   total: number | null;
   /** Records with no value in the first breakdown's field, which no row can show. */
@@ -477,6 +483,10 @@ export interface MetricResult {
   breakdownKind?: 'time';
   /** Set when the breakdown's values are parts that add up to a whole, so shares of it mean something. */
   additive?: true;
+  /** Set when the total is on the same scale as each breakdown value, as an average or a rate is. */
+  sameScale?: true;
+  /** Set when an average, minimum, maximum or rate had no records to measure, so its 0 means nothing. */
+  noData?: true;
   /** Set when the metric has a second breakdown. Its rows are the breakdown's. */
   split?: MetricSplit;
   /** What clicking a breakdown value filters by: "department" or a field key (see filterKeyFor). */
@@ -729,6 +739,15 @@ async function computeScalarValue(
   return extractAggValue(result, aggregation, column);
 }
 
+/** Measures that mean nothing without records. A count or a sum of none really is 0. */
+const NEEDS_RECORDS: readonly Aggregation[] = ['average', 'min', 'max', 'rate'];
+
+async function hasNoData(delegate: any, config: MetricConfig, column: string | null, where: Record<string, unknown>): Promise<boolean> {
+  if (config.aggregation === 'rate') return (await delegate.count({ where })) === 0;
+  const counted = await delegate.aggregate({ where, _count: { [column as string]: true } });
+  return counted?._count?.[column as string] === 0;
+}
+
 async function computeComparison(
   delegate: any,
   field: MetricField,
@@ -841,11 +860,13 @@ async function runMetricQuery(
   const value = await computeScalarValue(delegate, field, config, where, fields);
   const formattedValue = formatValue(field, value, aggregation);
   const comparison = await computeComparison(delegate, field, config, where, value, fields);
+  const noData = value === 0 && NEEDS_RECORDS.includes(aggregation) && (await hasNoData(delegate, config, column, where));
 
   return {
     value,
     formattedValue,
     valueFormat: valueFormatOf(field, aggregation),
+    ...(noData ? { noData: true as const } : {}),
     ...(breakdown ? { breakdown } : {}),
     ...(comparison ? { comparison } : {}),
   };
@@ -1124,11 +1145,16 @@ export async function executeMetric(
       ? await runRatio(organisationId, applied.config, registry, canonical, filters)
       : await runSimple(organisationId, applied.config, checked.field, registry, canonical, filters);
   if (result.breakdown && result.breakdownKind !== 'time') {
-    const { aggregation, groupBy, dimension } = applied.config;
+    const { groupBy, dimension } = applied.config;
     const key = groupBy ?? (dimension ? dimensionFieldFor(checked.field.model, dimension, registry) : null);
     const filterKey = key ? filterKeyFor(key, registry) : null;
     if (filterKey) result.filterKey = filterKey;
-    if ((aggregation === 'count' || aggregation === 'sum') && result.breakdown.every((b) => b.value >= 0)) result.additive = true;
+  }
+  if (result.breakdown) {
+    const { aggregation } = applied.config;
+    if (aggregation === 'count' || aggregation === 'sum') {
+      if (result.breakdown.every((b) => b.value >= 0)) result.additive = true;
+    } else if (aggregation !== 'distinct_count') result.sameScale = true;
   }
   if (result.split) {
     const { aggregation, splitBy } = applied.config;
@@ -1685,7 +1711,15 @@ async function runAttributeMetric(
             else map.set(column, [r]);
           }
         }
-        for (const [column, list] of byColumn) cells.push({ row, column, value: round2(measure(list, field, config, fields)) });
+        for (const [column, list] of byColumn) {
+          const n =
+            config.aggregation === 'rate'
+              ? list.length
+              : config.aggregation === 'average'
+                ? list.filter((r) => typeof readValue(r, field) === 'number').length
+                : undefined;
+          cells.push({ row, column, value: round2(measure(list, field, config, fields)), ...(n === undefined ? {} : { n }) });
+        }
         if (cells.length > SPLIT_CELL_LIMIT) {
           return errorResult(`These two breakdowns make more than ${SPLIT_CELL_LIMIT.toLocaleString()} combinations; choose a field with fewer values.`);
         }
@@ -1726,6 +1760,10 @@ async function runAttributeMetric(
     value,
     formattedValue: formatValue(field, value, config.aggregation),
     valueFormat: valueFormatOf(field, config.aggregation),
+    ...(NEEDS_RECORDS.includes(config.aggregation) &&
+    !current.some((r) => config.aggregation === 'rate' || typeof readValue(r, field) === 'number')
+      ? { noData: true as const }
+      : {}),
     ...(breakdown ? { breakdown } : {}),
     ...(breakdown && groupGrain ? { breakdownKind: 'time' as const } : {}),
     ...(split ? { split } : {}),

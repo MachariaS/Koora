@@ -3,7 +3,7 @@
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from 'recharts';
 import type { MetricResult } from '@koora/analytics';
 import { OTHER_COLOR, PART_COLORS, formatVisualValue, type ResolvedVisual } from '@koora/agent/visual';
-import { addsToSelection, partOpacity, type ChartSelection } from '@/components/analytics/chartSelection';
+import { addsToSelection, partMenu, partOpacity, type ChartSelection } from '@/components/analytics/chartSelection';
 import { filterValueLabel } from '@/lib/widgets/query';
 
 interface Props extends ChartSelection {
@@ -28,7 +28,7 @@ function PartTooltip({ active, payload }: TooltipPayload) {
 }
 
 /** A custom card's breakdown as parts of a whole: a donut, or one bar split into shares of 100%. */
-export function PartsChart({ visual, format, selected, onSelect }: Props) {
+export function PartsChart({ visual, format, selected, onSelect, onMenu }: Props) {
   const total = visual.points.reduce((sum, p) => sum + p.value, 0);
   const opacity = partOpacity(visual.points.map((p) => p.label), selected);
   const parts = visual.points.map((p, i) => {
@@ -48,6 +48,8 @@ export function PartsChart({ visual, format, selected, onSelect }: Props) {
     if (!part.other) onSelect?.(part.label, addsToSelection(event as MouseEvent));
   };
 
+  const menuFor = (part: { label: string; other?: boolean }) => partMenu(part.other ? undefined : onMenu, part.label);
+
   const legend = (
     <ul className="min-w-0 flex-1 space-y-1">
       {parts.map((p) => {
@@ -61,7 +63,7 @@ export function PartsChart({ visual, format, selected, onSelect }: Props) {
         );
         const rowClass = 'flex w-full items-center gap-2 rounded px-1 py-0.5 text-xs';
         return (
-          <li key={p.label} style={{ opacity: p.opacity < 1 ? 0.6 : 1 }}>
+          <li key={p.label} onContextMenu={menuFor(p)} style={{ opacity: p.opacity < 1 ? 0.6 : 1 }}>
             {onSelect && !p.other ? (
               <button
                 type="button"
@@ -90,6 +92,7 @@ export function PartsChart({ visual, format, selected, onSelect }: Props) {
               key={p.label}
               title={`${filterValueLabel(p.label)}: ${p.text}`}
               onClick={(e) => pick(p, e)}
+              onContextMenu={menuFor(p)}
               className={onSelect && !p.other ? 'cursor-pointer' : undefined}
               style={{ flexGrow: p.value, flexBasis: 0, minWidth: 2, backgroundColor: p.color, opacity: p.opacity }}
             />
@@ -118,6 +121,7 @@ export function PartsChart({ visual, format, selected, onSelect }: Props) {
               // Drawn at once, so a PDF never catches it half way.
               isAnimationActive={false}
               onClick={(_, i, e) => pick(parts[i]!, e)}
+              onContextMenu={(_, i, e) => menuFor(parts[i]!)?.(e as unknown as React.MouseEvent)}
             >
               {parts.map((p) => (
                 <Cell key={p.label} fill={p.color} fillOpacity={p.opacity} cursor={onSelect && !p.other ? 'pointer' : undefined} />

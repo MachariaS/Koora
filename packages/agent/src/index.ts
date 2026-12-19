@@ -1,5 +1,6 @@
 export * from './widgets';
 export * from './visual';
+export * from './target';
 export * from './layout';
 export * from './tools';
 export * from './agent';
@@ -9,6 +10,7 @@ export * from './versions';
 export * from './autonomy';
 export * from './autonomyStore';
 export * from './explain';
+export * from './explainPoint';
 export * from './registry';
 export * from './digest';
 export * from './team';

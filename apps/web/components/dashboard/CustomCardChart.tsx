@@ -10,6 +10,7 @@ import {
   LabelList,
   Line,
   LineChart,
+  ReferenceLine,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -17,25 +18,26 @@ import {
 } from 'recharts';
 import type { MetricResult } from '@koora/analytics';
 import { formatVisualValue, type ResolvedVisual } from '@koora/agent/visual';
-import { KeyboardParts, chartClick, partOpacity, type ChartSelection } from '@/components/analytics/chartSelection';
+import { ExplainHint, KeyboardParts, chartClick, chartMenu, noBrowserMenu, partOpacity, type ChartSelection } from '@/components/analytics/chartSelection';
 import { filterValueLabel } from '@/lib/widgets/query';
 
 type ValueFormat = MetricResult['valueFormat'];
 
-interface TooltipPayload {
+interface TooltipPayload extends Pick<ChartSelection, 'onMenu' | 'onExplain'> {
   active?: boolean;
   payload?: Array<{ value?: number }>;
   label?: string;
   format: ValueFormat;
 }
 
-function PointTooltip({ active, payload, label, format }: TooltipPayload) {
+function PointTooltip({ active, payload, label, format, onMenu, onExplain }: TooltipPayload) {
   const value = payload?.[0]?.value;
   if (!active || value === undefined) return null;
   return (
     <div className="rounded-lg border border-neutral-700/80 bg-neutral-900/95 px-3 py-2 shadow-xl backdrop-blur">
       <p className="text-xs text-neutral-400">{filterValueLabel(String(label ?? ''))}</p>
       <p className="mt-0.5 text-base font-semibold text-neutral-100">{formatVisualValue(value, format)}</p>
+      <ExplainHint onMenu={onMenu} onExplain={onExplain} />
     </div>
   );
 }
@@ -49,13 +51,18 @@ export const shortName = (raw: string) => {
 export const CHART_TICK = { fill: '#737373', fontSize: 10 };
 
 /** A custom card's breakdown as columns, a line or an area (F3.2, D2.1). */
-export function CustomCardChart({ visual, format, selected, onSelect }: { visual: ResolvedVisual; format: ValueFormat } & ChartSelection) {
+export function CustomCardChart({ visual, format, target, selected, onSelect, onMenu, onExplain }: { visual: ResolvedVisual; format: ValueFormat; /** Drawn as a dashed line. */ target?: number } & ChartSelection) {
   const { points, showValues, isTime } = visual;
   const slant = !isTime && points.length > 3;
   const color = visual.colors[0]!;
   const names = points.map((p) => p.label);
   const opacity = partOpacity(names, selected);
   const margin = { top: showValues ? 18 : 4, right: showValues ? 12 : 4, bottom: 0, left: -8 };
+  const events = {
+    onClick: chartClick(onSelect, onExplain),
+    onContextMenu: chartMenu(onMenu),
+    style: onSelect || onExplain ? { cursor: 'pointer' } : undefined,
+  };
   const short = (value: unknown) => formatVisualValue(Number(value), format, true);
 
   const frame = [
@@ -71,18 +78,21 @@ export function CustomCardChart({ visual, format, selected, onSelect }: { visual
       {...(slant ? { angle: -35, textAnchor: 'end' as const, height: 52 } : {})}
     />,
     <YAxis key="y" tick={CHART_TICK} axisLine={false} tickLine={false} width={48} allowDecimals tickFormatter={short} />,
+    ...(target === undefined
+      ? []
+      : [<ReferenceLine key="target" y={target} stroke="#d4d4d4" strokeDasharray="4 3" strokeWidth={1.5} ifOverflow="extendDomain" />]),
   ];
   const labels = showValues && (
     <LabelList dataKey="value" position="top" formatter={short} style={{ fill: '#a3a3a3', fontSize: 10 }} />
   );
 
   return (
-    <div className="mt-4 min-h-[120px] w-full flex-1">
+    <div className="mt-4 min-h-[120px] w-full flex-1" onContextMenu={noBrowserMenu(onMenu)}>
       <ResponsiveContainer width="100%" height="100%">
         {visual.chart === 'line' ? (
-          <LineChart data={points} margin={margin}>
+          <LineChart data={points} margin={margin} {...events}>
             {frame}
-            <Tooltip content={<PointTooltip format={format} />} cursor={{ stroke: '#525252' }} />
+            <Tooltip content={<PointTooltip format={format} onMenu={onMenu} onExplain={onExplain} />} cursor={{ stroke: '#525252' }} />
             <Line
               type="linear"
               dataKey="value"
@@ -97,9 +107,9 @@ export function CustomCardChart({ visual, format, selected, onSelect }: { visual
             </Line>
           </LineChart>
         ) : visual.chart === 'area' ? (
-          <AreaChart data={points} margin={margin}>
+          <AreaChart data={points} margin={margin} {...events}>
             {frame}
-            <Tooltip content={<PointTooltip format={format} />} cursor={{ stroke: '#525252' }} />
+            <Tooltip content={<PointTooltip format={format} onMenu={onMenu} onExplain={onExplain} />} cursor={{ stroke: '#525252' }} />
             <Area
               type="linear"
               dataKey="value"
@@ -117,11 +127,10 @@ export function CustomCardChart({ visual, format, selected, onSelect }: { visual
           <BarChart
             data={points}
             margin={margin}
-            onClick={chartClick(onSelect)}
-            style={onSelect ? { cursor: 'pointer' } : undefined}
+            {...events}
           >
             {frame}
-            <Tooltip content={<PointTooltip format={format} />} cursor={{ fill: 'rgba(163,163,163,0.08)' }} />
+            <Tooltip content={<PointTooltip format={format} onMenu={onMenu} onExplain={onExplain} />} cursor={{ fill: 'rgba(163,163,163,0.08)' }} />
             <Bar dataKey="value" fill={color} radius={[3, 3, 0, 0]} maxBarSize={28} isAnimationActive={false}>
               {points.map((p) => (
                 <Cell key={p.label} fillOpacity={opacity(p.label)} />

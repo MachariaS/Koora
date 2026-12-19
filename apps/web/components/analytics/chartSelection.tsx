@@ -11,6 +11,47 @@ export interface ChartSelection {
   selected?: string[];
   /** Left out where charts cannot be clicked: edit mode, previews and static copies. */
   onSelect?: SelectPart;
+  /** Opens the menu for one part, at a place on the screen (D3.2). */
+  onMenu?: OpenMenu;
+  /** Explains one part at once, where a plain click has nothing else to do. */
+  onExplain?: (label: string) => void;
+}
+
+export type OpenMenu = (label: string, x: number, y: number) => void;
+
+/** A right-click, a long press or the menu key on one part drawn as HTML. */
+export function partMenu(onMenu: OpenMenu | undefined, label: string) {
+  if (!onMenu) return undefined;
+  return (e: ReactMouseEvent) => {
+    e.preventDefault();
+    const box = e.currentTarget.getBoundingClientRect();
+    // The menu key has no pointer position.
+    onMenu(label, e.clientX || box.left, e.clientY || box.bottom);
+  };
+}
+
+/**
+ * Keeps the browser's own menu shut over a Recharts chart. Recharts calls its
+ * handlers a frame late, when it is too late to prevent it there.
+ */
+export function noBrowserMenu(onMenu: OpenMenu | undefined) {
+  return onMenu && ((e: ReactMouseEvent) => e.preventDefault());
+}
+
+/** The same for a Recharts chart: anywhere in a part's column counts. Its container needs noBrowserMenu. */
+export function chartMenu(onMenu: OpenMenu | undefined) {
+  if (!onMenu) return undefined;
+  return (state: { activeLabel?: string | number }, event: unknown) => {
+    const e = event as ReactMouseEvent;
+    if (state?.activeLabel === undefined) return;
+    onMenu(String(state.activeLabel), e.clientX, e.clientY);
+  };
+}
+
+/** Says in a chart's tooltip how to explain the part under the pointer. */
+export function ExplainHint({ onMenu, onExplain }: Pick<ChartSelection, 'onMenu' | 'onExplain'>) {
+  if (!onMenu) return null;
+  return <p className="mt-1 text-[10px] text-neutral-500">{onExplain ? 'Click to explain' : 'Right-click to explain'}</p>;
 }
 
 export const addsToSelection = (e: { ctrlKey?: boolean; metaKey?: boolean } | undefined): boolean => Boolean(e?.ctrlKey || e?.metaKey);
@@ -22,10 +63,13 @@ export function partOpacity(labels: string[], selected: string[] = []): (label: 
 }
 
 /** A Recharts chart-level click: anywhere in a part's row or column counts, so short bars are easy to hit. */
-export function chartClick(onSelect: SelectPart | undefined) {
-  if (!onSelect) return undefined;
+export function chartClick(onSelect: SelectPart | undefined, onExplain?: (label: string) => void) {
+  if (!onSelect && !onExplain) return undefined;
   return (state: { activeLabel?: string | number }, event: unknown) => {
-    if (state?.activeLabel !== undefined) onSelect(String(state.activeLabel), addsToSelection(event as ReactMouseEvent));
+    if (state?.activeLabel === undefined) return;
+    const label = String(state.activeLabel);
+    if (onSelect) onSelect(label, addsToSelection(event as ReactMouseEvent));
+    else onExplain?.(label);
   };
 }
 

@@ -1,7 +1,8 @@
 import { NextRequest } from 'next/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { db, executeMetric, create } = vi.hoisted(() => ({
+const { db, executeMetric, create, explainPoint } = vi.hoisted(() => ({
+  explainPoint: vi.fn(),
   db: { user: { findUnique: vi.fn() }, dashboardLayout: { findFirst: vi.fn() } },
   executeMetric: vi.fn(),
   create: vi.fn(),
@@ -12,7 +13,7 @@ vi.mock('@koora/db', async () => ({
   ...(await vi.importActual<typeof import('@koora/db/src/dimensions')>('@koora/db/src/dimensions')),
   prisma: db,
 }));
-vi.mock('@koora/agent', () => ({ canEdit: () => true }));
+vi.mock('@koora/agent', () => ({ canEdit: () => true, explainPoint, pointPrompt: (title: string) => `About ${title}` }));
 vi.mock('@/lib/agent/session', () => ({ viewerForbidden: vi.fn() }));
 vi.mock('@koora/analytics', async () => {
   const actual = await vi.importActual<typeof import('@koora/analytics')>('@koora/analytics');
@@ -72,5 +73,44 @@ describe('POST /api/insights (explain)', () => {
     layoutWith({ metricKey: 'recent-hires-30d' });
     expect((await explain({ filters: { ...filters, from: 'soon' } })).status).toBeGreaterThanOrEqual(400);
     expect(executeMetric).not.toHaveBeenCalled();
+  });
+});
+
+describe('POST /api/insights (explain one point)', () => {
+  const point = { label: 'Sales', current: 3, previous: 1 };
+  beforeEach(() => explainPoint.mockResolvedValue({ ok: true, explanation: point }));
+
+  it("explains the point in the caller's organisation, under the dashboard filters", async () => {
+    layoutWith({ metricKey: 'recent-hires-30d' });
+    const res = await explain({ filters, point: 'Sales' });
+    expect(await res.json()).toEqual({ point, explanation: 'Looks typical.' });
+    expect(explainPoint.mock.calls[0]![0]).toBe('org1');
+    expect(explainPoint.mock.calls[0]![2]).toBe('Sales');
+    expect(explainPoint.mock.calls[0]![4]).toMatchObject({ departments: ['Sales', 'Marketing'] });
+    expect(db.dashboardLayout.findFirst.mock.calls[0]![0].where.organisationId).toBe('org1');
+  });
+
+  it('leaves the filters out for a card that ignores them', async () => {
+    layoutWith({ metricKey: 'recent-hires-30d', ignoreFilters: true });
+    await explain({ filters, point: 'Sales' });
+    expect(explainPoint.mock.calls[0]![4]).toBeUndefined();
+  });
+
+  it('still gives the numbers when the AI fails', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    layoutWith({ metricKey: 'recent-hires-30d' });
+    create.mockRejectedValue(new Error('down'));
+    const res = await explain({ point: 'Sales' });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ point, explanation: '' });
+  });
+
+  it('says why a point cannot be compared, without asking the AI', async () => {
+    layoutWith({ metricKey: 'recent-hires-30d' });
+    explainPoint.mockResolvedValue({ ok: false, error: 'No date field.' });
+    const res = await explain({ point: 'Sales' });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: 'No date field.' });
+    expect(create).not.toHaveBeenCalled();
   });
 });

@@ -93,6 +93,35 @@ describe.skipIf(!hasTestDatabase)('second breakdown and date levels (D2.1)', () 
     expect(asMap(yearly.split!.columns)).toEqual({ Engineering: 3, Sales: 2, Marketing: 1 });
   });
 
+  it('says whether the bars add up, by period as well as by group', async () => {
+    const byMonth = { groupBy: 'employee.startDate', dateLevel: 'month' };
+    const counts = await run({ field: 'employee.count', aggregation: 'count', splitBy: 'employee.department', ...byMonth });
+    expect(counts).toMatchObject({ breakdownKind: 'time', additive: true });
+    expect(counts.sameScale).toBeUndefined();
+
+    const avg = await run({ field: 'offer.baseSalary', aggregation: 'average', groupBy: 'offer.extendedAt', dateLevel: 'month' });
+    expect(avg.sameScale).toBe(true);
+    expect(avg.additive).toBeUndefined();
+    // A month without offers has no average, so it is left out, never drawn as 0.
+    expect(avg.breakdown!.every((b) => b.value > 0)).toBe(true);
+
+    const levels = await run({ field: 'employee.level', aggregation: 'distinct_count', groupBy: 'employee.department' });
+    expect([levels.additive, levels.sameScale]).toEqual([undefined, undefined]);
+  });
+
+  it('marks an average or a rate with nothing behind it, but not a real zero', async () => {
+    const none = [{ field: 'offer.baseSalary', operator: 'greater_than', value: 99_000_000 }];
+    expect(await run({ field: 'offer.baseSalary', aggregation: 'average', filters: none })).toMatchObject({ value: 0, noData: true });
+    expect((await run({ field: 'offer.baseSalary', aggregation: 'average' })).noData).toBeUndefined();
+    expect((await run({ field: 'offer.count', aggregation: 'count', filters: none })).noData).toBeUndefined();
+    const rate = { field: 'offer.count', aggregation: 'rate', rateFilters: none };
+    const zero = await run(rate);
+    expect(zero.error).toBeUndefined();
+    expect(zero).toMatchObject({ value: 0 });
+    expect(zero.noData).toBeUndefined();
+    expect(await run({ ...rate, filters: none })).toMatchObject({ value: 0, noData: true });
+  });
+
   it('can put the periods in the columns', async () => {
     const r = await run({ field: 'employee.count', aggregation: 'count', groupBy: 'employee.department', splitBy: 'employee.startDate', dateLevel: 'quarter' });
     const labels = r.split!.columns.map((c) => c.label);

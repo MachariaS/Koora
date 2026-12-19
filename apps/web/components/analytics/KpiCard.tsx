@@ -13,6 +13,8 @@ interface Props {
   icon?: ReactNode;
   /** Shown beside the caption, e.g. when the card does not follow a filter. */
   badge?: ReactNode;
+  /** A line of its own under the caption, e.g. whether the target is met. */
+  status?: ReactNode;
   loading?: boolean;
 }
 
@@ -33,7 +35,7 @@ function TrendBadge({ trend, label }: { trend: number; label?: string }) {
  * A single headline number. It fills its parent, so it sits flush inside a
  * dashboard widget card rather than drawing a second card of its own.
  */
-export function KpiCard({ title, value, unit, trend, trendLabel, caption, icon, badge, loading = false }: Props) {
+export function KpiCard({ title, value, unit, trend, trendLabel, caption, icon, badge, status, loading = false }: Props) {
   return (
     <div className="flex h-full flex-col justify-between p-5">
       <div className="flex items-start justify-between gap-3">
@@ -61,6 +63,7 @@ export function KpiCard({ title, value, unit, trend, trendLabel, caption, icon, 
             {caption && <span className="truncate text-xs text-neutral-500">{caption}</span>}
             {badge}
           </div>
+          {status && <div className="mt-1">{status}</div>}
         </div>
       )}
     </div>

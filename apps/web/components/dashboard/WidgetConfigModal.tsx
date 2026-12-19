@@ -2,7 +2,11 @@
 
 import { useState } from 'react';
 import { WIDGET_REGISTRY } from '@/lib/widgets/registry';
+import { takesTarget, usualDirection } from '@koora/agent/target';
+import { TargetField, draftTarget, targetDraft } from './TargetField';
 import type { WidgetInstance, WidgetConfig } from '@/lib/widgets/registry';
+
+const TARGET_UNITS: Record<string, string> = { 'kpi-attrition': '%', 'kpi-time-to-fill': 'days', 'kpi-offer-acceptance': '%' };
 
 interface Props {
   widget: WidgetInstance;
@@ -13,6 +17,9 @@ interface Props {
 export function WidgetConfigModal({ widget, onApply, onClose }: Props) {
   const def = WIDGET_REGISTRY[widget.widgetType];
   const [config, setConfig] = useState<WidgetConfig>({ ...widget.config });
+
+  const hasTarget = takesTarget(widget.widgetType);
+  const [target, setTarget] = useState(() => targetDraft(widget.config.target, usualDirection(widget.widgetType)));
 
   const schemaEntries = def ? Object.entries(def.configSchema) : [];
 
@@ -40,8 +47,12 @@ export function WidgetConfigModal({ widget, onApply, onClose }: Props) {
           </div>
 
           {/* Fields */}
+          {hasTarget && <TargetField value={target} onChange={setTarget} unit={TARGET_UNITS[widget.widgetType]} hint="Leave empty for no target." />}
+          {hasTarget && schemaEntries.length > 0 && <div className="h-4" />}
           {schemaEntries.length === 0 ? (
+            !hasTarget && (
             <p className="text-sm text-neutral-500">This widget has no configurable options.</p>
+            )
           ) : (
             <div className="space-y-4">
               {schemaEntries.map(([key, field]) => (
@@ -89,7 +100,7 @@ export function WidgetConfigModal({ widget, onApply, onClose }: Props) {
               Cancel
             </button>
             <button
-              onClick={() => onApply(config)}
+              onClick={() => onApply(hasTarget ? { ...config, target: draftTarget(target) } : config)}
               className="flex-1 rounded-lg bg-teal-600 py-2 text-sm font-semibold text-white hover:bg-teal-500"
             >
               Apply

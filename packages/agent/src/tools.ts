@@ -19,6 +19,7 @@ import {
 import type { LoopTool } from '@platform/ai';
 import { toJsonSchema } from './jsonSchema';
 import { chartUnavailableFor, compactVisual, usesSplit, visualSpecSchema } from './visual';
+import { takesTarget, targetSchema } from './target';
 import { WIDGET_REGISTRY, type LayoutConfig, type WidgetConfig, type WidgetInstance } from './widgets';
 import { defaultSize, findSlot, reflow, widgetLabel, type ChangeItem, GRID_COLUMNS } from './layout';
 import { explainTools } from './explain';
@@ -90,6 +91,10 @@ export const widgetConfigInputSchema = z.object({
   visual: visualSpecSchema
     .optional()
     .describe('custom-card: how the card looks. Settings you leave out keep their current value; the numbers never change'),
+  target: targetSchema
+    .nullable()
+    .optional()
+    .describe('kpi-* and custom-card: the number to reach, shown as on or off target. With a breakdown it is for each group and drawn as a line. null removes it. Use this, not metricConfig.comparison, for targets'),
 });
 export type WidgetConfigInput = z.infer<typeof widgetConfigInputSchema>;
 
@@ -120,6 +125,11 @@ export async function buildWidgetConfig(
   if (input.limit !== undefined) {
     if (widgetType === 'table-recent-hires') config.limit = input.limit;
     else ignored.push('limit');
+  }
+
+  if (input.target) {
+    if (takesTarget(widgetType)) config.target = input.target;
+    else ignored.push('target');
   }
 
   if (widgetType === 'custom-card') {

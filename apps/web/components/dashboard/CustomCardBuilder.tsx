@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { chartUnavailable, compactVisual, PRESETS_WITH_BREAKDOWN, recommendedChart, usesSplit, type VisualSpec } from '@koora/agent/visual';
 import { CardAppearance } from './CardAppearance';
+import { TargetField, draftTarget, targetDraft } from './TargetField';
 import { DropZone, FieldList } from './FieldPanel';
 import { CalculatedFieldEditor } from '@/components/calculated/CalculatedFieldEditor';
 import { DIMENSION_PREFIX, axisKind, bestZone, needsDateLevel, settleBreakdowns, zoneProblem, type Zone, type ZoneState } from '@/lib/widgets/fieldZones';
@@ -26,7 +27,7 @@ interface Props {
 
 type Mode = 'preset' | 'custom';
 type DateWindow = MetricConfig['dateWindow'];
-type ComparisonType = 'none' | 'previous_period' | 'target';
+type ComparisonType = 'none' | 'previous_period';
 type FilterTarget = 'filters' | 'rateFilters' | 'denominatorFilters';
 type SimpleAggregation = Exclude<Aggregation, 'rate' | 'ratio'>;
 
@@ -261,8 +262,12 @@ export function CustomCardBuilder({ widget, onApply, onClose }: Props) {
   const [dateWindow, setDateWindow] = useState<DateWindow>(initialCustom?.dateWindow ?? 'all_time');
   const [dateFrom, setDateFrom] = useState(initialCustom?.dateFrom ?? '');
   const [dateTo, setDateTo] = useState(initialCustom?.dateTo ?? '');
-  const [comparisonType, setComparisonType] = useState<ComparisonType>(initialCustom?.comparison?.type ?? 'none');
-  const [comparisonTarget, setComparisonTarget] = useState(String(initialCustom?.comparison?.target ?? ''));
+  const [comparisonType, setComparisonType] = useState<ComparisonType>(initialCustom?.comparison?.type === 'previous_period' ? 'previous_period' : 'none');
+  // Older cards kept their target as a comparison, where more was always better.
+  const [target, setTarget] = useState(() => {
+    const old = initialCustom?.comparison;
+    return targetDraft(initial.target ?? (old?.type === 'target' && old.target !== undefined ? { value: old.target, better: 'higher' } : undefined));
+  });
   // Ratio (F3.4): the top is `field` + `filters` measured by `measure`; the bottom is its own metric.
   const [measure, setMeasure] = useState<SimpleAggregation>(initialCustom?.measure ?? 'count');
   const [denField, setDenField] = useState(initialCustom?.denominator?.field ?? 'employee.count');
@@ -495,17 +500,19 @@ export function CustomCardBuilder({ widget, onApply, onClose }: Props) {
       }
     }
     if (comparisonType !== 'none') {
-      config.comparison = {
-        type: comparisonType,
-        ...(comparisonType === 'target' ? { target: Number(comparisonTarget) || 0 } : {}),
-      };
+      config.comparison = { type: comparisonType };
     }
     return config;
   }
 
   function handleApply() {
     const savedVisual = compactVisual(visual);
-    const shared = { ...(ignoreFilters ? { ignoreFilters: true } : {}), ...(savedVisual ? { visual: savedVisual } : {}) };
+    const savedTarget = draftTarget(target);
+    const shared = {
+      ...(ignoreFilters ? { ignoreFilters: true } : {}),
+      ...(savedVisual ? { visual: savedVisual } : {}),
+      ...(savedTarget ? { target: savedTarget } : {}),
+    };
     if (mode === 'preset') {
       onApply({ metricKey, ...shared });
       return;
@@ -889,27 +896,26 @@ export function CustomCardBuilder({ widget, onApply, onClose }: Props) {
                   <option value="previous_period" disabled={!canComparePeriod}>
                     Previous period{canComparePeriod ? '' : ' (requires a date range)'}
                   </option>
-                  <option value="target">Target value</option>
                 </select>
               </label>
-
-              {comparisonType === 'target' && (
-                <label className="block space-y-1.5">
-                  <span className="text-xs font-medium text-neutral-400">Target value</span>
-                  <input
-                    type="number"
-                    value={comparisonTarget}
-                    onChange={(e) => setComparisonTarget(e.target.value)}
-                    className={FIELD_CLASS}
-                  />
-                </label>
-              )}
             </div>
           </div>
           </div>
         )}
 
         <CardAppearance value={visual} breakdown={breakdownKind} splitKind={splitKind} additive={additive} onChange={setVisual} />
+
+        <div className="mt-5 rounded-lg border border-neutral-800 p-3">
+          <TargetField
+            value={target}
+            onChange={setTarget}
+            hint={
+              breakdownKind === 'none'
+                ? 'In the unit the card shows, e.g. 30 for 30 days. Leave empty for no target.'
+                : `The target is for each ${breakdownKind === 'time' ? 'period' : 'group'}, in the unit the card shows. Leave empty for no target.`
+            }
+          />
+        </div>
 
         <label className="mt-5 flex items-start gap-2 rounded-lg border border-neutral-800 p-3">
           <input

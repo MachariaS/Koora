@@ -1,9 +1,9 @@
 'use client';
 
-import { Area, AreaChart, Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { Area, AreaChart, Bar, BarChart, CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import type { MetricResult } from '@koora/analytics';
 import { formatVisualValue, type ResolvedSplit, type ResolvedVisual, type VisualSeries } from '@koora/agent/visual';
-import { KeyboardParts, addsToSelection, chartClick, partOpacity, type ChartSelection, type SelectPart } from '@/components/analytics/chartSelection';
+import { ExplainHint, KeyboardParts, addsToSelection, chartClick, chartMenu, noBrowserMenu, partMenu, partOpacity, type ChartSelection, type SelectPart } from '@/components/analytics/chartSelection';
 import { filterValueLabel } from '@/lib/widgets/query';
 import { CHART_TICK, shortName } from './CustomCardChart';
 
@@ -15,6 +15,8 @@ interface Props extends ChartSelection {
   visual: ResolvedVisual;
   split: ResolvedSplit;
   format: MetricResult['valueFormat'];
+  /** Drawn as a dashed line, except on shares of 100%. */
+  target?: number;
   /** The second breakdown's values the dashboard is filtered to. */
   selectedSeries?: string[];
   onSelectSeries?: SelectPart;
@@ -31,14 +33,14 @@ const percentOf = (value: number, total: number): string => {
   return share > 0 && share < 1 ? '<1%' : `${Math.round(share)}%`;
 };
 
-interface TooltipProps {
+interface TooltipProps extends Pick<ChartSelection, 'onMenu' | 'onExplain'> {
   active?: boolean;
   label?: string | number;
   split: ResolvedSplit;
   format: Props['format'];
 }
 
-function SplitTooltip({ active, label, split, format }: TooltipProps) {
+function SplitTooltip({ active, label, split, format, onMenu, onExplain }: TooltipProps) {
   const row = active ? split.rows.find((r) => r.label === String(label)) : undefined;
   if (!row) return null;
   const lines = split.series.flatMap((s, i) => (row.values[i] === null || (split.additive && row.values[i] === 0) ? [] : [{ s, value: row.values[i]! }]));
@@ -59,12 +61,13 @@ function SplitTooltip({ active, label, split, format }: TooltipProps) {
           </span>
         </p>
       ))}
+      <ExplainHint onMenu={onMenu} onExplain={onExplain} />
     </div>
   );
 }
 
 /** Two breakdowns at once: the first along the axis, the second by colour (D2.2). */
-export function SplitChart({ visual, split, format, selected, onSelect, selectedSeries, onSelectSeries }: Props) {
+export function SplitChart({ visual, split, format, target, selected, onSelect, onMenu, onExplain, selectedSeries, onSelectSeries }: Props) {
   const { chart, isTime } = visual;
   // Enough points to tell the lines apart, without a crowd of them.
   const markerStep = Math.ceil(split.rows.length / 12);
@@ -104,8 +107,15 @@ export function SplitChart({ visual, split, format, selected, onSelect, selected
       {...(full ? { domain: [0, 100], ticks: [0, 50, 100] } : { tickCount: 4 })}
       tickFormatter={(v: unknown) => (full ? `${Number(v)}%` : formatVisualValue(Number(v), format, true))}
     />,
+    ...(target === undefined || full
+      ? []
+      : [<ReferenceLine key="target" y={target} stroke="#d4d4d4" strokeDasharray="4 3" strokeWidth={1.5} ifOverflow="extendDomain" />]),
   ];
-  const tooltip = <SplitTooltip split={split} format={format} />;
+  // On bars a plain click already filters, by the bar or by its colour.
+  const explainOnClick = stacked || chart === 'grouped' ? (onSelectSeries ? undefined : onExplain) : onExplain;
+  const menu = chartMenu(onMenu);
+  const explainClick = { onClick: chartClick(undefined, explainOnClick), onContextMenu: menu, style: explainOnClick ? { cursor: 'pointer' } : undefined };
+  const tooltip = <SplitTooltip split={split} format={format} onMenu={onMenu} onExplain={explainOnClick} />;
 
   return (
     <div className="mt-4 flex min-h-[150px] w-full flex-1 flex-col">
@@ -142,10 +152,10 @@ export function SplitChart({ visual, split, format, selected, onSelect, selected
           );
         })}
       </ul>
-      <div className="min-h-0 flex-1">
+      <div className="min-h-0 flex-1" onContextMenu={noBrowserMenu(onMenu)}>
         <ResponsiveContainer width="100%" height="100%">
           {chart === 'line' ? (
-            <LineChart data={data} margin={margin}>
+            <LineChart data={data} margin={margin} {...explainClick}>
               {frame}
               <Tooltip content={tooltip} cursor={{ stroke: '#525252' }} />
               {split.series.map((s, i) => (
@@ -170,7 +180,7 @@ export function SplitChart({ visual, split, format, selected, onSelect, selected
               ))}
             </LineChart>
           ) : chart === 'stacked_area' ? (
-            <AreaChart data={data} margin={margin}>
+            <AreaChart data={data} margin={margin} {...explainClick}>
               {frame}
               <Tooltip content={tooltip} cursor={{ stroke: '#525252' }} />
               {split.series.map((s, i) => (
@@ -190,7 +200,7 @@ export function SplitChart({ visual, split, format, selected, onSelect, selected
               ))}
             </AreaChart>
           ) : (
-            <BarChart data={data} margin={margin} barGap={2} onClick={chartClick(onSelect)} style={onSelect || onSelectSeries ? { cursor: 'pointer' } : undefined}>
+            <BarChart data={data} margin={margin} barGap={2} onClick={chartClick(onSelect, explainOnClick)} onContextMenu={menu} style={onSelect || onSelectSeries || explainOnClick ? { cursor: 'pointer' } : undefined}>
               {frame}
               <Tooltip content={tooltip} cursor={{ fill: 'rgba(163,163,163,0.08)' }} />
               {split.series.map((s, i) => (
@@ -233,7 +243,7 @@ export function SplitChart({ visual, split, format, selected, onSelect, selected
 }
 
 /** The same two breakdowns as a table, with a total for every row and column (D2.2). */
-export function PivotTable({ split, format, selected, onSelect, selectedSeries, onSelectSeries }: Props) {
+export function PivotTable({ split, format, selected, onSelect, onMenu, selectedSeries, onSelectSeries }: Props) {
   // An average of averages is not a sum, so its last column is not called a total.
   const totalName = split.additive ? 'Total' : 'Overall';
   const show = (v: number | null) => (v === null ? <span className="text-neutral-600">–</span> : formatVisualValue(v, format));
@@ -269,7 +279,7 @@ export function PivotTable({ split, format, selected, onSelect, selectedSeries, 
         </thead>
         <tbody>
           {split.rows.map((r) => (
-            <tr key={r.label} className="text-neutral-300">
+            <tr key={r.label} className="text-neutral-300" onContextMenu={partMenu(onMenu, r.label)}>
               <th scope="row" className={`${left} border-b border-neutral-800 py-1.5 font-normal`}>{header(r.label, selected, onSelect)}</th>
               {r.values.map((v, i) => (
                 <td key={split.series[i]!.label} className="border-b border-neutral-800 px-2 py-1.5 text-right">{show(v)}</td>

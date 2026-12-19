@@ -23,6 +23,8 @@ import type { FilterValues } from '@/components/analytics/FilterBar';
 import { analyticsParams, filterNotes, filterSelection, ignoresFilters, toggleFilter, withFilter } from '@/lib/widgets/query';
 import { partFilterKey, seriesFilterKey, withAllParts } from '@/lib/widgets/parts';
 import { compactVisual, type ChartType } from '@koora/agent/visual';
+import { meetsTarget, readTarget, type Target } from '@koora/agent/target';
+import { TargetBadge } from '@/components/analytics/TargetBadge';
 import type { SelectPart } from '@/components/analytics/chartSelection';
 import { FilterBadges } from '@/components/analytics/FilterBadges';
 
@@ -116,8 +118,13 @@ const KPI_META: Record<string, { title: string; unit?: string; caption: string; 
   'kpi-offer-acceptance': { title: 'Offer Acceptance', unit: '%', caption: 'Offers accepted', icon: ICONS.check },
 };
 
-function KpiWidget({ widgetType, data, loading, notes }: { widgetType: string; data: number; loading: boolean; notes: FilterNote[] }) {
+/** An average or a rate: here 0 nearly always means nothing was measured, so it is not judged. */
+const ZERO_IS_EMPTY = ['kpi-time-to-fill', 'kpi-offer-acceptance'];
+
+function KpiWidget({ widgetType, data, loading, notes, target }: { widgetType: string; data: number | null; loading: boolean; notes: FilterNote[]; target?: Target }) {
   const m = KPI_META[widgetType] ?? { title: widgetType, caption: '', icon: null };
+  const judged = typeof data === 'number' && !(data === 0 && ZERO_IS_EMPTY.includes(widgetType));
+  const unit = m.unit === '%' ? '%' : m.unit ? ` ${m.unit}` : '';
   return (
     <KpiCard
       title={m.title}
@@ -126,6 +133,11 @@ function KpiWidget({ widgetType, data, loading, notes }: { widgetType: string; d
       caption={m.caption}
       icon={m.icon}
       badge={<FilterBadges notes={notes} />}
+      status={
+        target && (
+          <TargetBadge status={judged ? { met: meetsTarget(data, target) } : {}} targetLabel={`${target.value.toLocaleString()}${unit}`} />
+        )
+      }
       loading={loading}
     />
   );
@@ -384,7 +396,7 @@ export function WidgetRenderer({ widget, filters, editMode, layoutId, onConfigur
           </div>
         ) : isKpi ? (
           editMode || readOnly ? (
-            <KpiWidget widgetType={widgetType} data={data as number} loading={firstLoad} notes={notes} />
+            <KpiWidget widgetType={widgetType} data={data as number | null} loading={firstLoad} notes={notes} target={readTarget(config.target)} />
           ) : (
             <button
               type="button"
@@ -392,7 +404,7 @@ export function WidgetRenderer({ widget, filters, editMode, layoutId, onConfigur
               className="block h-full w-full text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-teal-500/60"
               title="See how this number is calculated"
             >
-              <KpiWidget widgetType={widgetType} data={data as number} loading={firstLoad} notes={notes} />
+              <KpiWidget widgetType={widgetType} data={data as number | null} loading={firstLoad} notes={notes} target={readTarget(config.target)} />
             </button>
           )
         ) : widgetType === 'chart-headcount-trend' ? (
@@ -426,9 +438,16 @@ export function WidgetRenderer({ widget, filters, editMode, layoutId, onConfigur
             notes={notes}
             filters={filters}
             visual={visual}
+            target={readTarget(config.target)}
             {...selection}
             selectedSeries={selectedSeries}
             onSelectSeries={selectBy(seriesKey)}
+            pointMenu={interactive}
+            onFilterBy={
+              interactive && onFiltersChange && !ignoresFilters(widgetType, config)
+                ? (k, value) => onFiltersChange(withFilter(filters, k, [value]))
+                : undefined
+            }
             onChartChange={interactive ? changeChart : undefined}
             onShowSource={editMode || readOnly ? undefined : () => setSourceUrl(buildSourceUrl(widgetType, config, filters, customTitle))}
           />

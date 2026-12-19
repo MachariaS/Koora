@@ -36,6 +36,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Privacy policy: Gemini row and AI section updated to describe the redaction.
 
 ### Added
+- Targets (D2.6): give a number card or a custom card a target, such as 30 days to fill. Charts draw
+  it as a dashed line, and the card says whether it is on target, or how many groups are. Ask Koora
+  can set one too.
+- Explain from any point (D3.2): right-click a bar or point on a custom card (or click a month) to
+  see how it changed from the period before and which groups moved it most. Koora works out the
+  numbers and shows them next to the AI's summary; they still appear when the AI is unavailable.
 - Calculated fields (D1.5): write a formula, or describe it and Koora drafts it, then test it on sample
   records before saving. Use the field in cards like any other.
 - Links between datasets (D1.4): match a field in one dataset with a field in another, see how many
@@ -295,6 +301,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - `/api/health` is public; the worker loads `.env` in development.
 
 ### Fixed
+- Counts broken down by period and a second field, such as hires by month and department, are now
+  stacked as chosen instead of falling back to lines.
 - Google Sheets and Airtable syncs now save employment type and status. Both columns could be mapped
   but were never read, so everyone had no employment type and counted as active. Sync the source
   again to fill them in.

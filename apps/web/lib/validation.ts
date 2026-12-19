@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
+import { targetSchema } from '@koora/agent/target';
 import { visualSpecSchema } from '@koora/agent/visual';
 import { filterValuesSchema } from '@/lib/widgets/query';
 
@@ -13,7 +14,7 @@ export const widgetInstanceSchema = z.object({
   w: z.number(),
   h: z.number(),
   // Other options differ by widget type and are read defensively where they are used.
-  config: z.object({ visual: visualSpecSchema.optional() }).passthrough(),
+  config: z.object({ visual: visualSpecSchema.optional(), target: targetSchema.optional() }).passthrough(),
 });
 
 export const layoutConfigSchema = z.object({
@@ -28,6 +29,8 @@ export const insightsRequestSchema = z.object({
   layoutId: z.string().optional(),
   /** "explain" mode: the dashboard filters, so the explanation is about the number on screen. */
   filters: filterValuesSchema.pick({ from: true, to: true, departments: true, filters: true }).optional(),
+  /** "explain" mode: one bar or point of the card, by its label. Without it the whole card is explained. */
+  point: z.string().min(1).max(200).optional(),
   /** "suggest" mode: the user's natural-language metric request. */
   prompt: z.string().trim().min(1).max(500).optional(),
 });

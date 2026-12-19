@@ -111,6 +111,21 @@ describe.skipIf(!hasTestDatabase)('agent tools', () => {
     expect((await add({ widgetType: 'kpi-hires', config: { ignoreFilters: true } })).ignoredOptions).toEqual(['ignoreFilters']);
   });
 
+  it('sets, keeps and removes a target, only where one can be shown', async () => {
+    const ctx = makeCtx(orgId);
+    const add = tool(ctx, 'add_widget');
+    const update = tool(ctx, 'update_widget');
+    const target = { value: 30, better: 'lower' };
+    const kpi = await add({ widgetType: 'kpi-time-to-fill', config: { target } });
+    await update({ widgetId: kpi.widgetId, config: { dateRange: '90d' } });
+    expect(ctx.layout.widgets[0]!.config).toMatchObject({ dateRange: '90d', target });
+    await update({ widgetId: kpi.widgetId, config: { target: null } });
+    expect(ctx.layout.widgets[0]!.config.target).toBeUndefined();
+    const chart = await add({ widgetType: 'chart-headcount-trend', config: { target } });
+    expect(chart.ignoredOptions).toEqual(['target']);
+    await expect(update({ widgetId: kpi.widgetId, config: { target: { value: 30 } } })).rejects.toThrow('Invalid arguments');
+  });
+
   it('restyles a custom card without touching its metric or other settings', async () => {
     const ctx = makeCtx(orgId);
     const add = tool(ctx, 'add_widget');

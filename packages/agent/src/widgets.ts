@@ -1,6 +1,7 @@
 // ── Types ─────────────────────────────────────────────────────────────────────
 
 import type { MetricConfig } from '@koora/analytics';
+import type { Target } from './target';
 import type { VisualSpec } from './visual';
 
 export type WidgetCategory = 'KPI' | 'CHART' | 'TABLE';
@@ -22,6 +23,8 @@ export interface WidgetConfig {
   ignoreFilters?: boolean;
   /** For 'custom-card': how the result is drawn. Left out when nothing differs from the defaults. */
   visual?: VisualSpec;
+  /** For KPI and custom cards: the number to reach (D2.6). With a breakdown it is for each group. */
+  target?: Target;
 }
 
 export type ConfigFieldType = 'select' | 'toggle';

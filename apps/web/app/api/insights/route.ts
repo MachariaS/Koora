@@ -1,7 +1,7 @@
 import { auth } from '@clerk/nextjs/server';
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@koora/db';
-import { canEdit } from '@koora/agent';
+import { canEdit, explainPoint, pointPrompt } from '@koora/agent';
 import { viewerForbidden } from '@/lib/agent/session';
 import { parseBody, insightsRequestSchema } from '@/lib/validation';
 import {
@@ -197,7 +197,7 @@ async function getDeptBreakdown(
 async function handleExplain(
   organisationId: string,
   userId: string,
-  body: { cardId?: string; layoutId?: string; filters?: Pick<FilterValues, 'from' | 'to' | 'departments' | 'filters'> },
+  body: { cardId?: string; layoutId?: string; point?: string; filters?: Pick<FilterValues, 'from' | 'to' | 'departments' | 'filters'> },
 ): Promise<NextResponse> {
   if (!body.cardId) {
     return NextResponse.json({ error: 'cardId is required for "explain" mode.' }, { status: 422 });
@@ -242,6 +242,8 @@ async function handleExplain(
           filters: body.filters.filters,
         }
       : undefined;
+  if (body.point) return handleExplainPoint(organisationId, title, config, body.point, fields, dashboard);
+
   const result = await executeMetric(organisationId, config, fields, undefined, dashboard);
   if (result.error) return NextResponse.json({ error: result.error }, { status: 400 });
 
@@ -276,6 +278,35 @@ async function handleExplain(
     });
   } catch (err) {
     return aiErrorResponse(err, provider?.name ?? 'groq');
+  }
+}
+
+/** One bar or point (D3.2). The numbers are Koora's own, so they are sent back even when the AI cannot word them. */
+async function handleExplainPoint(
+  organisationId: string,
+  title: string,
+  config: MetricConfig,
+  label: string,
+  fields: MetricFieldRegistry,
+  dashboard?: DashboardFilters,
+): Promise<NextResponse> {
+  const answer = await explainPoint(organisationId, config, label, fields, dashboard);
+  if (!answer.ok) return NextResponse.json({ error: answer.error }, { status: 400 });
+  const point = answer.explanation;
+
+  const redactor = await createOrgRedactor(organisationId);
+  const messages: ChatCompletionMessageParam[] = redactor.redactMessages([
+    { role: 'system', content: pointPrompt(title, point) },
+    { role: 'user', content: 'What changed here?' },
+  ]);
+  try {
+    const { client, provider } = getAIClient({ containsCustomerData: true });
+    logPrompt('insights.explain_point', provider.name, messages);
+    const completion = await client.chat.completions.create({ model: provider.defaultModel, max_tokens: 350, messages });
+    return NextResponse.json({ point, explanation: redactor.restore(completion.choices[0]?.message?.content?.trim() ?? '') });
+  } catch (err) {
+    console.error('insights.explain_point', err instanceof Error ? err.message : 'AI request failed');
+    return NextResponse.json({ point, explanation: '' });
   }
 }
 
