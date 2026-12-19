@@ -35,7 +35,8 @@ export function isTooManyConnections(err: unknown): boolean {
   );
 }
 
-const RETRY_DELAYS_MS = [100, 250, 500, 1000, 2000];
+// Together well over the web servers' idle time, so connections they release are seen here.
+const RETRY_DELAYS_MS = [100, 250, 500, 1000, 2000, 4000];
 
 /** Repeats `run` with growing, slightly random waits while the database is full. */
 export async function retryWhenFull<T>(

@@ -11,7 +11,7 @@ const onVercel = Boolean(process.env.VERCEL);
 function createClient(): PrismaClient {
   const datasourceUrl = connectionUrl(process.env.DATABASE_URL, onVercel);
   const client = new PrismaClient({ log: ['warn', 'error'], ...(datasourceUrl ? { datasourceUrl } : {}) });
-  return careForConnections(client, onVercel ? { idleMs: 5000, waitUntil } : {});
+  return careForConnections(client, onVercel ? { idleMs: 1000, waitUntil } : {});
 }
 
 // One client per process, in production too: every extra client opens its own connections.
