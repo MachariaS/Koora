@@ -18,11 +18,17 @@ describe('admin host routing (O5)', () => {
   it('serves the console at the root of the admin host, and nothing else from the app', () => {
     expect(adminRoute('Admin.KooraHR.me', '/', 'admin.koorahr.me')).toBe('rewrite');
     expect(adminRoute('admin.koorahr.me:443', '/organisations', 'admin.koorahr.me')).toBe('rewrite');
-    expect(adminRoute('admin.koorahr.me', '/dashboard', 'admin.koorahr.me')).toBe('rewrite');
     expect(adminRoute('admin.koorahr.me', '/admin/users', 'admin.koorahr.me')).toBe('pass');
     expect(adminRoute('admin.koorahr.me', '/api/admin/announcements', 'admin.koorahr.me')).toBe('pass');
     expect(adminRoute('admin.koorahr.me', '/sign-in/factor-two', 'admin.koorahr.me')).toBe('pass');
     expect(consolePath('/')).toBe('/admin');
-    expect(consolePath('/dashboard')).toBe('/admin/dashboard');
+    expect(consolePath('/organisations')).toBe('/admin/organisations');
+  });
+
+  it('sends staff to the console after signing in on the admin host', () => {
+    expect(adminRoute('admin.koorahr.me', '/dashboard', 'admin.koorahr.me')).toBe('console_home');
+    expect(adminRoute('admin.koorahr.me', '/dashboard/x', 'admin.koorahr.me')).toBe('rewrite');
+    expect(adminRoute('koorahr.me', '/dashboard', 'admin.koorahr.me')).toBe('pass');
+    expect(adminRoute('admin.koorahr.me', '/dashboard', undefined)).toBe('pass');
   });
 });

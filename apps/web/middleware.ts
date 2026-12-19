@@ -23,6 +23,7 @@ export default clerkMiddleware(async (auth, request) => {
   // Staff access itself is checked on every console page and API route.
   const route = adminRoute(request.headers.get('host'), request.nextUrl.pathname, process.env.ADMIN_HOST);
   if (route === 'not_found') return new NextResponse('Not found', { status: 404 });
+  if (route === 'console_home') return NextResponse.redirect(new URL('/', request.url));
   if (!isPublicRoute(request)) {
     await auth.protect();
   }

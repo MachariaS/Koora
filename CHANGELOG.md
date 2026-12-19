@@ -235,6 +235,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - `/api/health` is public; the worker loads `.env` in development.
 
 ### Fixed
+- Signing in on the admin address now opens the console instead of a 404 (O5).
 - Google Sheets sources without an ID column no longer add everyone again on every sync: rows now match existing people by ID, then email, then name (F3.5).
 - Re-importing a file with a column no longer mapped now clears the field it used to fill.
 - The app had no way to sign out; the top bar now has a Sign out button.
