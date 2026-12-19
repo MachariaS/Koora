@@ -1,10 +1,9 @@
 import type { Job } from 'bullmq';
 import Papa from 'papaparse';
 import * as XLSX from 'xlsx';
-import { buildAttributes, employeeMatcherFor, ensureFieldDefinitions, prisma, recordActivation, recordEnumValues, saveEmployeeRow } from '@koora/db';
+import { buildAttributes, employeeMatcherFor, ensureFieldDefinitions, prisma, readEmployeeValues, recordActivation, recordEnumValues, saveEmployeeRow } from '@koora/db';
 import { Prisma } from '@prisma/client';
 import { readImportFile } from '@koora/storage';
-import type { EmploymentType, EmployeeStatus } from '@prisma/client';
 import type { DatasetTarget } from '@koora/db';
 import { processDatasetImport } from './processDatasetImport.js';
 
@@ -22,8 +21,9 @@ interface CanonicalEmployee {
   department?: string;
   jobTitle?: string;
   level?: string;
-  employmentType?: EmploymentType;
-  status?: EmployeeStatus;
+  /** As written in the file; read by readEmployeeValues. */
+  employmentType?: string;
+  status?: string;
   startDate?: Date;
   endDate?: Date;
   location?: string;
@@ -31,41 +31,7 @@ interface CanonicalEmployee {
   managerId?: string;
 }
 
-// ── Enum normalisers ──────────────────────────────────────────────────────────
-
-const EMPLOYMENT_TYPE_MAP: Record<string, EmploymentType> = {
-  full_time: 'FULL_TIME',
-  'full-time': 'FULL_TIME',
-  fulltime: 'FULL_TIME',
-  'full time': 'FULL_TIME',
-  ft: 'FULL_TIME',
-  part_time: 'PART_TIME',
-  'part-time': 'PART_TIME',
-  parttime: 'PART_TIME',
-  'part time': 'PART_TIME',
-  pt: 'PART_TIME',
-  contractor: 'CONTRACTOR',
-  contract: 'CONTRACTOR',
-  intern: 'INTERN',
-  internship: 'INTERN',
-};
-
-const EMPLOYEE_STATUS_MAP: Record<string, EmployeeStatus> = {
-  active: 'ACTIVE',
-  inactive: 'INACTIVE',
-  terminated: 'INACTIVE',
-  'on leave': 'ON_LEAVE',
-  on_leave: 'ON_LEAVE',
-  leave: 'ON_LEAVE',
-};
-
-function toEmploymentType(v: string): EmploymentType | undefined {
-  return EMPLOYMENT_TYPE_MAP[v.toLowerCase().trim()];
-}
-
-function toEmployeeStatus(v: string): EmployeeStatus | undefined {
-  return EMPLOYEE_STATUS_MAP[v.toLowerCase().trim()];
-}
+// ── Value readers ─────────────────────────────────────────────────────────────
 
 function toDate(v: string | number | boolean | null | undefined): Date | undefined {
   if (v == null || v === '') return undefined;
@@ -116,12 +82,8 @@ function mapRow(
       case 'level':          emp.level          = toString(raw); break;
       case 'location':       emp.location       = toString(raw); break;
       case 'externalId':     emp.externalId     = toString(raw); break;
-      case 'employmentType':
-        if (raw != null) emp.employmentType = toEmploymentType(String(raw));
-        break;
-      case 'status':
-        if (raw != null) emp.status = toEmployeeStatus(String(raw));
-        break;
+      case 'employmentType': emp.employmentType = toString(raw); break;
+      case 'status':         emp.status         = toString(raw); break;
       case 'startDate':      emp.startDate = toDate(raw); break;
       case 'endDate':        emp.endDate   = toDate(raw); break;
     }
@@ -221,6 +183,7 @@ export async function processImportProcessor(job: Job<ProcessImportJobData>): Pr
       const attributes = customColumns.length ? buildAttributes(raw, customColumns) : undefined;
       customValues.push(attributes);
 
+      const { employmentType, status, unread } = readEmployeeValues(emp);
       const sharedData = {
         organisationId,
         dataSourceId: dataSource.id,
@@ -231,15 +194,15 @@ export async function processImportProcessor(job: Job<ProcessImportJobData>): Pr
         jobTitle: emp.jobTitle ?? null,
         level: emp.level ?? null,
         location: emp.location ?? null,
-        employmentType: emp.employmentType ?? null,
-        status: emp.status ?? 'ACTIVE',
+        employmentType,
+        status: status ?? ('ACTIVE' as const),
         startDate: emp.startDate ?? null,
         endDate: emp.endDate ?? null,
         // Only touched when the source has custom columns, so older imports keep theirs.
         ...(customColumns.length ? { attributes: attributes ?? Prisma.DbNull } : {}),
       };
 
-      await saveEmployeeRow(prisma, matcher, { ...sharedData, externalId: emp.externalId ?? null });
+      await saveEmployeeRow(prisma, matcher, { ...sharedData, externalId: emp.externalId ?? null }, unread);
 
       rowsProcessed++;
     } catch (err) {

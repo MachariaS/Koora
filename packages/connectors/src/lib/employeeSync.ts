@@ -1,6 +1,7 @@
 import { Prisma, type DataSource, type PrismaClient } from '@prisma/client';
 import { buildAttributes, ensureFieldDefinitions, recordEnumValues } from '@koora/db/src/customFields';
 import { employeeMatcherFor, saveEmployeeRow } from '@koora/db/src/employeeMatch';
+import { readEmployeeValues } from '@koora/db/src/employeeValues';
 import type { SyncResult } from '../types';
 
 export type RawRow = Record<string, string>;
@@ -79,6 +80,10 @@ export async function syncEmployeeRows(
 
       const startDate = get(row, 'startDate');
       const endDate = get(row, 'endDate');
+      const { employmentType, status, unread } = readEmployeeValues({
+        employmentType: get(row, 'employmentType'),
+        status: get(row, 'status'),
+      });
       const sharedData = {
         organisationId: dataSource.organisationId,
         dataSourceId: dataSource.id,
@@ -88,6 +93,8 @@ export async function syncEmployeeRows(
         jobTitle: get(row, 'jobTitle') || null,
         level: get(row, 'level') || null,
         location: get(row, 'location') || null,
+        employmentType,
+        status: status ?? ('ACTIVE' as const),
         startDate: startDate ? new Date(startDate) : null,
         endDate: endDate ? new Date(endDate) : null,
         ...(customColumns.length ? { attributes: attributes ?? Prisma.DbNull } : {}),
@@ -95,7 +102,7 @@ export async function syncEmployeeRows(
 
       const externalId = get(row, 'externalId')?.trim() || options.fallbackExternalId?.(row, i);
 
-      await saveEmployeeRow(prisma, matcher, { ...sharedData, externalId: externalId || null });
+      await saveEmployeeRow(prisma, matcher, { ...sharedData, externalId: externalId || null }, unread);
       rowsSynced++;
     } catch (err) {
       rowsFailed++;

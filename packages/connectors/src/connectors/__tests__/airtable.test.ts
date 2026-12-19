@@ -124,6 +124,14 @@ describe.skipIf(!hasTestDatabase)('airtable sync', () => {
     expect(result.errors[0]).toMatch(/No confirmed column mappings/);
   });
 
+  it('reads employment type and status', async () => {
+    const ds = await source();
+    await confirmMappings(ds.id, { fullName: 'Name', employmentType: 'Type', status: 'State' });
+    stubFetch([[/airtable/, () => jsonResponse({ records: [{ id: 'rec9', fields: { Name: 'Amina Otieno', Type: 'Full Time', State: 'Maternity leave' } }] })]]);
+    await airtableConnector.sync(ds, prisma);
+    expect(await prisma.employee.findFirstOrThrow({ where: { dataSourceId: ds.id } })).toMatchObject({ employmentType: 'FULL_TIME', status: 'ON_LEAVE', metadata: null });
+  });
+
   it('pages through records and upserts employees keyed by record ID', async () => {
     const ds = await source();
     await confirmMappings(ds.id, { fullName: 'Name', email: 'Email', department: 'Team', startDate: 'Start' });

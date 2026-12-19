@@ -23,6 +23,7 @@ export * from './customFields';
 export * from './datasets';
 export * from './dimensions';
 export * from './employeeMatch';
+export * from './employeeValues';
 export * from './organisationDeletion';
 export * from './memberships';
 export * from './audit';

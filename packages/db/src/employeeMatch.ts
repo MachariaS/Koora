@@ -8,6 +8,7 @@
 // updated in place, so its id, manager links and history stay.
 
 import type { Prisma, PrismaClient } from '@prisma/client';
+import { withUnreadValues, type UnreadValues } from './employeeValues';
 
 export interface MatchKeys {
   externalId?: string | null;
@@ -20,6 +21,7 @@ interface Known {
   externalId: string | null;
   email: string | null;
   fullName: string;
+  metadata?: unknown;
 }
 
 const norm = (s: string | null | undefined) => (s ?? '').trim().toLowerCase();
@@ -30,9 +32,11 @@ export class EmployeeMatcher {
   private readonly byEmail = new Map<string, Known[]>();
   private readonly byName = new Map<string, Known[]>();
   private readonly claimed = new Set<string>();
+  private readonly metadata = new Map<string, unknown>();
 
   constructor(people: Known[]) {
     for (const p of people) {
+      if (p.metadata) this.metadata.set(p.id, p.metadata);
       if (p.externalId) this.byExternalId.set(p.externalId, p);
       const email = norm(p.email);
       if (email) this.byEmail.set(email, [...(this.byEmail.get(email) ?? []), p]);
@@ -66,6 +70,16 @@ export class EmployeeMatcher {
     return found.id;
   }
 
+  /** What the matched person's metadata held when the run began. */
+  metadataOf(id: string): unknown {
+    return this.metadata.get(id);
+  }
+
+  /** Remembers metadata this run saved, for a person listed twice. */
+  setMetadata(id: string, metadata: unknown): void {
+    this.metadata.set(id, metadata);
+  }
+
   /** Records a person this run created, so a later row with the same ID updates them. */
   created(id: string, externalId: string | null): void {
     this.claimed.add(id);
@@ -77,28 +91,37 @@ export class EmployeeMatcher {
 export async function employeeMatcherFor(prisma: PrismaClient, dataSourceId: string): Promise<EmployeeMatcher> {
   const people = await prisma.employee.findMany({
     where: { dataSourceId },
-    select: { id: true, externalId: true, email: true, fullName: true },
+    select: { id: true, externalId: true, email: true, fullName: true, metadata: true },
   });
   return new EmployeeMatcher(people);
 }
 
 /**
  * Updates the matched person or creates one. `data` is everything the row
- * sets; the external ID is added when the row has one.
+ * sets; the external ID is added when the row has one. `unread` is the values
+ * of the row that could not be read, kept on the person until a later row can be.
  */
 export async function saveEmployeeRow(
   prisma: PrismaClient,
   matcher: EmployeeMatcher,
   data: Prisma.EmployeeUncheckedCreateInput,
+  unread: UnreadValues = {},
 ): Promise<'created' | 'updated'> {
   const externalId = data.externalId?.trim() || null;
   const id = matcher.match({ externalId, email: data.email, fullName: data.fullName });
-  const row = { ...data, ...(externalId ? { externalId } : { externalId: undefined }) };
+  const metadata = withUnreadValues(id ? matcher.metadataOf(id) : undefined, unread);
+  const row = {
+    ...data,
+    externalId: externalId ?? undefined,
+    ...(metadata ? { metadata: metadata as Prisma.InputJsonValue } : {}),
+  };
   if (id) {
     await prisma.employee.update({ where: { id }, data: row });
+    if (metadata) matcher.setMetadata(id, metadata);
     return 'updated';
   }
   const created = await prisma.employee.create({ data: row, select: { id: true } });
   matcher.created(created.id, externalId);
+  if (metadata) matcher.setMetadata(created.id, metadata);
   return 'created';
 }

@@ -51,7 +51,7 @@ Amina Otieno,amina@example.com,Engineering,Engineer,L3,Nairobi,full-time,Active,
 ,nobody@example.com,Sales,,,,,,,
 Brian Kamau,,Sales,,,,Contract,terminated,2024-02-01,2026-06-30
 Chao Wei,,,,,,  PT ,on leave,not a date,
-Dana Lee,,,,,,freelance,unknown,,
+Dana Lee,,,,,,Zero hours,unknown,,
 `), MAPPING);
 
     await run(importRun.id);
@@ -81,7 +81,11 @@ Dana Lee,,,,,,freelance,unknown,,
     expect(byName['Brian Kamau']!.endDate?.toISOString().slice(0, 10)).toBe('2026-06-30');
     // Unparseable values are left empty rather than failing the row.
     expect(byName['Chao Wei']).toMatchObject({ employmentType: 'PART_TIME', status: 'ON_LEAVE', startDate: null });
-    expect(byName['Dana Lee']).toMatchObject({ employmentType: null, status: 'ACTIVE' });
+    // A value Koora does not know is kept, so Data quality can show it.
+    expect(byName['Dana Lee']).toMatchObject({
+      employmentType: null, status: 'ACTIVE', metadata: { unreadValues: { employmentType: 'Zero hours', status: 'unknown' } },
+    });
+    expect(byName['Amina Otieno']!.metadata).toBeNull();
   });
 
   it('updates employees matched by employee ID on a re-import instead of duplicating them', async () => {

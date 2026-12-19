@@ -51,6 +51,8 @@ describe.skipIf(!hasTestDatabase)('data quality', () => {
     await emp('Has Email', { email: 'a@acme.test' });
     await emp('has email', { email: 'b@acme.test' });
     await emp('Odd Type', { dataSourceId: sheet.id, employmentType: null });
+    await emp('Zero One', { dataSourceId: sheet.id, employmentType: null, metadata: { unreadValues: { employmentType: 'Zero hours' } } });
+    await emp('Zero Two', { dataSourceId: sheet.id, employmentType: null, metadata: { unreadValues: { employmentType: 'zero-hours', status: 'Seconded' } } });
     await emp('Fresh Person', { dataSourceId: fresh.id, employmentType: null });
 
     // An old failure fixed by a later run, and a current one.
@@ -70,7 +72,7 @@ describe.skipIf(!hasTestDatabase)('data quality', () => {
 
   it('finds each kind of issue with a fix and links', async () => {
     const report = await getDataQuality(orgId, now);
-    expect(report.employees).toBe(9);
+    expect(report.employees).toBe(11);
 
     expect(find(report, 'missing_start_date').rows.map((r) => r.label)).toEqual(['No Start']);
 
@@ -79,7 +81,11 @@ describe.skipIf(!hasTestDatabase)('data quality', () => {
     expect(dups.rows.find((r) => r.label === 'Dup A')!.detail).toMatch(/^2 records with this email/);
 
     const unmapped = find(report, 'unmapped_value');
-    expect(unmapped.rows.map((r) => r.label)).toEqual(['HR sheet', 'Odd Type']);
+    // One row per value that could not be read, and one for people with none.
+    expect(unmapped.rows.map((r) => r.label)).toEqual(['HR sheet', '“Zero hours”', '“Seconded”', 'HR sheet']);
+    expect(unmapped.rows[1]!.detail).toMatch(/^Employment type of 2 people in HR sheet\. Koora reads full-time/);
+    expect(unmapped.rows[2]!.detail).toMatch(/^Status of 1 person in HR sheet\./);
+    expect(unmapped.rows[3]!.detail).toMatch(/^1 person without an employment type\./);
     expect(unmapped.rows[0]!.detail).toBe('1 column not mapped yet: Cost centre');
 
     const failed = find(report, 'failed_import_rows');

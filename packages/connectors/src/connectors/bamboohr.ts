@@ -1,6 +1,7 @@
-import { Prisma, type DataSource, type EmployeeStatus, type EmploymentType, type PrismaClient } from '@prisma/client';
+import { Prisma, type DataSource, type PrismaClient } from '@prisma/client';
 import { sensitiveCategoryOf } from '@koora/db/src/customFields';
 import { employeeMatcherFor, saveEmployeeRow } from '@koora/db/src/employeeMatch';
+import { readEmployeeValues } from '@koora/db/src/employeeValues';
 import type { ConnectorAdapter, ConnectionResult, SyncResult } from '../types';
 import { decryptCredentials } from '../lib/credentials';
 
@@ -100,19 +101,6 @@ export function bambooDate(v: string | null | undefined): Date | null {
   return Number.isNaN(d.getTime()) ? null : d;
 }
 
-function mapStatus(v: string | null | undefined): EmployeeStatus {
-  return v?.toLowerCase() === 'inactive' ? 'INACTIVE' : 'ACTIVE';
-}
-
-function mapEmploymentType(v: string | null | undefined): EmploymentType | null {
-  const s = (v ?? '').toLowerCase().replace(/[^a-z]/g, '');
-  if (s.startsWith('fulltime')) return 'FULL_TIME';
-  if (s.startsWith('parttime')) return 'PART_TIME';
-  if (s.includes('contract')) return 'CONTRACTOR';
-  if (s.includes('intern')) return 'INTERN';
-  return null;
-}
-
 export const bamboohrConnector: ConnectorAdapter = {
   async connect(credentials: unknown): Promise<ConnectionResult> {
     const given = credentials as BambooHRCredentials;
@@ -154,6 +142,7 @@ export const bamboohrConnector: ConnectorAdapter = {
         continue;
       }
       try {
+        const { employmentType, status, unread } = readEmployeeValues({ employmentType: p.employmentHistoryStatus, status: p.status });
         await saveEmployeeRow(prisma, matcher, {
           organisationId: dataSource.organisationId,
           dataSourceId: dataSource.id,
@@ -165,9 +154,9 @@ export const bamboohrConnector: ConnectorAdapter = {
           location: text(p.location),
           startDate: bambooDate(p.hireDate),
           endDate: bambooDate(p.terminationDate),
-          status: mapStatus(p.status),
-          employmentType: mapEmploymentType(p.employmentHistoryStatus),
-        });
+          status: status ?? 'ACTIVE',
+          employmentType,
+        }, unread);
         rowsSynced++;
       } catch (err) {
         rowsFailed++;

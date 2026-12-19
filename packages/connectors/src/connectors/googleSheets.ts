@@ -71,10 +71,10 @@ type SheetsClient = ReturnType<typeof google.sheets>;
  * Reads every value on the spreadsheet's first tab, whatever it is named
  * (users rarely keep the default "Sheet1").
  */
-async function readFirstTab(sheets: SheetsClient, spreadsheetId: string): Promise<string[][]> {
+async function readFirstTab(sheets: SheetsClient, spreadsheetId: string): Promise<{ title: string | null; values: string[][] }> {
   const meta = await sheets.spreadsheets.get({
     spreadsheetId,
-    fields: 'sheets.properties.title',
+    fields: 'properties.title,sheets.properties.title',
   });
   const title = meta.data.sheets?.[0]?.properties?.title;
   if (!title) throw new Error('Spreadsheet has no tabs');
@@ -84,7 +84,18 @@ async function readFirstTab(sheets: SheetsClient, spreadsheetId: string): Promis
     // Quote the tab name (escaping ') so names with spaces or symbols parse.
     range: `'${title.replace(/'/g, "''")}'`,
   });
-  return (res.data.values as string[][] | null) ?? [];
+  return { title: meta.data.properties?.title?.trim() || null, values: (res.data.values as string[][] | null) ?? [] };
+}
+
+/**
+ * A new source is named after its spreadsheet ID, which means nothing to a
+ * person. Once the spreadsheet's own title is known it takes that name; a name
+ * someone chose is never changed.
+ */
+async function nameAfterSheet(prisma: PrismaClient, dataSource: DataSource, spreadsheetId: string, title: string | null): Promise<void> {
+  const placeholder = `Google Sheets — ${spreadsheetId}`;
+  if (!title || dataSource.name !== placeholder) return;
+  await prisma.dataSource.updateMany({ where: { id: dataSource.id, name: placeholder }, data: { name: title.slice(0, 120) } });
 }
 
 type RawRow = Record<string, string>;
@@ -158,7 +169,9 @@ export const googleSheetsConnector: ConnectorAdapter = {
 
     let values: string[][];
     try {
-      values = await readFirstTab(sheets, creds.spreadsheetId);
+      const sheet = await readFirstTab(sheets, creds.spreadsheetId);
+      values = sheet.values;
+      await nameAfterSheet(prisma, dataSource, creds.spreadsheetId, sheet.title);
     } catch (err) {
       return {
         rowsSynced: 0,
@@ -193,7 +206,8 @@ export const googleSheetsConnector: ConnectorAdapter = {
     oauth2.setCredentials({ access_token: accessToken });
     const sheets = google.sheets({ version: 'v4', auth: oauth2 });
 
-    const values = await readFirstTab(sheets, creds.spreadsheetId);
+    const { title, values } = await readFirstTab(sheets, creds.spreadsheetId);
+    await nameAfterSheet(defaultPrisma, dataSource, creds.spreadsheetId, title);
 
     const { headers, rows } = sheetToRows(values);
     return { columns: headers, sampleRows: rows.slice(0, 3) };

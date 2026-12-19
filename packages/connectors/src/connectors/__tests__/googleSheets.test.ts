@@ -10,6 +10,7 @@ import { confirmMappings, createSource } from './helpers';
 
 const google = vi.hoisted(() => ({
   tabTitle: "Team's Sheet" as string | undefined,
+  title: 'Sample – Employees',
   values: [] as string[][] | null,
   refresh: { access_token: 'fresh-token', refresh_token: 'rotated-refresh', expiry_date: 9_999_999_999_999 } as Record<string, unknown>,
   refreshError: null as Error | null,
@@ -35,7 +36,7 @@ vi.mock('googleapis', () => {
       async get(params: { fields?: string }) {
         if (google.getError) throw google.getError;
         if (params.fields) {
-          return { data: { sheets: google.tabTitle ? [{ properties: { title: google.tabTitle } }] : [] } };
+          return { data: { properties: { title: google.title }, sheets: google.tabTitle ? [{ properties: { title: google.tabTitle } }] : [] } };
         }
         return { status: google.getStatus, data: {} };
       },
@@ -178,6 +179,46 @@ describe.skipIf(!hasTestDatabase)('google sheets sync', () => {
       ['Chao Wei', 'Finance'],
     ]);
     expect(after.slice(0, 2).map((e) => e.id)).toEqual(before.map((e) => e.id));
+  });
+
+  it('reads employment type and status in any spelling, and keeps what it cannot read until it can', async () => {
+    const ds = await source(validCreds());
+    await confirmMappings(ds.id, { employmentType: 'Employment Type', status: 'Status' });
+    const sheet = (last: [string, string]) => [
+      ['Full Name', 'Employment Type', 'Status'],
+      ['A', 'Full-time', 'Active'],
+      ['B', 'PART TIME', 'On Leave'],
+      ['C', 'Contract', 'Terminated'],
+      ['D', 'Intern', ''],
+      ['E', ...last],
+    ];
+    const people = async () =>
+      (await prisma.employee.findMany({ where: { dataSourceId: ds.id }, orderBy: { fullName: 'asc' } })).map((e) => [e.employmentType, e.status, e.metadata]);
+
+    google.values = sheet(['Zero hours', 'Seconded']);
+    expect((await googleSheetsConnector.sync(ds, prisma)).rowsSynced).toBe(5);
+    expect(await people()).toEqual([
+      ['FULL_TIME', 'ACTIVE', null],
+      ['PART_TIME', 'ON_LEAVE', null],
+      ['CONTRACTOR', 'INACTIVE', null],
+      ['INTERN', 'ACTIVE', null],
+      [null, 'ACTIVE', { unreadValues: { employmentType: 'Zero hours', status: 'Seconded' } }],
+    ]);
+
+    google.values = sheet(['part_time', 'active']);
+    await googleSheetsConnector.sync(ds, prisma);
+    expect((await people())[4]).toEqual(['PART_TIME', 'ACTIVE', {}]);
+  });
+
+  it('takes the name of the spreadsheet, but never replaces a name someone chose', async () => {
+    const nameAfterSync = async (name: string) => {
+      const ds = await source(validCreds());
+      const named = await prisma.dataSource.update({ where: { id: ds.id }, data: { name } });
+      await googleSheetsConnector.sync(named, prisma);
+      return (await prisma.dataSource.findUniqueOrThrow({ where: { id: ds.id } })).name;
+    };
+    expect(await nameAfterSync('Google Sheets — sheet_123')).toBe('Sample – Employees');
+    expect(await nameAfterSync('Our people')).toBe('Our people');
   });
 
   it('records a row the database rejects and keeps going', async () => {

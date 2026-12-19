@@ -1,4 +1,4 @@
-import { prisma } from '@koora/db';
+import { dimensionValueKey, prisma, READ_FIELDS, unreadValuesOf, type ReadField } from '@koora/db';
 
 // ── Data quality (F2.8) ──────────────────────────────────────────────────────
 // Problems in an organisation's data that make its numbers wrong: people with
@@ -49,6 +49,7 @@ interface EmployeeRow {
   email: string | null;
   startDate: Date | null;
   employmentType: string | null;
+  metadata: unknown;
   dataSourceId: string | null;
 }
 
@@ -106,7 +107,14 @@ function duplicates(employees: EmployeeRow[], sources: Map<string, { name: strin
   );
 }
 
-/** Values the import could not map: columns nobody mapped, and employment types it could not read. */
+const FIELD_LABELS: Record<ReadField, string> = { employmentType: 'Employment type', status: 'Status' };
+const KNOWN_VALUES: Record<ReadField, string> = {
+  employmentType: 'Koora reads full-time, part-time, contractor and intern, in any spelling',
+  status: 'Koora reads active, inactive and on leave, so they count as active for now',
+};
+const peopleCount = (n: number) => `${n} ${n === 1 ? 'person' : 'people'}`;
+
+/** Values the import could not map: columns nobody mapped, and employment types and statuses it could not read. */
 function unmapped(
   employees: EmployeeRow[],
   sources: Map<string, { name: string; kind: string; mappings: Array<{ sourceField: string; canonicalField: string; confirmedByUser: boolean }> }>,
@@ -126,24 +134,45 @@ function unmapped(
       });
     }
   }
-  const mapsType = new Set(
-    [...sources].filter(([, s]) => s.mappings.some((m) => m.canonicalField === 'employmentType')).map(([id]) => id),
-  );
+  // One row per value, not per person: one fix at the source covers everyone who has it.
+  const unread = new Map<string, { sourceId: string | null; field: ReadField; value: string; people: number }>();
+  const blankTypes = new Map<string, number>();
   for (const e of employees) {
-    if (!e.employmentType && e.dataSourceId && mapsType.has(e.dataSourceId)) {
-      rows.push({
-        id: e.id,
-        label: e.fullName,
-        detail: `Employment type in ${sourceName(sources, e.dataSourceId)} is not one Koora knows (full-time, part-time, contractor, intern)`,
-        link: null,
-      });
+    const values = unreadValuesOf(e.metadata);
+    for (const field of READ_FIELDS) {
+      const value = values[field];
+      if (!value) continue;
+      const key = `${e.dataSourceId}:${field}:${dimensionValueKey(value) || value}`;
+      const seen = unread.get(key);
+      if (seen) seen.people++;
+      else unread.set(key, { sourceId: e.dataSourceId, field, value, people: 1 });
     }
+    const source = e.dataSourceId ? sources.get(e.dataSourceId) : undefined;
+    if (!e.employmentType && !values.employmentType && source?.mappings.some((m) => m.confirmedByUser && m.canonicalField === 'employmentType')) {
+      blankTypes.set(e.dataSourceId!, (blankTypes.get(e.dataSourceId!) ?? 0) + 1);
+    }
+  }
+  for (const [key, u] of [...unread].sort(([, a], [, b]) => b.people - a.people)) {
+    rows.push({
+      id: key,
+      label: `“${u.value}”`,
+      detail: `${FIELD_LABELS[u.field]} of ${peopleCount(u.people)} in ${sourceName(sources, u.sourceId)}. ${KNOWN_VALUES[u.field]}`,
+      link: null,
+    });
+  }
+  for (const [id, people] of blankTypes) {
+    rows.push({
+      id: `${id}:employmentType:blank`,
+      label: sourceName(sources, id),
+      detail: `${peopleCount(people)} without an employment type. If the source has one, sync it again; if not, fill it in there`,
+      link: '/data-sources',
+    });
   }
   return issue(
     'unmapped_value',
     'Unmapped values',
     'Columns that are not mapped are not imported, and values Koora cannot read are left empty, so breakdowns by them are incomplete.',
-    'Map the open columns on the data sources page, and use one of the listed values for employment type at the source.',
+    'Map the open columns on the data sources page. For a value Koora cannot read, change it at the source to one it knows, then sync or import again.',
     rows,
   );
 }
@@ -221,7 +250,7 @@ export async function getDataQuality(organisationId: string, now: Date = new Dat
   const [employees, sourceRows] = await Promise.all([
     prisma.employee.findMany({
       where: { organisationId },
-      select: { id: true, fullName: true, email: true, startDate: true, employmentType: true, dataSourceId: true },
+      select: { id: true, fullName: true, email: true, startDate: true, employmentType: true, metadata: true, dataSourceId: true },
       orderBy: { fullName: 'asc' },
     }),
     prisma.dataSource.findMany({

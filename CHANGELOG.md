@@ -267,6 +267,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - `/api/health` is public; the worker loads `.env` in development.
 
 ### Fixed
+- Google Sheets and Airtable syncs now save employment type and status. Both columns could be mapped
+  but were never read, so everyone had no employment type and counted as active. Sync the source
+  again to fill them in.
+- Employment type and status are read the same way from every source, ignoring case, spaces, hyphens
+  and underscores, with common other names (FT, Permanent, Contract, Freelance, Terminated, Maternity
+  leave). A value Koora does not know is kept and shown on Data quality, once per value with the
+  number of people, instead of a line per person that did not say what the value was.
+- A Google Sheets source is named after its spreadsheet instead of the spreadsheet's ID. A name
+  someone chose is kept.
 - Pages no longer fail at random with "Something went wrong" when the database runs out of
   connections: web servers hold fewer of them, give them back when idle, and wait and retry when
   the database is full.
