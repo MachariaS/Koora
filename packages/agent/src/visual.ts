@@ -12,6 +12,7 @@ export const VISUAL_SORTS = ['largest', 'smallest', 'name'] as const;
 export const VISUAL_COLORS = ['teal', 'blue', 'amber'] as const;
 
 export const MAX_VISUAL_LIMIT = 50;
+export const MAX_FORECAST = 12;
 const DEFAULT_CATEGORIES = 6;
 const DEFAULT_PERIODS = 24;
 /** A donut or share bar names this many groups; the rest become one "Other" part. */
@@ -36,6 +37,14 @@ export const visualSpecSchema = z.object({
   color: z.enum(VISUAL_COLORS).optional(),
   showTotal: z.boolean().optional().describe('false hides the big number above the chart'),
   showValues: z.boolean().optional().describe('Write the value beside each mark; on by default for bars only'),
+  insights: z.boolean().optional().describe('false hides the marks on unusual periods, trend breaks and new highs or lows. Only for a breakdown by period'),
+  forecast: z
+    .number()
+    .int()
+    .min(1)
+    .max(MAX_FORECAST)
+    .optional()
+    .describe('How many periods ahead to draw a forecast with its likely range, e.g. 3. Only for column, line and area charts of one breakdown by period; needs about 9 complete periods'),
 });
 export type VisualSpec = z.infer<typeof visualSpecSchema>;
 
@@ -133,7 +142,7 @@ export const PRESETS_WITH_BREAKDOWN: readonly string[] = ['headcount-by-level'];
 export function compactVisual(raw: unknown): VisualSpec | undefined {
   const parsed = visualSpecSchema.safeParse(raw ?? {});
   if (!parsed.success) return undefined;
-  const { chart, sort, limit, color, showTotal, showValues } = parsed.data;
+  const { chart, sort, limit, color, showTotal, showValues, insights, forecast } = parsed.data;
   const spec: VisualSpec = {
     ...(chart && chart !== 'auto' ? { chart } : {}),
     ...(sort && sort !== 'largest' ? { sort } : {}),
@@ -141,6 +150,8 @@ export function compactVisual(raw: unknown): VisualSpec | undefined {
     ...(color && color !== 'teal' ? { color } : {}),
     ...(showTotal === false ? { showTotal } : {}),
     ...(showValues !== undefined ? { showValues } : {}),
+    ...(insights === false ? { insights } : {}),
+    ...(forecast !== undefined ? { forecast } : {}),
   };
   return Object.keys(spec).length ? spec : undefined;
 }

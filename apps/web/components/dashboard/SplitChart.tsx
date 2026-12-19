@@ -3,6 +3,8 @@
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import type { MetricResult } from '@koora/analytics';
 import { formatVisualValue, type ResolvedSplit, type ResolvedVisual, type VisualSeries } from '@koora/agent/visual';
+import type { ChartMark } from '@koora/agent/chart-insights';
+import { MARK_ROOM, MarkNote, markDots } from '@/components/analytics/ChartMarks';
 import { ExplainHint, KeyboardParts, addsToSelection, chartClick, chartMenu, noBrowserMenu, partMenu, partOpacity, type ChartSelection, type SelectPart } from '@/components/analytics/chartSelection';
 import { filterValueLabel } from '@/lib/widgets/query';
 import { CHART_TICK, shortName } from './CustomCardChart';
@@ -17,6 +19,8 @@ interface Props extends ChartSelection {
   format: MetricResult['valueFormat'];
   /** Drawn as a dashed line, except on shares of 100%. */
   target?: number;
+  /** Periods whose total stands out, marked above a stack. */
+  marks?: ChartMark[];
   /** The second breakdown's values the dashboard is filtered to. */
   selectedSeries?: string[];
   onSelectSeries?: SelectPart;
@@ -38,9 +42,10 @@ interface TooltipProps extends Pick<ChartSelection, 'onMenu' | 'onExplain'> {
   label?: string | number;
   split: ResolvedSplit;
   format: Props['format'];
+  marks: ChartMark[];
 }
 
-function SplitTooltip({ active, label, split, format, onMenu, onExplain }: TooltipProps) {
+function SplitTooltip({ active, label, split, format, marks, onMenu, onExplain }: TooltipProps) {
   const row = active ? split.rows.find((r) => r.label === String(label)) : undefined;
   if (!row) return null;
   const lines = split.series.flatMap((s, i) => (row.values[i] === null || (split.additive && row.values[i] === 0) ? [] : [{ s, value: row.values[i]! }]));
@@ -61,13 +66,14 @@ function SplitTooltip({ active, label, split, format, onMenu, onExplain }: Toolt
           </span>
         </p>
       ))}
+      <MarkNote mark={marks.find((m) => m.label === row.label)} />
       <ExplainHint onMenu={onMenu} onExplain={onExplain} />
     </div>
   );
 }
 
 /** Two breakdowns at once: the first along the axis, the second by colour (D2.2). */
-export function SplitChart({ visual, split, format, target, selected, onSelect, onMenu, onExplain, selectedSeries, onSelectSeries }: Props) {
+export function SplitChart({ visual, split, format, target, marks = [], selected, onSelect, onMenu, onExplain, selectedSeries, onSelectSeries }: Props) {
   const { chart, isTime } = visual;
   // Enough points to tell the lines apart, without a crowd of them.
   const markerStep = Math.ceil(split.rows.length / 12);
@@ -81,7 +87,7 @@ export function SplitChart({ visual, split, format, target, selected, onSelect, 
     ...Object.fromEntries(r.values.map((v, i) => [`s${i}`, full && v !== null ? (r.total ? (v / r.total) * 100 : 0) : v])),
   }));
   const slant = !isTime && data.length > 3;
-  const margin = { top: 4, right: 4, bottom: 0, left: -8 };
+  const margin = { top: 4 + (marks.length ? MARK_ROOM : 0), right: marks.length ? 8 : 4, bottom: 0, left: -8 };
   const pickSeries = (s: VisualSeries, e: unknown) => {
     if (clickable(s)) onSelectSeries?.(s.label, addsToSelection(e as MouseEvent));
   };
@@ -115,7 +121,7 @@ export function SplitChart({ visual, split, format, target, selected, onSelect, 
   const explainOnClick = stacked || chart === 'grouped' ? (onSelectSeries ? undefined : onExplain) : onExplain;
   const menu = chartMenu(onMenu);
   const explainClick = { onClick: chartClick(undefined, explainOnClick), onContextMenu: menu, style: explainOnClick ? { cursor: 'pointer' } : undefined };
-  const tooltip = <SplitTooltip split={split} format={format} onMenu={onMenu} onExplain={explainOnClick} />;
+  const tooltip = <SplitTooltip split={split} format={format} marks={marks} onMenu={onMenu} onExplain={explainOnClick} />;
 
   return (
     <div className="mt-4 flex min-h-[150px] w-full flex-1 flex-col">
@@ -198,6 +204,7 @@ export function SplitChart({ visual, split, format, target, selected, onSelect, 
                   activeDot={false}
                 />
               ))}
+              {markDots(marks)}
             </AreaChart>
           ) : (
             <BarChart data={data} margin={margin} barGap={2} onClick={chartClick(onSelect, explainOnClick)} onContextMenu={menu} style={onSelect || onSelectSeries || explainOnClick ? { cursor: 'pointer' } : undefined}>
@@ -233,6 +240,7 @@ export function SplitChart({ visual, split, format, target, selected, onSelect, 
                   }}
                 />
               ))}
+              {markDots(marks)}
             </BarChart>
           )}
         </ResponsiveContainer>

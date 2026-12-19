@@ -36,6 +36,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Privacy policy: Gemini row and AI section updated to describe the redaction.
 
 ### Added
+- Insights on the chart (D3.3): custom cards that group by period mark unusual values, changes of
+  level, and new highs and lows, with a one-line note on hover. Months that are not over yet are
+  never judged. Turn the marks off under Appearance.
+- Forecast (D3.3): show the next 1, 3, 6 or 12 periods as a dashed line with a likely range, on
+  column, line and area charts. Short histories say how many periods are still needed.
 - Targets (D2.6): give a number card or a custom card a target, such as 30 days to fill. Charts draw
   it as a dashed line, and the card says whether it is on target, or how many groups are. Ask Koora
   can set one too.

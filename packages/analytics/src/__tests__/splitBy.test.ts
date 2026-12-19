@@ -85,6 +85,7 @@ describe.skipIf(!hasTestDatabase)('second breakdown and date levels (D2.1)', () 
   it('groups a date by the chosen level and shows empty periods as zero', async () => {
     const r = await run({ field: 'employee.count', aggregation: 'count', groupBy: 'employee.startDate', dateLevel: 'month' });
     expect(r.breakdownKind).toBe('time');
+    expect(r.periods!.grain).toBe('month');
     expect(r.breakdown!.length).toBeGreaterThanOrEqual(13);
     expect(r.breakdown!.some((b) => b.value === 0)).toBe(true);
     expect(r.breakdown!.reduce((sum, b) => sum + b.value, 0)).toBe(6);

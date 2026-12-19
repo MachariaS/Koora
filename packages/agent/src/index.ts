@@ -1,6 +1,7 @@
 export * from './widgets';
 export * from './visual';
 export * from './target';
+export * from './chartInsights';
 export * from './layout';
 export * from './tools';
 export * from './agent';

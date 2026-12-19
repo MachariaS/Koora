@@ -481,6 +481,11 @@ export interface MetricResult {
   breakdown?: Array<{ label: string; value: number }>;
   /** "time" when the breakdown is by period, oldest first (F3.2). */
   breakdownKind?: 'time';
+  /**
+   * Set with breakdownKind: the size of each period, and the labels of those
+   * not complete: not over yet, or cut short by the metric's dates.
+   */
+  periods?: { grain: DatasetGrain; incomplete: string[] };
   /** Set when the breakdown's values are parts that add up to a whole, so shares of it mean something. */
   additive?: true;
   /** Set when the total is on the same scale as each breakdown value, as an average or a rate is. */
@@ -1481,6 +1486,7 @@ async function runRatio(
     valueFormat: config.percent ? 'percent' : 'number',
     ...(breakdown ? { breakdown } : {}),
     ...(breakdown && den.breakdownKind ? { breakdownKind: den.breakdownKind } : {}),
+    ...(breakdown && den.periods ? { periods: den.periods } : {}),
     ...(split ? { split } : {}),
     ...(comparison ? { comparison } : {}),
   };
@@ -1613,6 +1619,31 @@ export function periodsBetween(first: Date, last: Date, grain: DatasetGrain): st
     if (label >= end) break;
   }
   return labels;
+}
+
+/**
+ * The periods whose value covers only part of them, so a half-finished month is
+ * never read as a fall. `range` is the metric's dates, when they are on the same
+ * field as the breakdown.
+ */
+export function incompletePeriods(
+  labels: string[],
+  grain: DatasetGrain,
+  range: { start: Date; end: Date } | null,
+  now: Date = new Date(),
+): string[] {
+  const current = periodLabel(now, grain);
+  const shared = (a: Date, b: Date) => (periodLabel(a, grain) === periodLabel(b, grain) ? periodLabel(a, grain) : undefined);
+  const cut = new Set(
+    range
+      ? [
+          shared(range.start, new Date(range.start.getTime() - 1)),
+          // The last day counts in full: most dates carry no time.
+          shared(range.end, new Date(range.end.getTime() + 86_400_000)),
+        ]
+      : [],
+  );
+  return labels.filter((l) => l >= current || cut.has(l));
 }
 
 async function runAttributeMetric(
@@ -1765,7 +1796,15 @@ async function runAttributeMetric(
       ? { noData: true as const }
       : {}),
     ...(breakdown ? { breakdown } : {}),
-    ...(breakdown && groupGrain ? { breakdownKind: 'time' as const } : {}),
+    ...(breakdown && groupGrain
+      ? {
+          breakdownKind: 'time' as const,
+          periods: {
+            grain: groupGrain,
+            incomplete: incompletePeriods(breakdown.map((b) => b.label), groupGrain, config.dateField === config.groupBy ? range : null),
+          },
+        }
+      : {}),
     ...(split ? { split } : {}),
     ...(comparison ? { comparison } : {}),
   };

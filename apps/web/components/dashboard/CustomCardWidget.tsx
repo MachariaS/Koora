@@ -5,6 +5,8 @@ import type { FilterNote, MetricResult } from '@koora/analytics';
 import { FilterBadges } from '@/components/analytics/FilterBadges';
 import type { FilterValues } from '@/lib/widgets/query';
 import { chartsFor, formatVisualValue, resolveVisual, type ChartType, type VisualSpec } from '@koora/agent/visual';
+import { insightsFor } from '@koora/agent/chart-insights';
+import { MarkList, MarkSign } from '@/components/analytics/ChartMarks';
 import { targetStatus, type Target } from '@koora/agent/target';
 import { TargetBadge } from '@/components/analytics/TargetBadge';
 import { addsToSelection, partMenu, partOpacity, type ChartSelection, type SelectPart } from '@/components/analytics/chartSelection';
@@ -110,6 +112,8 @@ export function CustomCardWidget({ title, data, loading = false, cardId, layoutI
   const allNotes = [...notes, ...(data.filterNotes ?? [])];
   const visual = resolveVisual(visualSpec, data);
   const { points, colors } = visual;
+  const insights = insightsFor(visualSpec, visual, data);
+  const markOf = new Map(insights.marks.map((m) => [m.label, m]));
   const maxValue = Math.max(0, target?.value ?? 0, ...points.map((p) => p.value));
   // Side by side, every column or line is a mark of its own, so each is judged.
   const marks =
@@ -198,10 +202,10 @@ export function CustomCardWidget({ title, data, loading = false, cardId, layoutI
         (visual.chart === 'pivot' ? (
           <PivotTable {...pointActions} visual={visual} split={visual.split} format={data.valueFormat} selected={selected} onSelect={onSelect} selectedSeries={selectedSeries} onSelectSeries={onSelectSeries} />
         ) : (
-          <SplitChart {...pointActions} visual={visual} split={visual.split} format={data.valueFormat} target={target?.value} selected={selected} onSelect={onSelect} selectedSeries={selectedSeries} onSelectSeries={onSelectSeries} />
+          <SplitChart {...pointActions} marks={insights.marks} visual={visual} split={visual.split} format={data.valueFormat} target={target?.value} selected={selected} onSelect={onSelect} selectedSeries={selectedSeries} onSelectSeries={onSelectSeries} />
         ))}
       {!visual.split && (visual.chart === 'column' || visual.chart === 'line' || visual.chart === 'area') && (
-        <CustomCardChart {...pointActions} visual={visual} format={data.valueFormat} target={target?.value} selected={selected} onSelect={onSelect} />
+        <CustomCardChart {...pointActions} insights={insights} visual={visual} format={data.valueFormat} target={target?.value} selected={selected} onSelect={onSelect} />
       )}
       {(visual.chart === 'donut' || visual.chart === 'share') && (
         <PartsChart {...pointActions} visual={visual} format={data.valueFormat} selected={selected} onSelect={onSelect} />
@@ -222,7 +226,7 @@ export function CustomCardWidget({ title, data, loading = false, cardId, layoutI
               className="flex w-full items-center gap-2 rounded text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500/60 enabled:hover:bg-white/[0.04]"
             >
               <span className="w-20 shrink-0 truncate text-xs text-neutral-400" title={filterValueLabel(b.label)}>{filterValueLabel(b.label)}</span>
-              <div className="relative flex-1" title={`${formatVisualValue(b.value, data.valueFormat)}${onMenu ? ` (${onSelect ? 'right-click' : 'click'} to explain)` : ''}`}>
+              <div className="relative flex-1" title={`${formatVisualValue(b.value, data.valueFormat)}${onMenu ? ` (${onSelect ? 'right-click' : 'click'} to explain)` : ''}${markOf.has(b.label) ? `\n${markOf.get(b.label)!.note}` : ''}`}>
                 <div className="h-2 overflow-hidden rounded-full bg-neutral-800">
                   <div
                     className="h-full rounded-full"
@@ -242,6 +246,12 @@ export function CustomCardWidget({ title, data, loading = false, cardId, layoutI
                   />
                 )}
               </div>
+              {markOf.size > 0 && (
+                // Kept in every row, so all the bars stay on one scale.
+                <span className="w-3.5 shrink-0" title={markOf.get(b.label)?.note}>
+                  {markOf.has(b.label) && <MarkSign kind={markOf.get(b.label)!.kind} />}
+                </span>
+              )}
               {visual.showValues && (
                 <span className="shrink-0 text-right text-xs tabular-nums text-neutral-400" style={{ width: valueWidth }}>
                   {valueLabels[i]}
@@ -252,6 +262,10 @@ export function CustomCardWidget({ title, data, loading = false, cardId, layoutI
         </div>
       )}
 
+      {insights.forecast && (
+        <p className="mt-2 shrink-0 text-[11px] text-neutral-500">{insights.forecast.ok ? insights.forecast.note : insights.forecast.reason}</p>
+      )}
+      <MarkList marks={insights.marks} />
       {visual.leftOut && <p className="mt-2 shrink-0 text-[11px] text-neutral-500">{visual.leftOut}</p>}
 
       {explanation && (

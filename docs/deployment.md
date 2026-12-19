@@ -355,6 +355,7 @@ settings a report stays approved and its page says it was not sent.
 
 ## Things to know
 
+- **Chart marks and forecasts (D3.3)** need no migration, settings or jobs. The worker shares the changed packages, so deploy it along with the web app.
 - **Targets and point explanations (D2.6, D3.2)** need no migration, settings or jobs. The worker shares the changed packages, so deploy it along with the web app.
 - **Calculated fields and dataset links (D1.5, D1.4)** need migrations `20261220090000_calculated_fields` and `20261220100000_dataset_links` (applied by the worker's release step, so deploy the worker before the web app). No settings or jobs.
 - **Heroku Postgres credentials can rotate** during Heroku maintenance. Heroku updates its own `DATABASE_URL` automatically, but **Vercel's copy does not update**. If the web app suddenly can't reach the database, copy the new URL into Vercel and redeploy.

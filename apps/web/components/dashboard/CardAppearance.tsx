@@ -1,6 +1,7 @@
 'use client';
 
-import { CHART_TYPES, MAX_VISUAL_LIMIT, VISUAL_COLORS, VISUAL_RAMPS, chartUnavailable, recommendedChart, usesSplit, type ChartType, type VisualSpec } from '@koora/agent/visual';
+import { CHART_TYPES, MAX_FORECAST, MAX_VISUAL_LIMIT, VISUAL_COLORS, VISUAL_RAMPS, chartUnavailable, recommendedChart, usesSplit, type ChartType, type VisualSpec } from '@koora/agent/visual';
+import { canForecast, canMark } from '@koora/agent/chart-insights';
 
 interface Props {
   value: VisualSpec;
@@ -45,6 +46,7 @@ export function CardAppearance({ value, breakdown, splitKind = 'none', additive,
   const isParts = drawn === 'donut' || drawn === 'share';
   const isBar = drawn === 'bar' || isParts;
   const showValues = value.showValues ?? isBar;
+  const isTime = breakdown === 'time';
 
   return (
     <fieldset className="mt-5 space-y-3 rounded-lg border border-neutral-800 p-3">
@@ -124,6 +126,22 @@ export function CardAppearance({ value, breakdown, splitKind = 'none', additive,
                 </label>
               </div>}
 
+              {isTime && canForecast(drawn, isSplit) && (
+                <label className="block space-y-1.5">
+                  <span className="text-xs font-medium text-neutral-400">Forecast</span>
+                  <select
+                    value={value.forecast ?? 0}
+                    onChange={(e) => set({ forecast: Number(e.target.value) || undefined })}
+                    className={SELECT_CLASS}
+                  >
+                    <option value={0}>None</option>
+                    {[...new Set([1, 3, 6, MAX_FORECAST, ...(value.forecast ? [value.forecast] : [])])].sort((a, b) => a - b).map((n) => (
+                      <option key={n} value={n}>{n === 1 ? 'Next period' : `Next ${n} periods`}</option>
+                    ))}
+                  </select>
+                </label>
+              )}
+
               {!isParts && !isSplit && <div role="group" aria-label="Colour" className="flex items-center gap-2">
                 <span className="text-xs font-medium text-neutral-400">Colour</span>
                 {VISUAL_COLORS.map((c) => (
@@ -162,6 +180,17 @@ export function CardAppearance({ value, breakdown, splitKind = 'none', additive,
                   />
                   Show values on the chart
                 </label>}
+                {isTime && canMark(drawn, isSplit) && (
+                  <label className="flex items-center gap-2" title="Unusual periods, trend breaks and new highs or lows, each with its reason on hover">
+                    <input
+                      type="checkbox"
+                      checked={value.insights !== false}
+                      onChange={(e) => set({ insights: e.target.checked ? undefined : false })}
+                      className="accent-teal-500"
+                    />
+                    Mark what stands out
+                  </label>
+                )}
               </div>
             </>
           )}
