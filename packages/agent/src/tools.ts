@@ -18,7 +18,7 @@ import {
 } from '@koora/analytics';
 import type { LoopTool } from '@platform/ai';
 import { toJsonSchema } from './jsonSchema';
-import { compactVisual, visualSpecSchema } from './visual';
+import { chartUnavailableFor, compactVisual, usesSplit, visualSpecSchema } from './visual';
 import { WIDGET_REGISTRY, type LayoutConfig, type WidgetConfig, type WidgetInstance } from './widgets';
 import { defaultSize, findSlot, reflow, widgetLabel, type ChangeItem, GRID_COLUMNS } from './layout';
 import { explainTools } from './explain';
@@ -130,8 +130,11 @@ export async function buildWidgetConfig(
       const check = await executeMetric(ctx.organisationId, input.metricConfig);
       if (check.error) throw new Error(`Metric is not valid: ${check.error}`);
       const chart = config.visual?.chart;
-      if (chart && chart !== 'number' && !check.breakdown) ignored.push('visual.chart (needs a groupBy or dimension)');
-      else if (chart === 'line' && check.breakdownKind !== 'time') ignored.push('visual.chart line (needs a breakdown by period; bars are drawn)');
+      const problem = chart && chartUnavailableFor(chart, check);
+      if (problem) ignored.push(`visual.chart ${chart} (${problem}; the recommended chart is drawn)`);
+      else if (chart && chart !== 'auto' && chart !== 'number' && check.split && !usesSplit(chart, { columns: check.split.kind ?? 'group' })) {
+        ignored.push(`splitBy (${chart} shows only the first breakdown; use stacked, grouped or pivot)`);
+      }
       config.metricConfig = metricConfigSchema.parse(input.metricConfig);
       config.title = input.title ?? 'Custom metric';
     } else if (input.metricKey) {
@@ -218,7 +221,7 @@ export function buildTools(ctx: AgentContext): LoopTool[] {
 
     defineTool(
       'describe_fields',
-      'Describes the fields a custom metric can measure, filter, group and date by. Use before building a metricConfig. A field with sharedDimension can be broken down with metricConfig.dimension, which also joins a ratio across two datasets.',
+      'Describes the fields a custom metric can measure, filter, group and date by. Use before building a metricConfig. A field with sharedDimension can be broken down with metricConfig.dimension, which also joins a ratio across two datasets. splitBy adds a second breakdown by another groupable field of the same dataset (needs groupBy or dimension). A field of type date can be used in groupBy or splitBy, not both, when dateLevel is day, week, month, quarter or year.',
       z.object({
         model: z
           .string()
@@ -297,7 +300,7 @@ export function buildTools(ctx: AgentContext): LoopTool[] {
         const config: MetricConfig = {
           ...base,
           ...(args.filters ? { filters: [...base.filters, ...args.filters] } : {}),
-          ...(args.groupBy ? { groupBy: args.groupBy, dimension: undefined } : {}),
+          ...(args.groupBy ? { groupBy: args.groupBy, dimension: undefined, splitBy: undefined, dateLevel: undefined } : {}),
           ...(args.dateField ? { dateField: args.dateField } : {}),
           ...(args.dateWindow ? { dateWindow: args.dateWindow } : {}),
         };
@@ -307,6 +310,7 @@ export function buildTools(ctx: AgentContext): LoopTool[] {
           value: result.value,
           formattedValue: result.formattedValue,
           ...(result.breakdown ? { breakdown: result.breakdown.slice(0, 12) } : {}),
+          ...(result.split ? { secondBreakdown: result.split.cells.slice(0, 60), ...(result.split.cells.length > 60 ? { secondBreakdownCells: result.split.cells.length } : {}) } : {}),
           ...(result.comparison ? { comparison: result.comparison } : {}),
         };
       },
@@ -456,6 +460,7 @@ export function metricFieldsUsed(config: MetricConfig): string[] {
     ...config.filters.map((f) => f.field),
     ...config.rateFilters.map((f) => f.field),
     config.groupBy,
+    config.splitBy,
     config.dateField,
     // The bottom of a ratio (F3.4).
     config.denominator?.field,

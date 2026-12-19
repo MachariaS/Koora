@@ -1,11 +1,13 @@
 'use client';
 
-import { CHART_TYPES, MAX_VISUAL_LIMIT, VISUAL_COLORS, VISUAL_RAMPS, type ChartType, type VisualSpec } from '@koora/agent/visual';
+import { CHART_TYPES, MAX_VISUAL_LIMIT, VISUAL_COLORS, VISUAL_RAMPS, chartUnavailable, recommendedChart, usesSplit, type ChartType, type VisualSpec } from '@koora/agent/visual';
 
 interface Props {
   value: VisualSpec;
   /** What the metric is broken down by: nothing, groups such as departments, or periods. */
   breakdown: 'none' | 'group' | 'time';
+  /** What it is broken down by second, if anything. */
+  splitKind?: 'none' | 'group' | 'time';
   /** The groups add up to a whole (counts and sums, not averages or rates), so they can be parts of one. */
   additive: boolean;
   onChange: (value: VisualSpec) => void;
@@ -20,6 +22,11 @@ export const CHART_LABELS: Record<ChartType, string> = {
   area: 'Area',
   donut: 'Donut',
   share: 'Share of 100%',
+  stacked: 'Stacked',
+  stacked100: 'Stacked to 100%',
+  stacked_area: 'Stacked area',
+  grouped: 'Side by side',
+  pivot: 'Pivot table',
 };
 const COLOR_LABELS = { teal: 'Teal', blue: 'Blue', amber: 'Amber' } as const;
 
@@ -27,17 +34,14 @@ const SELECT_CLASS =
   'w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-2 text-sm text-white focus:border-teal-500 focus:outline-none';
 
 /** The card builder's chart settings (D2.1). They change how the card looks, never its numbers. */
-export function CardAppearance({ value, breakdown, additive, onChange }: Props) {
+export function CardAppearance({ value, breakdown, splitKind = 'none', additive, onChange }: Props) {
   const set = (patch: Partial<VisualSpec>) => onChange({ ...value, ...patch });
   const chart = value.chart ?? 'auto';
-  const unavailable = (c: ChartType): string | undefined => {
-    if ((c === 'line' || c === 'area') && breakdown !== 'time') return 'Needs a breakdown by period';
-    if ((c === 'donut' || c === 'share') && breakdown === 'time') return 'Needs a breakdown by group, not by period';
-    if ((c === 'donut' || c === 'share') && !additive) return 'Needs a count or a sum: averages and rates do not add up to a whole';
-    return undefined;
-  };
+  const shape = { rows: breakdown, columns: splitKind, additive };
+  const unavailable = (c: ChartType) => chartUnavailable(c, shape);
   // What is drawn: a choice the metric no longer supports falls back to the automatic one.
-  const drawn = chart === 'auto' || unavailable(chart) ? (breakdown === 'time' ? 'column' : 'bar') : chart;
+  const drawn = chart === 'auto' || unavailable(chart) ? recommendedChart(shape) : chart;
+  const isSplit = splitKind !== 'none' && usesSplit(drawn, shape);
   const isParts = drawn === 'donut' || drawn === 'share';
   const isBar = drawn === 'bar' || isParts;
   const showValues = value.showValues ?? isBar;
@@ -69,7 +73,7 @@ export function CardAppearance({ value, breakdown, additive, onChange }: Props) 
                       : 'border border-neutral-700 text-neutral-400 hover:text-neutral-200',
                   ].join(' ')}
                 >
-                  {CHART_LABELS[c]}
+                  {c === 'auto' ? `Recommended: ${CHART_LABELS[recommendedChart(shape)].toLowerCase()}` : CHART_LABELS[c]}
                 </button>
               );
             })}
@@ -77,6 +81,12 @@ export function CardAppearance({ value, breakdown, additive, onChange }: Props) 
 
           {chart !== 'number' && (
             <>
+              {isSplit && drawn !== 'pivot' && additive && (
+                <p className="text-xs text-neutral-500">Names the five largest colours; the rest are added up as “Other”.</p>
+              )}
+              {splitKind !== 'none' && !isSplit && (
+                <p className="text-xs text-amber-400/90">This chart shows only the first breakdown. Choose a stacked chart, side by side or a pivot table to use both.</p>
+              )}
               {isParts && (
                 <p className="text-xs text-neutral-500">Shows the five largest groups; the rest are added up as “Other”.</p>
               )}
@@ -104,7 +114,7 @@ export function CardAppearance({ value, breakdown, additive, onChange }: Props) 
                     min={1}
                     max={MAX_VISUAL_LIMIT}
                     value={value.limit ?? ''}
-                    placeholder={breakdown === 'time' ? '24' : '6'}
+                    placeholder={breakdown === 'time' ? '24' : drawn === 'pivot' ? '20' : '6'}
                     onChange={(e) => {
                       const n = Math.trunc(Number(e.target.value));
                       set({ limit: n >= 1 ? Math.min(n, MAX_VISUAL_LIMIT) : undefined });
@@ -114,7 +124,7 @@ export function CardAppearance({ value, breakdown, additive, onChange }: Props) 
                 </label>
               </div>}
 
-              {!isParts && <div role="group" aria-label="Colour" className="flex items-center gap-2">
+              {!isParts && !isSplit && <div role="group" aria-label="Colour" className="flex items-center gap-2">
                 <span className="text-xs font-medium text-neutral-400">Colour</span>
                 {VISUAL_COLORS.map((c) => (
                   <button
@@ -143,7 +153,7 @@ export function CardAppearance({ value, breakdown, additive, onChange }: Props) 
                   />
                   Show the total above the chart
                 </label>
-                <label className="flex items-center gap-2">
+                {!isSplit && <label className="flex items-center gap-2">
                   <input
                     type="checkbox"
                     checked={showValues}
@@ -151,7 +161,7 @@ export function CardAppearance({ value, breakdown, additive, onChange }: Props) 
                     className="accent-teal-500"
                   />
                   Show values on the chart
-                </label>
+                </label>}
               </div>
             </>
           )}

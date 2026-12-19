@@ -36,6 +36,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Privacy policy: Gemini row and AI section updated to describe the redaction.
 
 ### Added
+- Field panel in the card builder: the dataset's fields on one side, boxes for the value, the two
+  breakdowns, filters and the period on the other. Drag a field to a box or click to add it; boxes
+  that cannot take it say why.
+- Break a custom card down by two fields at once, such as hires by month and department, and group
+  any date by day, week, month, quarter or year.
+- Stacked, stacked to 100%, side by side, stacked area and multi-line charts, and a pivot table with
+  a total for every row and column. Koora recommends a chart for the chosen fields.
+- Click a colour in the legend or a pivot heading to filter the dashboard by it.
+- Ask Koora and Explain this understand the second breakdown.
 - Scheduled reports: Koora can prepare the monthly report or the quarterly board pack on a chosen
   day, time and time zone, and email it as a PDF. An Owner or Admin reviews the draft first: they
   can edit its commentary, leave out sections and change who gets it, and nothing goes out until

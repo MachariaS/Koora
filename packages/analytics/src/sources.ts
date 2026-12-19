@@ -239,6 +239,8 @@ export function describeMetricConfig(
       value: `${DIMENSION_LABELS[config.dimension]} (shared dimension${via.length ? `; ${via.join(', ')}` : ''})`,
     });
   }
+  if (config.splitBy) details.push({ label: 'Then by', value: fields[config.splitBy]?.label ?? config.splitBy });
+  if (config.dateLevel) details.push({ label: 'Dates grouped by', value: config.dateLevel.charAt(0).toUpperCase() + config.dateLevel.slice(1) });
   if (config.dateField) details.push({ label: 'Date field', value: fields[config.dateField]?.label ?? config.dateField });
   if (config.comparison?.type === 'previous_period') details.push({ label: 'Compared with', value: 'The previous period of the same length' });
   if (config.comparison?.type === 'target') details.push({ label: 'Compared with', value: `Target of ${config.comparison.target}` });

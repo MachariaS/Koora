@@ -79,7 +79,7 @@ const day = (d: Date) => d.toISOString().slice(0, 10);
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
 function windowed(base: MetricConfig, from: Date, to: Date, groupBy?: string): MetricConfig {
-  const { comparison: _c, groupBy: _g, dimension: _d, ...rest } = base;
+  const { comparison: _c, groupBy: _g, dimension: _d, splitBy: _s, dateLevel: _l, ...rest } = base;
   return { ...rest, dateWindow: 'custom', dateFrom: iso(from), dateTo: iso(to), ...(groupBy ? { groupBy } : {}) };
 }
 
@@ -369,7 +369,7 @@ export function auditLayout(layout: LayoutConfig, facts: AuditFacts): AuditIssue
       const onlyActive = metric.filters.every((f) => f.field === 'employee.status' && f.operator === 'equals' && f.value === 'ACTIVE');
       const better = metric.groupBy && metric.aggregation === 'count' && onlyActive ? BETTER_CHART[metric.groupBy] : undefined;
       // Someone who chose a chart for this card has already dealt with its size.
-      if (better && !compactVisual(w.config.visual) && modelOfFieldKey(metric.field) === modelOfFieldKey(metric.groupBy!) && !metric.dateField) {
+      if (better && !metric.splitBy && !compactVisual(w.config.visual) && modelOfFieldKey(metric.field) === modelOfFieldKey(metric.groupBy!) && !metric.dateField) {
         const alreadyThere = present.has(stableKey({ id: '', widgetType: better.widgetType, x: 0, y: 0, w: 0, h: 0, config: better.config }));
         issues.push({
           kind: 'chart_type',

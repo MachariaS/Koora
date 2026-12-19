@@ -174,6 +174,19 @@ describe.skipIf(!hasTestDatabase)('metrics on custom fields', () => {
     expect(result.error).toMatch(/Unknown field/);
   });
 
+  it('refuses a restricted field as the second breakdown (D2.1)', async () => {
+    const where = { organisationId: orgId, key: 'cost_centre' };
+    const config = { field: 'employee.count', aggregation: 'count', groupBy: 'employee.department', splitBy: 'employee.attr.cost_centre' };
+    expect((await executeMetric(orgId, config)).split?.cells.length).toBeGreaterThan(0);
+    await prisma.fieldDefinition.updateMany({ where, data: { restricted: true } });
+    try {
+      expect(await executeMetric(orgId, config)).toMatchObject({ value: null, error: RESTRICTED_FIELD_ERROR });
+      expect((await executeMetric(orgId, config, undefined, FULL_ACCESS)).split).toBeDefined();
+    } finally {
+      await prisma.fieldDefinition.updateMany({ where, data: { restricted: false } });
+    }
+  });
+
   it('keeps a restricted custom field from members, in that organisation only (F3.6)', async () => {
     await prisma.fieldDefinition.updateMany({ where: { organisationId: orgId, key: 'bonus' }, data: { restricted: true } });
     try {

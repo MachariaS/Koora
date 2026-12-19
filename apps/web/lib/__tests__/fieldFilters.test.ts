@@ -11,7 +11,7 @@ import {
   withFilter,
   type FilterValues,
 } from '../widgets/query';
-import { partFilterKey, withAllParts } from '../widgets/parts';
+import { partFilterKey, seriesFilterKey, withAllParts } from '../widgets/parts';
 
 const BASE: FilterValues = { preset: 'custom', from: '2026-01-01', to: '2026-06-30', departments: [], months: 6 };
 const LOCATION = 'employee.location';
@@ -85,5 +85,28 @@ describe('clicking a chart', () => {
     const depts = Array.from({ length: 12 }, (_, i) => ({ department: `D${i}`, count: 20 - i }));
     expect(withAllParts('chart-department-breakdown', {}, [depts[0]], depts, ['D0'])).toBe(depts);
     expect(withAllParts('chart-department-breakdown', {}, [depts[11]], depts, ['D11'])).toEqual([depts[11]]);
+  });
+});
+
+describe('cards with a second breakdown', () => {
+  const split = { columns: [{ label: 'FULL_TIME', value: 5 }, { label: 'INTERN', value: 2 }], cells: [], total: 7, filterKey: 'employee.employmentType' };
+  const all = { value: 7, breakdown: [{ label: 'Sales', value: 4 }, { label: 'Legal', value: 3 }], filterKey: 'department', split };
+  const filtered = { ...all, value: 2, breakdown: [{ label: 'Sales', value: 2 }], split: { ...split, columns: [split.columns[1]], total: 2 } };
+
+  it('can filter by the colour, when the second breakdown allows it', () => {
+    expect(seriesFilterKey('custom-card', all)).toBe('employee.employmentType');
+    expect(seriesFilterKey('custom-card', { ...all, split: { ...split, filterKey: undefined } })).toBeNull();
+    expect(seriesFilterKey('custom-card', { value: 1 })).toBeNull();
+  });
+
+  it('keep every colour on screen after one is chosen, with the filtered number', () => {
+    const merged = withAllParts('custom-card', { visual: { chart: 'stacked' } }, filtered, all, [], ['INTERN']) as typeof all;
+    expect(merged.value).toBe(2);
+    expect(merged.split.columns).toHaveLength(2);
+    expect(merged.breakdown).toHaveLength(2);
+  });
+
+  it('show a pivot table as filtered, so its totals add up', () => {
+    expect(withAllParts('custom-card', { visual: { chart: 'pivot' } }, filtered, all, [], ['INTERN'])).toEqual(filtered);
   });
 });

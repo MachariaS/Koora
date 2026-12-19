@@ -5,11 +5,12 @@ import type { FilterNote, MetricResult } from '@koora/analytics';
 import { FilterBadges } from '@/components/analytics/FilterBadges';
 import type { FilterValues } from '@/lib/widgets/query';
 import { chartsFor, formatVisualValue, resolveVisual, type ChartType, type VisualSpec } from '@koora/agent/visual';
-import { addsToSelection, partOpacity, type ChartSelection } from '@/components/analytics/chartSelection';
+import { addsToSelection, partOpacity, type ChartSelection, type SelectPart } from '@/components/analytics/chartSelection';
 import { filterValueLabel } from '@/lib/widgets/query';
 import { CHART_LABELS } from './CardAppearance';
 import { CustomCardChart } from './CustomCardChart';
 import { PartsChart } from './PartsChart';
+import { PivotTable, SplitChart } from './SplitChart';
 
 interface Props extends ChartSelection {
   title: string;
@@ -27,6 +28,9 @@ interface Props extends ChartSelection {
   filters?: FilterValues;
   /** The card's chart settings; the defaults apply when left out. */
   visual?: VisualSpec;
+  /** The same as selected and onSelect, for the second breakdown. */
+  selectedSeries?: string[];
+  onSelectSeries?: SelectPart;
   /** Switches the chart from the card itself. Left out in edit mode and static copies. */
   onChartChange?: (chart: ChartType) => void;
 }
@@ -43,7 +47,7 @@ function SourceButton({ onClick }: { onClick: () => void }) {
   );
 }
 
-export function CustomCardWidget({ title, data, loading = false, cardId, layoutId, onShowSource, notes = [], filters, visual: visualSpec, selected, onSelect, onChartChange }: Props) {
+export function CustomCardWidget({ title, data, loading = false, cardId, layoutId, onShowSource, notes = [], filters, visual: visualSpec, selected, onSelect, selectedSeries, onSelectSeries, onChartChange }: Props) {
   const [explanation, setExplanation] = useState<string | null>(null);
   const [explaining, setExplaining] = useState(false);
   const [explainError, setExplainError] = useState<string | null>(null);
@@ -171,7 +175,13 @@ export function CustomCardWidget({ title, data, loading = false, cardId, layoutI
         </div>
       )}
 
-      {(visual.chart === 'column' || visual.chart === 'line' || visual.chart === 'area') && (
+      {visual.split &&
+        (visual.chart === 'pivot' ? (
+          <PivotTable visual={visual} split={visual.split} format={data.valueFormat} selected={selected} onSelect={onSelect} selectedSeries={selectedSeries} onSelectSeries={onSelectSeries} />
+        ) : (
+          <SplitChart visual={visual} split={visual.split} format={data.valueFormat} selected={selected} onSelect={onSelect} selectedSeries={selectedSeries} onSelectSeries={onSelectSeries} />
+        ))}
+      {!visual.split && (visual.chart === 'column' || visual.chart === 'line' || visual.chart === 'area') && (
         <CustomCardChart visual={visual} format={data.valueFormat} selected={selected} onSelect={onSelect} />
       )}
       {(visual.chart === 'donut' || visual.chart === 'share') && (

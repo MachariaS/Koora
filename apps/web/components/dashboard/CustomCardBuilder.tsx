@@ -1,8 +1,10 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { compactVisual, PRESETS_WITH_BREAKDOWN, type VisualSpec } from '@koora/agent/visual';
+import { chartUnavailable, compactVisual, PRESETS_WITH_BREAKDOWN, recommendedChart, usesSplit, type VisualSpec } from '@koora/agent/visual';
 import { CardAppearance } from './CardAppearance';
+import { DropZone, FieldList } from './FieldPanel';
+import { DIMENSION_PREFIX, axisKind, bestZone, needsDateLevel, settleBreakdowns, zoneProblem, type Zone, type ZoneState } from '@/lib/widgets/fieldZones';
 import { WIDGET_REGISTRY } from '@/lib/widgets/registry';
 import type { WidgetInstance, WidgetConfig } from '@/lib/widgets/registry';
 import {
@@ -48,7 +50,22 @@ const CORE_MODELS: MetricModel[] = ['employee', 'pipelineRole', 'application', '
 
 type FieldRegistry = Record<string, MetricField>;
 
-const DIMENSION_PREFIX = 'dim:';
+type DateLevel = NonNullable<MetricConfig['dateLevel']>;
+const DATE_LEVELS: Array<{ value: DateLevel; label: string }> = [
+  { value: 'day', label: 'Day' },
+  { value: 'week', label: 'Week' },
+  { value: 'month', label: 'Month' },
+  { value: 'quarter', label: 'Quarter' },
+  { value: 'year', label: 'Year' },
+];
+const ZONE_NAMES: Record<Zone, string> = {
+  values: 'Value',
+  rows: 'Break down by',
+  columns: 'Then by',
+  filters: 'Filters',
+  period: 'Period',
+};
+
 // Mirrors DIMENSION_LABELS in @koora/db, which client code cannot import.
 const DIMENSION_OPTIONS = [
   { value: 'department', label: 'Department' },
@@ -235,6 +252,10 @@ export function CustomCardBuilder({ widget, onApply, onClose }: Props) {
   const [groupBy, setGroupBy] = useState(
     initialCustom?.dimension ? `${DIMENSION_PREFIX}${initialCustom.dimension}` : (initialCustom?.groupBy ?? ''),
   );
+  const [splitBy, setSplitBy] = useState(initialCustom?.splitBy ?? '');
+  const [dateLevel, setDateLevel] = useState<DateLevel | ''>(initialCustom?.dateLevel ?? '');
+  const [dragging, setDragging] = useState<string | null>(null);
+  const [panelMessage, setPanelMessage] = useState('');
   const [dateField, setDateField] = useState(initialCustom?.dateField ?? '');
   const [dateWindow, setDateWindow] = useState<DateWindow>(initialCustom?.dateWindow ?? 'all_time');
   const [dateFrom, setDateFrom] = useState(initialCustom?.dateFrom ?? '');
@@ -301,16 +322,73 @@ export function CustomCardBuilder({ widget, onApply, onClose }: Props) {
   const dateFields = fieldsForModel.filter(([, f]) => f.type === 'date');
 
   const isRatio = aggregation === 'ratio';
+  const additive = mode === 'preset' || aggregation === 'count' || aggregation === 'sum';
   const denModel = fields[denField]?.model;
   const denFieldsForModel = Object.entries(fields).filter(([, f]) => f.model === denModel);
   const denFilterableFields = denFieldsForModel.filter(([, f]) => f.filterable);
   const denDateFields = denFieldsForModel.filter(([, f]) => f.type === 'date');
   // A ratio across two datasets breaks down only by a shared dimension (F3.3).
-  const groupableFields = isRatio && denModel !== model ? [] : fieldsForModel.filter(([, f]) => f.groupable);
+  const crossDataset = isRatio && denModel !== model;
+  const zones: ZoneState = { fields, field, rows: groupBy, columns: splitBy, crossDataset };
+  const groupableFields = fieldsForModel.filter(([key]) => !zoneProblem('rows', key, zones));
+  const splitFields = fieldsForModel.filter(([key]) => !zoneProblem('columns', key, zones));
   const sharedDimensions = useMemo(() => {
     const has = (m: MetricModel | undefined, d: string) => Object.values(fields).some((f) => f.model === m && f.dimension === d);
     return DIMENSION_OPTIONS.filter((d) => has(model, d.value) && (!isRatio || has(denModel, d.value)));
   }, [fields, model, denModel, isRatio]);
+
+  /** Sets both breakdowns, keeping only what still fits together. */
+  function applyBreakdowns(rows: string, columns: string, state: ZoneState = zones) {
+    const next = settleBreakdowns(rows, columns, state);
+    setGroupBy(next.rows);
+    setSplitBy(next.columns);
+    const keys = [next.rows, next.columns];
+    if (keys.some((k) => needsDateLevel(k, state.fields))) setDateLevel((level) => level || 'month');
+    else if (!keys.some((k) => state.fields[k]?.type === 'date')) setDateLevel('');
+    // A chart that cannot show a newly added breakdown gives way to the recommended one.
+    if (next.columns && next.columns !== splitBy) {
+      setVisual((v) => {
+        const shape = { rows: axisKind(next.rows, state), columns: axisKind(next.columns, state), additive };
+        return v.chart && v.chart !== 'auto' && (chartUnavailable(v.chart, shape) || !usesSplit(v.chart, shape)) ? { ...v, chart: 'auto' } : v;
+      });
+    }
+  }
+
+  /** A ratio that now spans two datasets keeps only a shared dimension. */
+  function dropFieldBreakdowns() {
+    setSplitBy('');
+    setDateLevel('');
+    if (!groupBy.startsWith(DIMENSION_PREFIX)) setGroupBy('');
+  }
+
+  function placeField(key: string, zone: Zone) {
+    const f = fields[key];
+    if (!f || zoneProblem(zone, key, zones)) return;
+    if (zone === 'values') handleFieldChange(key);
+    else if (zone === 'rows') applyBreakdowns(key, splitBy);
+    else if (zone === 'columns') applyBreakdowns(groupBy, key);
+    else if (zone === 'period') setDateField(key);
+    else setFilters((prev) => [...prev, { field: key, operator: operatorsFor(f)[0]!, value: '', valueTo: '', valueList: [] }]);
+    setPanelMessage(`${f.label} added to ${ZONE_NAMES[zone]}.`);
+  }
+
+  function pickField(key: string) {
+    const zone = bestZone(key, zones);
+    // Time reads best along the axis, so a date goes first and the group becomes the colour.
+    if (zone === 'columns' && fields[key]?.type === 'date' && !splitBy && !groupBy.startsWith(DIMENSION_PREFIX)) {
+      applyBreakdowns(key, groupBy);
+      setPanelMessage(`${fields[key].label} added to ${ZONE_NAMES.rows}; ${fields[groupBy]?.label ?? 'the first breakdown'} moved to ${ZONE_NAMES.columns}.`);
+    } else if (zone) placeField(key, zone);
+    else setPanelMessage(`${fields[key]?.label ?? 'This field'} is already used. Drag it to add it somewhere else.`);
+  }
+
+  function handleDatasetChange(next: string) {
+    const first = measurableFields.find(([, f]) => f.model === next);
+    if (first) {
+      handleFieldChange(first[0]);
+      setPanelMessage('');
+    }
+  }
 
   function handleFieldChange(newField: string) {
     const f = fields[newField];
@@ -326,6 +404,11 @@ export function CustomCardBuilder({ widget, onApply, onClose }: Props) {
       setFilters([]);
       setRateFilters([]);
       setGroupBy('');
+      setSplitBy('');
+      setDateLevel('');
+      setDateField('');
+    } else if (f.headcount) {
+      // Headcount is as of today; the server refuses a period on it.
       setDateField('');
     }
   }
@@ -334,7 +417,7 @@ export function CustomCardBuilder({ widget, onApply, onClose }: Props) {
     setAggregation(next);
     if (next === 'ratio') {
       if (!simpleAggregations(currentField).includes(measure)) setMeasure(simpleAggregations(currentField)[0] ?? 'count');
-      if (fields[denField]?.model !== model && !groupBy.startsWith(DIMENSION_PREFIX)) setGroupBy('');
+      if (fields[denField]?.model !== model) dropFieldBreakdowns();
     }
   }
 
@@ -347,7 +430,7 @@ export function CustomCardBuilder({ widget, onApply, onClose }: Props) {
       setDenFilters([]);
       setDenDateField('');
     }
-    if (f.model !== model && !groupBy.startsWith(DIMENSION_PREFIX)) setGroupBy('');
+    if (f.model !== model) dropFieldBreakdowns();
   }
 
   const setters: Record<FilterTarget, React.Dispatch<React.SetStateAction<FilterDraft[]>>> = {
@@ -395,6 +478,8 @@ export function CustomCardBuilder({ widget, onApply, onClose }: Props) {
         config.dimension = groupBy.slice(DIMENSION_PREFIX.length) as MetricConfig['dimension'];
       }
     } else if (groupBy) config.groupBy = groupBy;
+    if ((config.groupBy || config.dimension) && splitBy && !crossDataset) config.splitBy = splitBy;
+    if (dateLevel && [config.groupBy, config.splitBy].some((k) => k && fields[k]?.type === 'date')) config.dateLevel = dateLevel;
     if (dateField) {
       config.dateField = dateField;
       config.dateWindow = dateWindow;
@@ -427,12 +512,41 @@ export function CustomCardBuilder({ widget, onApply, onClose }: Props) {
   }
 
   // What the chart settings apply to: nothing, groups, or periods.
-  const breakdownKind =
-    mode === 'preset'
-      ? PRESETS_WITH_BREAKDOWN.includes(metricKey) ? 'group' : 'none'
-      : !groupBy
-        ? 'none'
-        : groupBy === `${DIMENSION_PREFIX}month` || fields[groupBy]?.grain ? 'time' : 'group';
+  const breakdownKind = mode === 'preset' ? (PRESETS_WITH_BREAKDOWN.includes(metricKey) ? 'group' : 'none') : axisKind(groupBy, zones);
+  const splitKind = mode === 'preset' ? 'none' : axisKind(splitBy, zones);
+  const shape = { rows: breakdownKind, columns: splitKind, additive };
+  const drawn = !visual.chart || visual.chart === 'auto' || chartUnavailable(visual.chart, shape) ? recommendedChart(shape) : visual.chart;
+  const splitUnused = splitKind !== 'none' && !usesSplit(drawn, shape);
+  const usedIn: Record<string, string[]> = {};
+  const markUsed = (key: string, where: string) => {
+    if (key && !usedIn[key]?.includes(where)) (usedIn[key] ??= []).push(where);
+  };
+  markUsed(field, 'Value');
+  markUsed(groupBy, '1st');
+  markUsed(splitBy, '2nd');
+  for (const f of filters) markUsed(f.field, 'Filter');
+  markUsed(dateField, 'Period');
+  const zoneProps = (zone: Zone) => ({
+    label: ZONE_NAMES[zone],
+    dragging: dragging !== null,
+    problem: dragging ? zoneProblem(zone, dragging, zones) : undefined,
+    onDrop: () => {
+      if (dragging) placeField(dragging, zone);
+      setDragging(null);
+    },
+  });
+  const levelPicker = (key: string) =>
+    fields[key]?.type === 'date' && (
+      <label className="flex items-center gap-2 text-xs text-neutral-400">
+        Group dates by
+        <select value={dateLevel} onChange={(e) => setDateLevel(e.target.value as DateLevel | '')} className={CHIP_CLASS}>
+          {fields[key]!.grain && <option value="">As recorded ({fields[key]!.grain})</option>}
+          {DATE_LEVELS.map((l) => (
+            <option key={l.value} value={l.value}>{l.label}</option>
+          ))}
+        </select>
+      </label>
+    );
 
   const showRateFilters = aggregation === 'rate';
   const canComparePeriod = Boolean(dateField) && dateWindow !== 'all_time';
@@ -441,7 +555,7 @@ export function CustomCardBuilder({ widget, onApply, onClose }: Props) {
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" onClick={onClose}>
       <div
-        className="max-h-[85vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-neutral-900 p-6 ring-1 ring-neutral-800 shadow-2xl"
+        className={`max-h-[85vh] w-full ${mode === 'custom' ? 'max-w-4xl' : 'max-w-2xl'} overflow-y-auto rounded-2xl bg-neutral-900 p-6 ring-1 ring-neutral-800 shadow-2xl`}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="mb-5 flex items-center justify-between">
@@ -486,6 +600,17 @@ export function CustomCardBuilder({ widget, onApply, onClose }: Props) {
             </select>
           </label>
         ) : (
+          <div className="grid gap-4 md:grid-cols-[14rem_minmax(0,1fr)]">
+            <FieldList
+              datasets={models.filter((m) => measurableFields.some(([, f]) => f.model === m)).map((m) => ({ value: m, label: modelLabel(m, fields) }))}
+              dataset={model}
+              onDatasetChange={handleDatasetChange}
+              fields={fieldsForModel}
+              usedIn={usedIn}
+              onPick={pickField}
+              onDrag={setDragging}
+              message={panelMessage}
+            />
           <div className="space-y-4">
             <label className="block space-y-1.5">
               <span className="text-xs font-medium text-neutral-400">Title</span>
@@ -498,21 +623,14 @@ export function CustomCardBuilder({ widget, onApply, onClose }: Props) {
               />
             </label>
 
+            <DropZone {...zoneProps('values')} hint="The number to show">
             <div className="grid grid-cols-2 gap-3">
               <label className="block space-y-1.5">
                 <span className="text-xs font-medium text-neutral-400">Field</span>
                 <select value={field} onChange={(e) => handleFieldChange(e.target.value)} className={FIELD_CLASS}>
-                  {models.map((m) => {
-                    const opts = measurableFields.filter(([, f]) => f.model === m);
-                    if (opts.length === 0) return null;
-                    return (
-                      <optgroup key={m} label={modelLabel(m, fields)}>
-                        {opts.map(([key, f]) => (
-                          <option key={key} value={key}>{f.label}</option>
-                        ))}
-                      </optgroup>
-                    );
-                  })}
+                  {measurableFields.filter(([, f]) => f.model === model).map(([key, f]) => (
+                    <option key={key} value={key}>{f.label}</option>
+                  ))}
                 </select>
               </label>
 
@@ -544,6 +662,48 @@ export function CustomCardBuilder({ widget, onApply, onClose }: Props) {
               </label>
             )}
 
+            </DropZone>
+
+            {(groupableFields.length > 0 || sharedDimensions.length > 0) && (
+              <div className="grid gap-3 sm:grid-cols-2">
+                <DropZone {...zoneProps('rows')} hint={drawn === 'pivot' ? 'Rows' : 'X axis or bars'}>
+                  <select aria-label="Break down by" value={groupBy} onChange={(e) => applyBreakdowns(e.target.value, splitBy)} className={FIELD_CLASS}>
+                  <option value="">None</option>
+                  {groupableFields.length > 0 && (
+                    <optgroup label="Fields">
+                      {groupableFields.map(([key, f]) => (
+                        <option key={key} value={key}>{f.grain ? `${f.label} (by ${f.grain})` : f.label}</option>
+                      ))}
+                    </optgroup>
+                  )}
+                  {sharedDimensions.length > 0 && (
+                    <optgroup label="Shared dimensions">
+                      {sharedDimensions.map((d) => (
+                        <option key={d.value} value={`${DIMENSION_PREFIX}${d.value}`}>{d.label} (shared)</option>
+                      ))}
+                    </optgroup>
+                  )}
+                  </select>
+                  {levelPicker(groupBy)}
+                </DropZone>
+                <DropZone {...zoneProps('columns')} hint={drawn === 'pivot' ? 'Columns' : 'Colour'} muted={!groupBy || crossDataset || splitUnused}>
+                  <select
+                    aria-label="Then by"
+                    value={splitBy}
+                    disabled={!groupBy || crossDataset}
+                    onChange={(e) => applyBreakdowns(groupBy, e.target.value)}
+                    className={FIELD_CLASS}
+                  >
+                    <option value="">{crossDataset ? 'Not for ratios across datasets' : groupBy ? 'None' : 'Choose the first breakdown first'}</option>
+                    {splitFields.map(([key, f]) => (
+                      <option key={key} value={key}>{f.label}</option>
+                    ))}
+                  </select>
+                  {levelPicker(splitBy)}
+                </DropZone>
+              </div>
+            )}
+
             {showRateFilters && (
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
@@ -566,10 +726,10 @@ export function CustomCardBuilder({ widget, onApply, onClose }: Props) {
               </div>
             )}
 
-            <div className="space-y-2">
+            <DropZone {...zoneProps('filters')}>
               <div className="flex items-center justify-between">
                 <span className="text-xs font-medium text-neutral-400">
-                  {showRateFilters ? 'Denominator: where…' : isRatio ? 'Top (A): where…' : 'Filters'}
+                  {showRateFilters ? 'Denominator: where…' : isRatio ? 'Top (A): where…' : 'Only records where…'}
                 </span>
                 <button type="button" onClick={() => addFilter('filters')} className="text-xs text-teal-500 hover:underline">
                   + Add filter
@@ -586,7 +746,7 @@ export function CustomCardBuilder({ widget, onApply, onClose }: Props) {
                   onRemove={() => removeFilter('filters', i)}
                 />
               ))}
-            </div>
+            </DropZone>
 
             {isRatio && (
               <div className="space-y-3 rounded-lg border border-neutral-800 p-3">
@@ -666,31 +826,8 @@ export function CustomCardBuilder({ widget, onApply, onClose }: Props) {
               </div>
             )}
 
-            {(groupableFields.length > 0 || sharedDimensions.length > 0) && (
-              <label className="block space-y-1.5">
-                <span className="text-xs font-medium text-neutral-400">Group by (breakdown)</span>
-                <select value={groupBy} onChange={(e) => setGroupBy(e.target.value)} className={FIELD_CLASS}>
-                  <option value="">None</option>
-                  {groupableFields.length > 0 && (
-                    <optgroup label="Fields">
-                      {groupableFields.map(([key, f]) => (
-                        <option key={key} value={key}>{f.grain ? `${f.label} (by ${f.grain})` : f.label}</option>
-                      ))}
-                    </optgroup>
-                  )}
-                  {sharedDimensions.length > 0 && (
-                    <optgroup label="Shared dimensions">
-                      {sharedDimensions.map((d) => (
-                        <option key={d.value} value={`${DIMENSION_PREFIX}${d.value}`}>{d.label} (shared)</option>
-                      ))}
-                    </optgroup>
-                  )}
-                </select>
-              </label>
-            )}
-
-            {dateFields.length > 0 && (
-              <div className="space-y-3 rounded-lg border border-neutral-800 p-3">
+            {dateFields.length > 0 && !currentField?.headcount && (
+              <DropZone {...zoneProps('period')} hint="Only records dated within it">
                 <label className="block space-y-1.5">
                   <span className="text-xs font-medium text-neutral-400">Date field</span>
                   <select value={dateField} onChange={(e) => setDateField(e.target.value)} className={FIELD_CLASS}>
@@ -730,7 +867,7 @@ export function CustomCardBuilder({ widget, onApply, onClose }: Props) {
                     )}
                   </>
                 )}
-              </div>
+              </DropZone>
             )}
 
             <div className="space-y-3 rounded-lg border border-neutral-800 p-3">
@@ -762,9 +899,10 @@ export function CustomCardBuilder({ widget, onApply, onClose }: Props) {
               )}
             </div>
           </div>
+          </div>
         )}
 
-        <CardAppearance value={visual} breakdown={breakdownKind} additive={mode === 'preset' || aggregation === 'count' || aggregation === 'sum'} onChange={setVisual} />
+        <CardAppearance value={visual} breakdown={breakdownKind} splitKind={splitKind} additive={additive} onChange={setVisual} />
 
         <label className="mt-5 flex items-start gap-2 rounded-lg border border-neutral-800 p-3">
           <input

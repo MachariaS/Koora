@@ -24,6 +24,11 @@ export function partFilterKey(widgetType: string, config: WidgetConfig, data: un
   }
 }
 
+/** The filter a card's second breakdown sets, when it has one. */
+export function seriesFilterKey(widgetType: string, data: unknown): string | null {
+  return widgetType === 'custom-card' ? ((data as MetricResult | null)?.split?.filterKey ?? null) : null;
+}
+
 /** Built-in bar charts draw this many groups, largest first. */
 export const MAX_CHART_GROUPS = 10;
 
@@ -40,13 +45,20 @@ function partsDrawn(widgetType: string, config: WidgetConfig, data: unknown): st
 /**
  * The data a chart draws while its own breakdown is filtered: every part from
  * `all` (the same query without that filter), so the others can still be
- * clicked, with a custom card's number still the filtered one. Keeps
+ * clicked (likewise for a second breakdown), with a custom card's number still the filtered one. Keeps
  * `filtered` when no selected part would be on screen.
  */
-export function withAllParts(widgetType: string, config: WidgetConfig, filtered: unknown, all: unknown, selected: string[]): unknown {
+export function withAllParts(widgetType: string, config: WidgetConfig, filtered: unknown, all: unknown, selected: string[], selectedSeries: string[] = []): unknown {
+  if (all && widgetType === 'custom-card') {
+    const visual = resolveVisual(config.visual, all as MetricResult);
+    // A filtered table shows the filtered rows and columns: its totals must match them.
+    if (visual.chart === 'pivot') return filtered;
+    if (selectedSeries.length && !visual.split?.series.some((s) => selectedSeries.includes(s.label))) return filtered;
+  }
   const visible = all ? partsDrawn(widgetType, config, all) : [];
-  if (!selected.some((s) => visible.includes(s))) return filtered;
-  return widgetType === 'custom-card'
-    ? { ...(filtered as MetricResult), breakdown: (all as MetricResult).breakdown, additive: (all as MetricResult).additive }
-    : all;
+  if (!all || (!selected.length && !selectedSeries.length)) return filtered;
+  if (selected.length && !selected.some((s) => visible.includes(s))) return filtered;
+  if (widgetType !== 'custom-card') return all;
+  const { breakdown, additive, split } = all as MetricResult;
+  return { ...(filtered as MetricResult), breakdown, additive, ...(split ? { split } : {}) };
 }

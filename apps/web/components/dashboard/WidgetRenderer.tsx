@@ -21,7 +21,7 @@ import { WIDGET_REGISTRY } from '@/lib/widgets/registry';
 import type { WidgetInstance, WidgetConfig } from '@/lib/widgets/registry';
 import type { FilterValues } from '@/components/analytics/FilterBar';
 import { analyticsParams, filterNotes, filterSelection, ignoresFilters, toggleFilter, withFilter } from '@/lib/widgets/query';
-import { partFilterKey, withAllParts } from '@/lib/widgets/parts';
+import { partFilterKey, seriesFilterKey, withAllParts } from '@/lib/widgets/parts';
 import { compactVisual, type ChartType } from '@koora/agent/visual';
 import type { SelectPart } from '@/components/analytics/chartSelection';
 import { FilterBadges } from '@/components/analytics/FilterBadges';
@@ -240,10 +240,12 @@ export function WidgetRenderer({ widget, filters, editMode, layoutId, onConfigur
       setFailed(false);
       try {
         const answer = await readAnswer(url, signal);
-        const partKey = dataUrl || ignoresFilters(widgetType, config) ? null : partFilterKey(widgetType, config, answer.data);
-        if (partKey && filterSelection(filters, partKey).length) {
+        const keys = dataUrl || ignoresFilters(widgetType, config)
+          ? []
+          : [partFilterKey(widgetType, config, answer.data), seriesFilterKey(widgetType, answer.data)].filter((k): k is string => k !== null);
+        if (keys.some((k) => filterSelection(filters, k).length)) {
           // Without this second answer the chart still works; it only shows fewer parts.
-          const all = await readAnswer(buildAnalyticsUrl(widgetType, config, withFilter(filters, partKey, [])), signal).catch(() => null);
+          const all = await readAnswer(buildAnalyticsUrl(widgetType, config, keys.reduce((f, k) => withFilter(f, k, []), filters)), signal).catch(() => null);
           if (all) answer.all = all.data;
         }
         if (!signal.aborted) setLoaded(answer);
@@ -268,10 +270,16 @@ export function WidgetRenderer({ widget, filters, editMode, layoutId, onConfigur
   const visual = localChart ? { ...config.visual, chart: localChart } : config.visual;
   const key = ignoresFilters(widgetType, config) ? null : partFilterKey(widgetType, config, loaded?.data);
   const selected = key && !dataUrl ? filterSelection(filters, key) : [];
-  const data = loaded && selected.length ? withAllParts(widgetType, { ...config, visual }, loaded.data, loaded.all, selected) : (loaded?.data ?? null);
+  const seriesKey = ignoresFilters(widgetType, config) ? null : seriesFilterKey(widgetType, loaded?.data);
+  const selectedSeries = seriesKey && !dataUrl ? filterSelection(filters, seriesKey) : [];
+  const data =
+    loaded && (selected.length || selectedSeries.length)
+      ? withAllParts(widgetType, { ...config, visual }, loaded.data, loaded.all, selected, selectedSeries)
+      : (loaded?.data ?? null);
   const firstLoad = loading && !loaded;
-  const onSelect: SelectPart | undefined =
-    interactive && key && onFiltersChange ? (label, add) => onFiltersChange(toggleFilter(filters, key, label, add)) : undefined;
+  const selectBy = (k: string | null): SelectPart | undefined =>
+    interactive && k && onFiltersChange ? (label, add) => onFiltersChange(toggleFilter(filters, k, label, add)) : undefined;
+  const onSelect = selectBy(key);
   const selection = { selected, onSelect };
 
   function changeChart(chart: ChartType) {
@@ -419,6 +427,8 @@ export function WidgetRenderer({ widget, filters, editMode, layoutId, onConfigur
             filters={filters}
             visual={visual}
             {...selection}
+            selectedSeries={selectedSeries}
+            onSelectSeries={selectBy(seriesKey)}
             onChartChange={interactive ? changeChart : undefined}
             onShowSource={editMode || readOnly ? undefined : () => setSourceUrl(buildSourceUrl(widgetType, config, filters, customTitle))}
           />

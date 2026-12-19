@@ -10,6 +10,7 @@ import {
   type DatasetGrain,
   type Dimension,
 } from '@koora/db';
+import { DATASET_GRAINS } from '@koora/db/src/datasets';
 import {
   filterKeyFor,
   fitFieldFilters,
@@ -318,6 +319,10 @@ export const metricConfigSchema = z.object({
   groupBy: z.string().optional(),
   /** Break down by a shared dimension (F3.3): each dataset groups by its own linked field. */
   dimension: z.enum(DIMENSIONS).optional(),
+  /** A second breakdown inside the first (D2.1): the colours of a stacked chart, or the columns of a pivot table. */
+  splitBy: z.string().optional(),
+  /** Groups the breakdown's date field into periods of this size. Needed to break down by a date. */
+  dateLevel: z.enum(DATASET_GRAINS).optional(),
   dateField: z.string().optional(),
   dateWindow: z.enum(['last_7', 'last_30', 'last_90', 'last_365', 'this_year', 'all_time', 'custom']).optional(),
   dateFrom: z.string().optional(),
@@ -325,6 +330,30 @@ export const metricConfigSchema = z.object({
   comparison: metricComparisonSchema.optional(),
 });
 export type MetricConfig = z.infer<typeof metricConfigSchema>;
+
+/** The label for records with nothing in the second breakdown's field. */
+export const EMPTY_SPLIT_LABEL = 'Not set';
+
+/**
+ * The second breakdown: one value per pair of groups. Subtotals are measured
+ * over their own records, never added up, so they hold for averages and rates.
+ */
+export interface MetricSplit {
+  /** "time" when the columns are periods, oldest first; otherwise largest first. */
+  kind?: 'time';
+  /** Each column with its subtotal over every row. */
+  columns: Array<{ label: string; value: number }>;
+  /** `row` is a breakdown label and `column` a column label. Pairs without records are left out. */
+  cells: Array<{ row: string; column: string; value: number }>;
+  /** The measure over every record in the table. */
+  total: number | null;
+  /** Records with no value in the first breakdown's field, which no row can show. */
+  withoutRow?: number;
+  /** The cells add up to their subtotals, so they can be stacked. */
+  additive?: true;
+  /** What clicking a column filters by (see filterKeyFor). */
+  filterKey?: string;
+}
 
 export interface MetricResult {
   value: number | null;
@@ -334,6 +363,8 @@ export interface MetricResult {
   breakdownKind?: 'time';
   /** Set when the breakdown's values are parts that add up to a whole, so shares of it mean something. */
   additive?: true;
+  /** Set when the metric has a second breakdown. Its rows are the breakdown's. */
+  split?: MetricSplit;
   /** What clicking a breakdown value filters by: "department" or a field key (see filterKeyFor). */
   filterKey?: string;
   /** The unit of `value` and of each breakdown value. */
@@ -767,7 +798,7 @@ export function validateMetricConfig(
 
   if (config.groupBy) {
     const groupField = fields[config.groupBy];
-    if (!groupField || !groupField.groupable || groupField.model !== field.model) {
+    if (!groupField || !canGroupBy(groupField, config) || groupField.model !== field.model) {
       return errorResult(`Invalid groupBy field: ${config.groupBy}`);
     }
   }
@@ -781,6 +812,24 @@ export function validateMetricConfig(
       }
     }
   }
+
+  if (config.splitBy) {
+    const splitField = fields[config.splitBy];
+    const rowKey = config.groupBy ?? (config.dimension ? dimensionFieldFor(field.model, config.dimension, fields) : null);
+    if (!rowKey) return errorResult('A second breakdown needs a first one: set groupBy or dimension.');
+    if (!splitField || !canGroupBy(splitField, config) || splitField.model !== field.model) {
+      return errorResult(`Invalid splitBy field: ${config.splitBy}`);
+    }
+    if (rowKey === config.splitBy) return errorResult('The second breakdown must use a different field from the first.');
+    if (splitField.type === 'date' && fields[rowKey]!.type === 'date') {
+      return errorResult('Only one of the two breakdowns can be by date.');
+    }
+    if (config.aggregation === 'ratio' && fields[config.denominator!.field]!.model !== field.model) {
+      return errorResult('A ratio across two datasets can have only one breakdown.');
+    }
+  }
+  // Without a date to group, a date level means nothing.
+  if (config.dateLevel && ![config.groupBy, config.splitBy].some((k) => k && fields[k]!.type === 'date')) delete config.dateLevel;
 
   if (config.dateField && field.headcount) {
     return errorResult('Headcount is counted as of today, so it takes no date field.');
@@ -813,6 +862,11 @@ export function validateMetricConfig(
   }
 
   return { ok: true, config, field };
+}
+
+/** Text and lists can be grouped as they are; a date needs a level, or a dataset's own period. */
+function canGroupBy(field: MetricField, config: MetricConfig): boolean {
+  return field.groupable || (field.type === 'date' && Boolean(config.dateLevel));
 }
 
 function validateRatio(config: MetricConfig, field: MetricField, fields: MetricFieldRegistry): string | null {
@@ -871,6 +925,7 @@ export function fieldsUsedBy(config: MetricConfig): string[] {
     ...config.filters.map((f) => f.field),
     ...(config.aggregation === 'rate' ? config.rateFilters.map((f) => f.field) : []),
     ...(config.groupBy ? [config.groupBy] : []),
+    ...(config.splitBy ? [config.splitBy] : []),
     ...(config.dateField ? [config.dateField] : []),
     ...(config.aggregation === 'ratio' && config.denominator
       ? [
@@ -960,6 +1015,12 @@ export async function executeMetric(
     const filterKey = key ? filterKeyFor(key, registry) : null;
     if (filterKey) result.filterKey = filterKey;
     if ((aggregation === 'count' || aggregation === 'sum') && result.breakdown.every((b) => b.value >= 0)) result.additive = true;
+  }
+  if (result.split) {
+    const { aggregation, splitBy } = applied.config;
+    const filterKey = filterKeyFor(splitBy!, registry);
+    if (filterKey) result.split.filterKey = filterKey;
+    if ((aggregation === 'count' || aggregation === 'sum') && result.split.cells.every((c) => c.value >= 0)) result.split.additive = true;
   }
   return applied.notes.length ? { ...result, filterNotes: applied.notes } : result;
 }
@@ -1090,7 +1151,8 @@ function runSimple(
     });
   }
   // Dataset rows keep every value in JSON, so they always take the in-memory path.
-  if (isDatasetModel(field.model) || fieldsUsedBy(config).some((k) => fields[k]?.attribute)) {
+  // So do periods and second breakdowns, whose subtotals need the records themselves.
+  if (isDatasetModel(field.model) || config.splitBy || config.dateLevel || fieldsUsedBy(config).some((k) => fields[k]?.attribute)) {
     return runAttributeMetric(delegate, field, config, scope, fields, { keepRow });
   }
   return runMetricQuery(delegate, field, config, buildWhere(scope, config, fields), fields);
@@ -1113,6 +1175,8 @@ export function ratioParts(config: MetricConfig): { numerator: MetricConfig; den
     rateFilters: [],
     ...(config.groupBy ? { groupBy: config.groupBy } : {}),
     ...(config.dimension ? { dimension: config.dimension } : {}),
+    ...(config.splitBy ? { splitBy: config.splitBy } : {}),
+    ...(config.dateLevel ? { dateLevel: config.dateLevel } : {}),
     ...(config.dateField ? { dateField: config.dateField, ...window } : {}),
   };
   const denominator: MetricConfig = {
@@ -1122,6 +1186,8 @@ export function ratioParts(config: MetricConfig): { numerator: MetricConfig; den
     rateFilters: [],
     ...(config.groupBy ? { groupBy: config.groupBy } : {}),
     ...(config.dimension ? { dimension: config.dimension } : {}),
+    ...(config.splitBy ? { splitBy: config.splitBy } : {}),
+    ...(config.dateLevel ? { dateLevel: config.dateLevel } : {}),
     ...(d.dateField ? { dateField: d.dateField, ...window } : {}),
   };
   return { numerator, denominator };
@@ -1140,7 +1206,29 @@ function averageOf(a: MetricResult, b: MetricResult, match: (label: string) => s
     ...b,
     value: ((a.value ?? 0) + (b.value ?? 0)) / 2,
     ...(b.breakdown ? { breakdown: [...groups.values()] } : {}),
+    ...(a.split && b.split
+      ? {
+          split: {
+            ...b.split,
+            columns: averageBy(a.split.columns, b.split.columns, (c) => c.label),
+            cells: averageBy(a.split.cells, b.split.cells, cellKey),
+            total: ((a.split.total ?? 0) + (b.split.total ?? 0)) / 2,
+          },
+        }
+      : {}),
   };
+}
+
+const cellKey = (c: { row: string; column: string }): string => JSON.stringify([c.row, c.column]);
+
+function averageBy<T extends { value: number }>(a: T[], b: T[], keyOf: (item: T) => string): T[] {
+  const out = new Map<string, T>();
+  for (const item of [...b, ...a]) {
+    const seen = out.get(keyOf(item));
+    if (seen) seen.value += item.value / 2;
+    else out.set(keyOf(item), { ...item, value: item.value / 2 });
+  }
+  return [...out.values()];
 }
 
 async function runRatio(
@@ -1189,6 +1277,23 @@ async function runRatio(
       .sort(den.breakdownKind === 'time' ? (a, b) => a.label.localeCompare(b.label) : (a, b) => b.value - a.value);
   }
 
+  let split: MetricSplit | undefined;
+  if (num.split && den.split) {
+    const topColumns = new Map(num.split.columns.map((c) => [c.label, c.value]));
+    const topCells = new Map(num.split.cells.map((c) => [cellKey(c), c.value]));
+    const over = <T extends { value: number }>(items: T[], top: (item: T) => number | undefined): T[] =>
+      items.flatMap((item) => {
+        const v = divide(top(item) ?? 0, item.value);
+        return v === null ? [] : [{ ...item, value: v }];
+      });
+    split = {
+      ...(den.split.kind ? { kind: den.split.kind } : {}),
+      columns: sortColumns(over(den.split.columns, (c) => topColumns.get(c.label)), den.split.kind === 'time'),
+      cells: over(den.split.cells, (c) => topCells.get(cellKey(c))),
+      total: divide(num.split.total, den.split.total),
+    };
+  }
+
   let comparison: MetricResult['comparison'];
   if (config.comparison && value !== null) {
     let previousValue: number | null = null;
@@ -1203,6 +1308,8 @@ async function runRatio(
             ...config,
             groupBy: undefined,
             dimension: undefined,
+            splitBy: undefined,
+            dateLevel: undefined,
             comparison: undefined,
             dateWindow: 'custom',
             dateFrom: new Date(range.start.getTime() - ms).toISOString(),
@@ -1233,6 +1340,7 @@ async function runRatio(
     valueFormat: config.percent ? 'percent' : 'number',
     ...(breakdown ? { breakdown } : {}),
     ...(breakdown && den.breakdownKind ? { breakdownKind: den.breakdownKind } : {}),
+    ...(split ? { split } : {}),
     ...(comparison ? { comparison } : {}),
   };
 }
@@ -1336,6 +1444,34 @@ function measure(rows: Row[], field: MetricField, config: MetricConfig, fields: 
   }
 }
 
+/** Most pairs of groups a second breakdown may have; a chart or table is unreadable long before this. */
+export const SPLIT_CELL_LIMIT = 5_000;
+
+/** Periods run oldest first, groups largest first, and records with no value always come last. */
+function sortColumns<T extends { label: string; value: number }>(columns: T[], isTime: boolean): T[] {
+  return [...columns].sort((a, b) => {
+    if ((a.label === EMPTY_SPLIT_LABEL) !== (b.label === EMPTY_SPLIT_LABEL)) return a.label === EMPTY_SPLIT_LABEL ? 1 : -1;
+    return isTime ? a.label.localeCompare(b.label) : b.value - a.value || a.label.localeCompare(b.label);
+  });
+}
+
+/** Every period from the first to the last, so a month with no records shows as zero instead of vanishing. */
+export function periodsBetween(first: Date, last: Date, grain: DatasetGrain): string[] {
+  const end = periodLabel(last, grain);
+  const labels: string[] = [];
+  const monthly = { month: 1, quarter: 3, year: 12 }[grain as 'month' | 'quarter' | 'year'];
+  for (let i = 0; i < 1_000; i++) {
+    // Counted from the first of the month: adding a month to the 31st would skip one.
+    const at = monthly
+      ? new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + i * monthly, 1))
+      : new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth(), first.getUTCDate() + i * (grain === 'week' ? 7 : 1)));
+    const label = periodLabel(at, grain);
+    labels.push(label);
+    if (label >= end) break;
+  }
+  return labels;
+}
+
 async function runAttributeMetric(
   delegate: any,
   field: MetricField,
@@ -1374,10 +1510,15 @@ async function runAttributeMetric(
 
   const value = measure(current, field, config, fields);
 
+  // A date level chosen for the card beats the dataset's own period.
+  const grainOf = (f: MetricField): DatasetGrain | undefined => (f.type === 'date' ? (config.dateLevel ?? f.grain) : undefined);
+  const groupGrain = config.groupBy ? (shared?.grain ?? grainOf(fields[config.groupBy]!)) : undefined;
+
   let breakdown: MetricResult['breakdown'];
+  let split: MetricSplit | undefined;
   if (config.groupBy) {
     const groupField = fields[config.groupBy]!;
-    const grain = shared?.grain ?? groupField.grain;
+    const grain = groupGrain;
     // Keyed by the value, or for a shared dimension by its normalised form.
     const groups = new Map<string, { label: string; rows: Row[] }>();
     for (const r of current) {
@@ -1394,6 +1535,47 @@ async function runAttributeMetric(
     breakdown = [...groups.values()]
       .map(({ label, rows }) => ({ label, value: round2(measure(rows, field, config, fields)) }))
       .sort(grain ? (a, b) => a.label.localeCompare(b.label) : (a, b) => b.value - a.value);
+
+    if (config.dateLevel && grain && config.aggregation === 'count' && breakdown.length > 1) {
+      const times = [...groups.values()].flatMap((g) => g.rows).map((r) => (readValue(r, groupField) as Date).getTime());
+      const [first, last] = times.reduce(([lo, hi], t) => [Math.min(lo, t), Math.max(hi, t)], [Infinity, -Infinity]);
+      const counted = new Map(breakdown.map((b) => [b.label, b.value]));
+      const labels = periodsBetween(new Date(first), new Date(last), grain);
+      // Past the cap the periods are too many to fill in: show only those with records.
+      if (labels.at(-1) === breakdown.at(-1)!.label) breakdown = labels.map((label) => ({ label, value: counted.get(label) ?? 0 }));
+    }
+
+    if (config.splitBy) {
+      const splitField = fields[config.splitBy]!;
+      const splitGrain = grainOf(splitField);
+      const columns = new Map<string, Row[]>();
+      const cells: MetricSplit['cells'] = [];
+      const inTable = [...groups.values()];
+      for (const { label: row, rows } of inTable) {
+        const byColumn = new Map<string, Row[]>();
+        for (const r of rows) {
+          const v = readValue(r, splitField);
+          const column = v == null || v === '' ? EMPTY_SPLIT_LABEL : v instanceof Date ? periodLabel(v, splitGrain ?? 'day') : String(v);
+          for (const map of [byColumn, columns]) {
+            const list = map.get(column);
+            if (list) list.push(r);
+            else map.set(column, [r]);
+          }
+        }
+        for (const [column, list] of byColumn) cells.push({ row, column, value: round2(measure(list, field, config, fields)) });
+        if (cells.length > SPLIT_CELL_LIMIT) {
+          return errorResult(`These two breakdowns make more than ${SPLIT_CELL_LIMIT.toLocaleString()} combinations; choose a field with fewer values.`);
+        }
+      }
+      const shown = inTable.flatMap((g) => g.rows);
+      split = {
+        ...(splitGrain ? { kind: 'time' as const } : {}),
+        columns: sortColumns([...columns].map(([label, rows]) => ({ label, value: round2(measure(rows, field, config, fields)) })), Boolean(splitGrain)),
+        cells,
+        total: round2(measure(shown, field, config, fields)),
+        ...(current.length > shown.length ? { withoutRow: current.length - shown.length } : {}),
+      };
+    }
   }
 
   let comparison: MetricResult['comparison'];
@@ -1422,7 +1604,8 @@ async function runAttributeMetric(
     formattedValue: formatValue(field, value, config.aggregation),
     valueFormat: valueFormatOf(field, config.aggregation),
     ...(breakdown ? { breakdown } : {}),
-    ...(breakdown && (shared?.grain ?? fields[config.groupBy!]?.grain) ? { breakdownKind: 'time' as const } : {}),
+    ...(breakdown && groupGrain ? { breakdownKind: 'time' as const } : {}),
+    ...(split ? { split } : {}),
     ...(comparison ? { comparison } : {}),
   };
 }

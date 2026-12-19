@@ -124,9 +124,19 @@ describe.skipIf(!hasTestDatabase)('agent tools', () => {
     expect(ctx.layout.widgets[0]!.config.visual).toEqual({ chart: 'column', limit: 4, color: 'blue' });
 
     const line = await update({ widgetId: card.widgetId, config: { visual: { chart: 'line' } } });
-    expect(line.ignoredOptions).toEqual([expect.stringContaining('needs a breakdown by period')]);
+    expect(line.ignoredOptions).toEqual([expect.stringContaining('Needs a breakdown by period')]);
     await expect(update({ widgetId: card.widgetId, config: { visual: { chart: 'pie' } } })).rejects.toThrow('Invalid arguments');
     expect((await add({ widgetType: 'kpi-hires', config: { visual: { color: 'blue' } } })).ignoredOptions).toEqual(['visual']);
+  });
+
+  it('keeps a second breakdown and says when the chosen chart hides it', async () => {
+    const ctx = makeCtx(orgId);
+    const metricConfig = { field: 'application.count', aggregation: 'count', groupBy: 'application.source', splitBy: 'application.status' };
+    const stacked = await tool(ctx, 'add_widget')({ widgetType: 'custom-card', config: { title: 'Sources', metricConfig, visual: { chart: 'stacked' } } });
+    expect(stacked.ignoredOptions ?? []).toEqual([]);
+    expect(ctx.layout.widgets[0]!.config.metricConfig).toMatchObject({ splitBy: 'application.status' });
+    const column = await tool(ctx, 'update_widget')({ widgetId: stacked.widgetId, config: { visual: { chart: 'column' } } });
+    expect(column.ignoredOptions).toEqual([expect.stringContaining('shows only the first breakdown')]);
   });
 
   it('rejects unknown widget types and invalid custom metrics', async () => {

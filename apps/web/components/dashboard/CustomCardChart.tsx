@@ -41,12 +41,12 @@ function PointTooltip({ active, payload, label, format }: TooltipPayload) {
 }
 
 /** Every group is named, so long names are cut; the tooltip has them in full. */
-const shortName = (raw: string) => {
+export const shortName = (raw: string) => {
   const name = filterValueLabel(raw);
   return name.length > 12 ? `${name.slice(0, 11)}…` : name;
 };
 
-const TICK = { fill: '#737373', fontSize: 10 };
+export const CHART_TICK = { fill: '#737373', fontSize: 10 };
 
 /** A custom card's breakdown as columns, a line or an area (F3.2, D2.1). */
 export function CustomCardChart({ visual, format, selected, onSelect }: { visual: ResolvedVisual; format: ValueFormat } & ChartSelection) {
@@ -63,14 +63,14 @@ export function CustomCardChart({ visual, format, selected, onSelect }: { visual
     <XAxis
       key="x"
       dataKey="label"
-      tick={TICK}
+      tick={CHART_TICK}
       axisLine={false}
       tickLine={false}
       minTickGap={12}
       {...(isTime ? {} : { interval: 0, tickFormatter: shortName })}
       {...(slant ? { angle: -35, textAnchor: 'end' as const, height: 52 } : {})}
     />,
-    <YAxis key="y" tick={TICK} axisLine={false} tickLine={false} width={48} allowDecimals tickFormatter={short} />,
+    <YAxis key="y" tick={CHART_TICK} axisLine={false} tickLine={false} width={48} allowDecimals tickFormatter={short} />,
   ];
   const labels = showValues && (
     <LabelList dataKey="value" position="top" formatter={short} style={{ fill: '#a3a3a3', fontSize: 10 }} />

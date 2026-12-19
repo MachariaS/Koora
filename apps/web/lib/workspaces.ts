@@ -24,6 +24,7 @@ interface WidgetLike {
     metricConfig?: {
       field?: string;
       groupBy?: string;
+      splitBy?: string;
       dateField?: string;
       filters?: Array<{ field?: string }>;
       rateFilters?: Array<{ field?: string }>;
@@ -39,6 +40,7 @@ function fieldsOf(widget: WidgetLike): string[] {
   return [
     m.field,
     m.groupBy,
+    m.splitBy,
     m.dateField,
     ...(m.filters ?? []).map((f) => f.field),
     ...(m.rateFilters ?? []).map((f) => f.field),

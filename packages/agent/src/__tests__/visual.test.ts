@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CUSTOM_CARD_PRESETS } from '@koora/analytics';
-import { chartsFor, compactVisual, formatVisualValue, PRESETS_WITH_BREAKDOWN, resolveVisual, visualSpecSchema } from '../visual';
+import { chartUnavailable, chartsFor, compactVisual, formatVisualValue, OTHER_COLOR, PRESETS_WITH_BREAKDOWN, recommendedChart, resolveVisual, visualSpecSchema } from '../visual';
 
 const groups = [8, 7, 6, 5, 4, 3, 2].map((value, i) => ({ label: `Team ${10 - i}`, value }));
 const periods = Array.from({ length: 30 }, (_, i) => ({ label: `P${String(i).padStart(2, '0')}`, value: i }));
@@ -72,5 +72,66 @@ describe('visual spec', () => {
   it('knows which presets have a breakdown', () => {
     const grouped = Object.entries(CUSTOM_CARD_PRESETS).filter(([, p]) => p.config.groupBy || p.config.dimension).map(([k]) => k);
     expect([...PRESETS_WITH_BREAKDOWN].sort()).toEqual(grouped.sort());
+  });
+});
+
+describe('a second breakdown', () => {
+  // Seven levels, A the largest, over two departments.
+  const names = ['G', 'F', 'E', 'D', 'C', 'B', 'A'];
+  const cells = names.flatMap((column, i) => [
+    { row: 'Sales', column, value: i + 1 },
+    { row: 'Legal', column, value: 1 },
+  ]);
+  const columns = names.map((label, i) => ({ label, value: i + 2 })).reverse();
+  const result = {
+    breakdown: [{ label: 'Sales', value: 28 }, { label: 'Legal', value: 7 }],
+    additive: true as const,
+    split: { columns, cells, total: 35, additive: true as const },
+  };
+
+  it('names five colours and adds the rest up, so every row still reaches its total', () => {
+    const { chart, split } = resolveVisual(undefined, result);
+    expect(chart).toBe('stacked');
+    expect(split!.series.map((s) => s.label)).toEqual(['A', 'B', 'C', 'D', 'E', 'Other (2)']);
+    expect(split!.series.at(-1)).toMatchObject({ color: OTHER_COLOR, other: true });
+    expect(new Set(split!.series.map((s) => s.color)).size).toBe(6);
+    for (const row of split!.rows) expect(row.values.reduce<number>((a, b) => a + (b ?? 0), 0)).toBe(row.total);
+  });
+
+  it('keeps a colour on its value when the order by size changes', () => {
+    const few = { ...result, split: { ...result.split, columns: columns.slice(0, 3) } };
+    const flipped = { ...few, split: { ...few.split, columns: [...few.split.columns].reverse() } };
+    expect(resolveVisual(undefined, flipped).split!.series).toEqual(resolveVisual(undefined, few).split!.series);
+  });
+
+  it('shows every column in a pivot table, with nothing folded', () => {
+    const { split } = resolveVisual({ chart: 'pivot' }, result);
+    expect(split!.series).toHaveLength(7);
+    expect(split!.series.some((s) => s.other)).toBe(false);
+    expect(split!.total).toBe(35);
+  });
+
+  it('never stacks or folds averages', () => {
+    const averages = { ...result, additive: undefined, split: { ...result.split, additive: undefined } };
+    const { chart, split } = resolveVisual({ chart: 'stacked' }, averages);
+    expect(chart).toBe('grouped');
+    expect(split!.series.some((s) => s.other)).toBe(false);
+  });
+
+  it('leaves the second breakdown out of charts that show one', () => {
+    expect(resolveVisual({ chart: 'bar' }, result).split).toBeUndefined();
+  });
+
+  it('says why a chart does not fit, and recommends one that does', () => {
+    const base = { rows: 'group', columns: 'none', additive: true } as const;
+    expect(chartUnavailable('stacked', base)).toMatch(/second breakdown/);
+    expect(chartUnavailable('stacked_area', { ...base, columns: 'group' })).toMatch(/period/);
+    expect(chartUnavailable('stacked100', { ...base, columns: 'group', additive: false })).toMatch(/cannot be stacked/);
+    for (const rows of ['none', 'group', 'time'] as const)
+      for (const columns of ['none', 'group', 'time'] as const)
+        for (const additive of [true, false]) {
+          const shape = { rows, columns, additive };
+          expect(chartUnavailable(recommendedChart(shape), shape)).toBeUndefined();
+        }
   });
 });

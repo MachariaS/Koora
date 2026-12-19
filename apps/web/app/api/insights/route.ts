@@ -98,6 +98,8 @@ function describeMetricConfig(config: MetricConfig, fields: MetricFieldRegistry)
     desc += `, grouped by ${(fields[config.groupBy]?.label ?? config.groupBy).toLowerCase()}`;
   }
   if (config.dimension) desc += `, grouped by ${config.dimension} (a dimension shared across datasets)`;
+  if (config.splitBy) desc += `, then by ${(fields[config.splitBy]?.label ?? config.splitBy).toLowerCase()}`;
+  if (config.dateLevel) desc += `, with dates grouped by ${config.dateLevel}`;
   if (config.dateField && config.dateWindow) {
     const windowLabel = DATE_WINDOW_LABELS[config.dateWindow] ?? config.dateWindow;
     desc += `, over ${windowLabel.toLowerCase()} (based on ${(fields[config.dateField]?.label ?? config.dateField).toLowerCase()})`;
@@ -143,6 +145,17 @@ async function buildExplainSystemPrompt(
   if (result.breakdown?.length) {
     const groupLabel = fields[config.groupBy ?? '']?.label ?? 'category';
     lines.push(`Breakdown by ${groupLabel}: ${result.breakdown.map((b) => `${b.label}: ${b.value}`).join(', ')}`);
+  }
+
+  if (result.split?.cells.length) {
+    const splitLabel = fields[config.splitBy ?? '']?.label ?? 'second category';
+    // The largest cells say most; a full table would drown them.
+    const cells = [...result.split.cells].sort((a, b) => b.value - a.value).slice(0, 30);
+    lines.push(
+      `Each group by ${splitLabel}${cells.length < result.split.cells.length ? ` (the ${cells.length} largest of ${result.split.cells.length})` : ''}: ${cells
+        .map((c) => `${c.row}, ${c.column}: ${c.value}`)
+        .join('; ')}`,
+    );
   }
 
   if (deptBreakdown?.length) {
@@ -276,6 +289,7 @@ function buildSuggestSystemPrompt(fields: MetricFieldRegistry): string {
       const bits = [`${key} — ${field.label} (${modelLabelFor(field.model, fields)})`];
       if (field.aggregations.length) bits.push(`aggregations: ${field.aggregations.join(', ')}`);
       if (field.groupable) bits.push('groupable');
+      else if (field.type === 'date') bits.push('date, groupable with dateLevel');
       if (field.dimension) bits.push(`shared dimension: ${field.dimension}`);
       if (field.filterable) bits.push('filterable');
       if (field.enumValues && !field.attribute) bits.push(`values: ${field.enumValues.join(', ')}`);
@@ -295,6 +309,8 @@ Respond with ONLY a single JSON object — no markdown, no commentary, no code f
   "filters": [{ "field": string, "operator": "equals" | "not_equals" | "in" | "not_in" | "contains" | "greater_than" | "less_than" | "between" | "is_null" | "is_not_null", "value"?: string | number | (string | number)[] }],
   "rateFilters": [ /* same shape as filters — ONLY used when aggregation is "rate", to define the numerator */ ],
   "groupBy"?: string,
+  "splitBy"?: string,
+  "dateLevel"?: "day" | "week" | "month" | "quarter" | "year",
   "dimension"?: "department" | "location" | "month" | "employee" | "manager",
   "dateField"?: string,
   "dateWindow"?: "last_7" | "last_30" | "last_90" | "last_365" | "this_year" | "all_time",
@@ -308,13 +324,15 @@ Available fields (key — label (model); notes):
 ${fieldsDescription}
 
 Rules:
-- "field", every "filters[].field", every "rateFilters[].field", "groupBy" and "dateField" must be one of the keys listed above.
-- "filters", "rateFilters", "groupBy" and "dateField" must belong to the SAME model as "field".
+- "field", every "filters[].field", every "rateFilters[].field", "groupBy", "splitBy" and "dateField" must be one of the keys listed above.
+- "filters", "rateFilters", "groupBy", "splitBy" and "dateField" must belong to the SAME model as "field".
 - Only use "rate" with "rateFilters" to express a percentage of one dataset (e.g. "% of offers accepted"). Never compute percentages manually.
 - Use "ratio" to divide one number by another, including across datasets (e.g. "applications per open role"). Its "denominator" filters and dateField belong to the denominator field's model. For a rate over a period such as yearly attrition, window the top with "dateField"/"dateWindow" and leave the denominator's dateField out; set "percent": true.
 - For how many people work here, use "employee.headcount" with "count": everyone who has started and not left, people on leave included. Use "employee.count" to count employee records, e.g. hires or leavers in a period.
 - "distinct_count" counts different values of a groupable field (e.g. "how many departments").
 - "dimension" breaks down by a shared dimension instead of "groupBy" (never both): each model groups by its own field marked "shared dimension". Use it to break down a ratio across two datasets, e.g. visits per clinician by location; both models need a field with that dimension.
+- "splitBy" is a second breakdown (e.g. "headcount by department and level"); use it only together with "groupBy" or "dimension", with a different field.
+- "groupBy" or "splitBy" (not both) may be a date field when "dateLevel" is set, e.g. "hires by month and department": "groupBy" the start date, "dateLevel" "month", "splitBy" the department.
 - A ratio across two datasets cannot have "groupBy"; use "dimension" if both have one.
 - For fields with listed "values", filter values must match one of those values exactly.
 - Always include "filters" and "rateFilters" as arrays, even if empty.

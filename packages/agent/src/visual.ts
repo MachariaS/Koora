@@ -6,7 +6,8 @@
 import type { MetricResult } from '@koora/analytics';
 import { z } from 'zod';
 
-export const CHART_TYPES = ['auto', 'number', 'bar', 'column', 'line', 'area', 'donut', 'share'] as const;
+export const CHART_TYPES = ['auto', 'number', 'bar', 'column', 'line', 'area', 'donut', 'share', 'stacked', 'stacked100', 'stacked_area', 'grouped', 'pivot'] as const;
+export type ChartType = (typeof CHART_TYPES)[number];
 export const VISUAL_SORTS = ['largest', 'smallest', 'name'] as const;
 export const VISUAL_COLORS = ['teal', 'blue', 'amber'] as const;
 
@@ -15,12 +16,15 @@ const DEFAULT_CATEGORIES = 6;
 const DEFAULT_PERIODS = 24;
 /** A donut or share bar names this many groups; the rest become one "Other" part. */
 const NAMED_PARTS = 5;
+/** Pivot tables hold more than charts before they stop being readable. */
+const DEFAULT_PIVOT_ROWS = 20;
+const MAX_PIVOT_COLUMNS = 24;
 
 export const visualSpecSchema = z.object({
   chart: z
     .enum(CHART_TYPES)
     .optional()
-    .describe('auto: columns for a breakdown by period, bars otherwise. number: no chart. line, area: only for a breakdown by period. donut, share (one bar split into parts of 100%): only for counts or sums by group, never averages or rates'),
+    .describe('auto: columns for a breakdown by period, bars otherwise. number: no chart. line, area: only for a breakdown by period. donut, share (one bar split into parts of 100%): only for counts or sums by group, never averages or rates. The rest need metricConfig.splitBy: stacked, stacked100 (each bar is 100%), stacked_area (periods only) for counts or sums; grouped (side by side) and pivot (a table with totals) for any measure; line then draws one line per splitBy value'),
   sort: z.enum(VISUAL_SORTS).optional().describe('Order of the groups; periods always run oldest to newest'),
   limit: z
     .number()
@@ -34,7 +38,6 @@ export const visualSpecSchema = z.object({
   showValues: z.boolean().optional().describe('Write the value beside each mark; on by default for bars only'),
 });
 export type VisualSpec = z.infer<typeof visualSpecSchema>;
-export type ChartType = (typeof CHART_TYPES)[number];
 
 /** Strongest first. Bars step down the ramp by rank; columns and lines use the first. */
 export const VISUAL_RAMPS: Record<(typeof VISUAL_COLORS)[number], readonly string[]> = {
@@ -47,21 +50,76 @@ export const VISUAL_RAMPS: Record<(typeof VISUAL_COLORS)[number], readonly strin
  * Colours for the parts of a donut or share bar, in fixed order: neighbours
  * stay apart for colour-blind readers on the card background. "Other" is grey.
  */
-export const PART_COLORS = ['#0D9488', '#3B82F6', '#D97706', '#8B5CF6', '#DB2777'] as const;
+export const PART_COLORS = ['#0D9488', '#3B82F6', '#D97706', '#7C3AED', '#EC4899'] as const;
 export const OTHER_COLOR = '#737373';
 
-type Breakdown = Pick<MetricResult, 'breakdown' | 'breakdownKind' | 'additive'>;
+type Breakdown = Pick<MetricResult, 'breakdown' | 'breakdownKind' | 'additive' | 'split'>;
+
+type Axis = 'none' | 'group' | 'time';
+/** What a chart has to draw: the first breakdown, the second, and whether the parts add up to a whole. */
+export interface ChartShape {
+  rows: Axis;
+  columns: Axis;
+  additive: boolean;
+}
+
+/** Charts that draw the second breakdown. A line chart does too when there is one. */
+const SPLIT_CHARTS: readonly ChartType[] = ['stacked', 'stacked100', 'stacked_area', 'grouped', 'pivot'];
+export const usesSplit = (chart: ChartType, shape: Pick<ChartShape, 'columns'>): boolean =>
+  SPLIT_CHARTS.includes(chart) || (chart === 'line' && shape.columns === 'group');
+
+/** Why a chart cannot show these fields, or undefined when it can. The builder shows the reason. */
+export function chartUnavailable(chart: ChartType, { rows, columns, additive }: ChartShape): string | undefined {
+  if (chart === 'auto' || chart === 'number') return undefined;
+  if (rows === 'none') return 'Needs a breakdown';
+  if (SPLIT_CHARTS.includes(chart)) {
+    if (columns === 'none') return 'Needs a second breakdown';
+    if (chart === 'pivot') return undefined;
+    if (columns === 'time') return 'Needs the date as the first breakdown, not the second';
+    if (chart === 'stacked_area' && rows !== 'time') return 'Needs a breakdown by period';
+    if (chart !== 'grouped' && !additive) return 'Needs a count or a sum: averages and rates cannot be stacked';
+    return undefined;
+  }
+  if ((chart === 'line' || chart === 'area') && rows !== 'time') return 'Needs a breakdown by period';
+  if (chart === 'donut' || chart === 'share') {
+    if (rows === 'time') return 'Needs a breakdown by group, not by period';
+    if (!additive) return 'Needs a count or a sum: averages and rates do not add up to a whole';
+  }
+  return undefined;
+}
+
+/** The chart "Automatic" draws. */
+export function recommendedChart({ rows, columns, additive }: ChartShape): Exclude<ChartType, 'auto'> {
+  if (rows === 'none') return 'number';
+  if (columns === 'time') return 'pivot';
+  if (columns === 'group') return additive ? 'stacked' : rows === 'time' ? 'line' : 'grouped';
+  return rows === 'time' ? 'column' : 'bar';
+}
+
+function shapeOf(result: Breakdown): ChartShape {
+  const all = result.breakdown ?? [];
+  return {
+    rows: !all.length ? 'none' : result.breakdownKind === 'time' ? 'time' : 'group',
+    columns: !all.length || !result.split?.columns.length ? 'none' : (result.split.kind ?? 'group'),
+    additive: result.additive === true && all.every((b) => b.value >= 0) && all.some((b) => b.value > 0),
+  };
+}
+
+/** Why a chart cannot show this result, or undefined when it can. */
+export const chartUnavailableFor = (chart: ChartType, result: Breakdown): string | undefined => chartUnavailable(chart, shapeOf(result));
 
 /**
  * The charts this result can be drawn as, in menu order. Parts of a whole need
  * values that add up to one: counts and sums do, averages and rates do not.
  */
 export function chartsFor(result: Breakdown): Array<Exclude<ChartType, 'auto'>> {
-  const all = result.breakdown ?? [];
-  if (!all.length) return ['number'];
-  if (result.breakdownKind === 'time') return ['column', 'line', 'area', 'bar', 'number'];
-  const whole = result.additive === true && all.every((b) => b.value >= 0) && all.some((b) => b.value > 0);
-  return whole ? ['bar', 'column', 'donut', 'share', 'number'] : ['bar', 'column', 'number'];
+  const shape = shapeOf(result);
+  const order = [
+    ...(['stacked', 'stacked100', 'stacked_area', 'grouped', 'pivot'] as const),
+    ...(shape.rows === 'time' ? (['column', 'line', 'area', 'bar'] as const) : (['bar', 'column', 'donut', 'share'] as const)),
+    'number' as const,
+  ];
+  return order.filter((c) => !chartUnavailable(c, shape));
 }
 
 /** Presets whose metric has a breakdown. Mirrors CUSTOM_CARD_PRESETS, which client code cannot import. */
@@ -87,6 +145,24 @@ export function compactVisual(raw: unknown): VisualSpec | undefined {
   return Object.keys(spec).length ? spec : undefined;
 }
 
+export interface VisualSeries {
+  label: string;
+  color: string;
+  /** Stands for every series not named, so it cannot be clicked. */
+  other?: true;
+}
+
+/** The second breakdown as drawn: a colour per series, or a column in a pivot table. */
+export interface ResolvedSplit {
+  series: VisualSeries[];
+  /** One value per series, in the same order. null where there are no records to measure. */
+  rows: Array<{ label: string; total: number; values: Array<number | null> }>;
+  /** Each series over every row, including rows the limit leaves out. */
+  totals: number[];
+  total: number | null;
+  additive: boolean;
+}
+
 export interface ResolvedVisual {
   chart: Exclude<ChartType, 'auto'>;
   /** `other` marks the part that stands for every group not named. */
@@ -98,6 +174,53 @@ export interface ResolvedVisual {
   colors: readonly string[];
   showTotal: boolean;
   showValues: boolean;
+  /** Set when the chart draws the second breakdown. */
+  split?: ResolvedSplit;
+}
+
+function resolveSplit(split: NonNullable<MetricResult['split']>, points: ResolvedVisual['points'], pivot: boolean, whole: boolean) {
+  const additive = whole && split.additive === true;
+  let named = split.columns;
+  let rest: typeof named = [];
+  if (pivot) named = split.kind === 'time' ? named.slice(-MAX_PIVOT_COLUMNS) : named.slice(0, MAX_PIVOT_COLUMNS);
+  else {
+    if (named.length > NAMED_PARTS + 1) {
+      // The largest are named. "Not set" is listed last whatever its size, so rank by value here.
+      const top = new Set([...named].sort((a, b) => b.value - a.value).slice(0, NAMED_PARTS).map((c) => c.label));
+      rest = named.filter((c) => !top.has(c.label));
+      named = named.filter((c) => top.has(c.label));
+    }
+    // By name, not size: a filter that changes which is largest must not swap the colours.
+    named = [...named].sort((a, b) => a.label.localeCompare(b.label, undefined, { numeric: true }));
+  }
+
+  const values = new Map<string, Map<string, number>>();
+  for (const c of split.cells) {
+    const row = values.get(c.row) ?? new Map<string, number>();
+    values.set(c.row, row.set(c.column, c.value));
+  }
+  const series: VisualSeries[] = named.map((c, i) => ({ label: c.label, color: PART_COLORS[i] ?? OTHER_COLOR }));
+  // Averages and rates cannot be added up into an "Other", so the rest is only counted in the note.
+  const foldRest = rest.length > 0 && additive;
+  if (foldRest) series.push({ label: `Other (${rest.length})`, color: OTHER_COLOR, other: true });
+
+  const resolved: ResolvedSplit = {
+    series,
+    rows: points.map((p) => {
+      const row = values.get(p.label);
+      const own = named.map((c) => row?.get(c.label) ?? (additive && !pivot ? 0 : null));
+      return {
+        label: p.label,
+        total: p.value,
+        values: foldRest ? [...own, rest.reduce((sum, c) => sum + (row?.get(c.label) ?? 0), 0)] : own,
+      };
+    }),
+    totals: [...named.map((c) => c.value), ...(foldRest ? [rest.reduce((sum, c) => sum + c.value, 0)] : [])],
+    total: split.total,
+    additive,
+  };
+  const hidden = pivot ? split.columns.length - named.length : foldRest ? 0 : rest.length;
+  return { resolved, hidden };
 }
 
 /** What a card draws for this result. A chart the data cannot support falls back to one it can. */
@@ -105,17 +228,18 @@ export function resolveVisual(raw: unknown, result: Breakdown): ResolvedVisual {
   const spec = compactVisual(raw) ?? {};
   const all = result.breakdown ?? [];
   const isTime = result.breakdownKind === 'time';
+  const shape = shapeOf(result);
 
   let chart: ResolvedVisual['chart'];
   if (!all.length || spec.chart === 'number') chart = 'number';
-  else if (!spec.chart || spec.chart === 'auto') chart = isTime ? 'column' : 'bar';
+  else if (!spec.chart || spec.chart === 'auto') chart = recommendedChart(shape);
   // A line between unrelated groups would show a trend that is not there, and a
   // donut of averages would show parts of a whole that does not exist.
   else if (chartsFor(result).includes(spec.chart)) chart = spec.chart;
-  else chart = isTime ? 'column' : 'bar';
+  else chart = recommendedChart(shape);
   const parts = chart === 'donut' || chart === 'share';
 
-  const limit = spec.limit ?? (isTime ? DEFAULT_PERIODS : DEFAULT_CATEGORIES);
+  const limit = spec.limit ?? (isTime ? DEFAULT_PERIODS : chart === 'pivot' ? DEFAULT_PIVOT_ROWS : DEFAULT_CATEGORIES);
   let points: ResolvedVisual['points'] = [];
   if (chart !== 'number') {
     if (isTime) points = all.slice(-limit);
@@ -142,15 +266,25 @@ export function resolveVisual(raw: unknown, result: Breakdown): ResolvedVisual {
   }
 
   const hidden = chart === 'number' || parts ? 0 : all.length - points.length;
+  const drawn = result.split && usesSplit(chart, shape) ? resolveSplit(result.split, points, chart === 'pivot', shape.additive) : null;
+  const notes = [
+    hidden <= 0 ? '' : isTime ? `Latest ${points.length} of ${all.length} periods` : `${hidden} more not shown`,
+    drawn?.hidden ? `${drawn.hidden} more ${chart === 'pivot' ? 'columns' : 'series'} not shown` : '',
+    chart === 'pivot' && (hidden > 0 || drawn?.hidden) ? 'Totals include them' : '',
+    drawn && result.split!.withoutRow
+      ? `${result.split!.withoutRow.toLocaleString('en-US')} ${result.split!.withoutRow === 1 ? 'record has' : 'records have'} no value for this breakdown and ${result.split!.withoutRow === 1 ? 'is' : 'are'} left out`
+      : '',
+  ].filter(Boolean);
   return {
     chart,
     points,
     isTime,
-    leftOut: hidden <= 0 ? null : isTime ? `Latest ${points.length} of ${all.length} periods` : `${hidden} more not shown`,
+    leftOut: notes.length ? notes.join('. ') : null,
     colors: VISUAL_RAMPS[spec.color ?? 'teal'],
     // Without a chart the number is all there is to show.
     showTotal: chart === 'number' || spec.showTotal !== false,
     showValues: spec.showValues ?? (chart === 'bar' || parts),
+    ...(drawn ? { split: drawn.resolved } : {}),
   };
 }
 
