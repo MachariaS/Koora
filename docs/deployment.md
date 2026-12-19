@@ -355,6 +355,7 @@ settings a report stays approved and its page says it was not sent.
 
 ## Things to know
 
+- **Calculated fields and dataset links (D1.5, D1.4)** need migrations `20261220090000_calculated_fields` and `20261220100000_dataset_links` (applied by the worker's release step, so deploy the worker before the web app). No settings or jobs.
 - **Heroku Postgres credentials can rotate** during Heroku maintenance. Heroku updates its own `DATABASE_URL` automatically, but **Vercel's copy does not update**. If the web app suddenly can't reach the database, copy the new URL into Vercel and redeploy.
 - **Upload limits: 50 MB for CSV, 10 MB for Excel.** Files go from the browser straight to R2 with a signed URL that is valid for 15 minutes and bound to the file's size and type, so Vercel's 4.5 MB body limit no longer applies. The bucket needs the CORS policy in step 4 of the R2 setup. Excel is capped lower because the worker reads a whole workbook into memory: a 15 MB workbook peaked near 575 MB, over the Eco dyno's 512 MB. Locally, with `STORAGE_DRIVER=local`, uploads still go through the app and are limited to 4 MB.
 - **Uploaded files are deleted after 30 days.** The worker's daily `file-retention` job (03:20 UTC) deletes a file once no import has read it for 30 days, and direct uploads that were never imported after 24 hours. Until then an upload's mapping can be edited and the file read again. No R2 lifecycle rule is needed; if you add one, make it longer than 30 days.

@@ -19,15 +19,44 @@ interface FieldListProps {
   usedIn: Record<string, string[]>;
   onPick: (key: string) => void;
   onDrag: (key: string | null) => void;
+  /** Opens the calculated field editor; only given to those who can save one. */
+  onNew?: () => void;
   /** What the last click did, read out to screen readers too. */
   message: string;
 }
 
 /** The dataset's fields, to drag onto a zone or click to add (D2.1). */
-export function FieldList({ datasets, dataset, onDatasetChange, fields, usedIn, onPick, onDrag, message }: FieldListProps) {
+export function FieldList({ datasets, dataset, onDatasetChange, fields, usedIn, onPick, onDrag, onNew, message }: FieldListProps) {
   const [search, setSearch] = useState('');
   const query = search.trim().toLowerCase();
   const shown = fields.filter(([, f]) => f.label.toLowerCase().includes(query));
+  const linked = new Map<string, typeof fields>();
+  for (const entry of shown) {
+    const from = entry[1].related?.dataset;
+    if (from) linked.set(from, [...(linked.get(from) ?? []), entry]);
+  }
+  const row = ([key, f]: [string, MetricField]) => (
+    <li key={key}>
+      <button
+        type="button"
+        draggable
+        onDragStart={(e) => {
+          e.dataTransfer.setData('text/plain', f.label);
+          e.dataTransfer.effectAllowed = 'copy';
+          onDrag(key);
+        }}
+        onDragEnd={() => onDrag(null)}
+        onClick={() => onPick(key)}
+        title={`${f.label}: drag to a box, or click to add`}
+        className="flex w-full cursor-grab items-center gap-2 rounded px-1.5 py-1 text-left text-xs text-neutral-200 hover:bg-neutral-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500/60 active:cursor-grabbing"
+      >
+        <span className="w-7 shrink-0 text-[10px] text-neutral-500" title={TYPE_MARKS[f.type].name}>{TYPE_MARKS[f.type].mark}</span>
+        <span className="min-w-0 flex-1 truncate">{f.related?.name ?? f.label}</span>
+        {f.calc && <span className="shrink-0 text-[10px] italic text-neutral-500" title="Calculated field">fx</span>}
+        {usedIn[key] && <span className="shrink-0 text-[10px] text-teal-400">{usedIn[key].join(', ')}</span>}
+      </button>
+    </li>
+  );
   return (
     <div className="flex flex-col rounded-lg border border-neutral-800 p-3 md:sticky md:top-0 md:max-h-[calc(85vh-3rem)] md:self-start">
       <label className="block space-y-1.5">
@@ -51,29 +80,25 @@ export function FieldList({ datasets, dataset, onDatasetChange, fields, usedIn, 
         className="mt-2 w-full rounded-lg border border-neutral-700 bg-neutral-800 px-2 py-1.5 text-sm text-white placeholder:text-neutral-500 focus:border-teal-500 focus:outline-none"
       />
       <ul aria-label="Fields" className="mt-2 max-h-40 min-h-0 flex-1 space-y-0.5 overflow-y-auto md:max-h-none">
-        {shown.map(([key, f]) => (
-          <li key={key}>
-            <button
-              type="button"
-              draggable
-              onDragStart={(e) => {
-                e.dataTransfer.setData('text/plain', f.label);
-                e.dataTransfer.effectAllowed = 'copy';
-                onDrag(key);
-              }}
-              onDragEnd={() => onDrag(null)}
-              onClick={() => onPick(key)}
-              title={`${f.label}: drag to a box, or click to add`}
-              className="flex w-full cursor-grab items-center gap-2 rounded px-1.5 py-1 text-left text-xs text-neutral-200 hover:bg-neutral-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500/60 active:cursor-grabbing"
-            >
-              <span className="w-7 shrink-0 text-[10px] text-neutral-500" title={TYPE_MARKS[f.type].name}>{TYPE_MARKS[f.type].mark}</span>
-              <span className="min-w-0 flex-1 truncate">{f.label}</span>
-              {usedIn[key] && <span className="shrink-0 text-[10px] text-teal-400">{usedIn[key].join(', ')}</span>}
-            </button>
+        {shown.filter(([, f]) => !f.related).map(row)}
+        {[...linked].map(([from, entries]) => (
+          <li key={from}>
+            {/* Opened by a search, or when one of its fields is in use. */}
+            <details open={Boolean(query) || entries.some(([key]) => usedIn[key]) || undefined} className="mt-1 border-t border-neutral-800 pt-1">
+              <summary className="cursor-pointer rounded px-1.5 py-1 text-xs text-neutral-400 hover:text-neutral-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500/60">
+                {from} <span className="text-[10px] text-neutral-500">linked</span>
+              </summary>
+              <ul aria-label={`Fields from ${from}`} className="space-y-0.5">{entries.map(row)}</ul>
+            </details>
           </li>
         ))}
         {shown.length === 0 && <li className="px-1.5 py-1 text-xs text-neutral-500">No field matches.</li>}
       </ul>
+      {onNew && (
+        <button type="button" onClick={onNew} className="mt-2 rounded-lg border border-neutral-700 px-2 py-1.5 text-xs text-neutral-200 hover:border-neutral-500">
+          New calculated field
+        </button>
+      )}
       <p role="status" className="mt-2 border-t border-neutral-800 pt-2 text-xs text-neutral-500">
         {message || 'Drag a field to a box, or click to add it.'}
       </p>

@@ -244,7 +244,7 @@ export function buildTools(ctx: AgentContext): LoopTool[] {
             groupable: f.groupable,
             ...(f.dimension ? { sharedDimension: f.dimension } : {}),
             filterable: f.filterable,
-            ...(f.attribute ? { custom: true } : f.enumValues ? { values: f.enumValues } : {}),
+            ...(f.related ? { fromLinkedDataset: f.related.dataset } : f.calc ? { calculated: true } : f.attribute ? { custom: true } : f.enumValues ? { values: f.enumValues } : {}),
           })),
     ),
 

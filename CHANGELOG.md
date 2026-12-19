@@ -36,6 +36,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Privacy policy: Gemini row and AI section updated to describe the redaction.
 
 ### Added
+- Calculated fields (D1.5): write a formula, or describe it and Koora drafts it, then test it on sample
+  records before saving. Use the field in cards like any other.
+- Links between datasets (D1.4): match a field in one dataset with a field in another, see how many
+  records match before saving, and use fields from both on one card. Settings suggests likely links
+  and draws how datasets join.
 - Field panel in the card builder: the dataset's fields on one side, boxes for the value, the two
   breakdowns, filters and the period on the other. Drag a field to a box or click to add it; boxes
   that cannot take it say why.

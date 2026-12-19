@@ -41,7 +41,7 @@ function ref(fieldKey: string, fields: MetricFieldRegistry): DimensionFieldRef {
 /** Whether a field could carry a dimension, ignoring what is already linked. */
 function linkable(fieldKey: string, dimension: Dimension, fields: MetricFieldRegistry): boolean {
   const f = fields[fieldKey];
-  return Boolean(f && f.groupable && !f.restricted && !METRIC_FIELDS[fieldKey] && dimensionAcceptsType(dimension, f.type));
+  return Boolean(f && !f.calc && !f.related && f.groupable && !f.restricted && !METRIC_FIELDS[fieldKey] && dimensionAcceptsType(dimension, f.type));
 }
 
 export async function getDimensionSettings(organisationId: string): Promise<DimensionSettings[]> {

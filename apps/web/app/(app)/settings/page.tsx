@@ -4,6 +4,8 @@ import { Suspense, useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { AUTONOMY_INFO, AUTONOMY_LEVELS, autonomyRank, type AutonomyLevel } from '@koora/agent/autonomy';
+import { CalculatedFieldsSection } from '@/components/settings/CalculatedFieldsSection';
+import { DatasetLinksSection } from '@/components/settings/DatasetLinksSection';
 import { DimensionsSection } from '@/components/settings/DimensionsSection';
 import { TeamSection } from '@/components/settings/TeamSection';
 import { DeleteOrganisationSection } from '@/components/settings/DeleteOrganisationSection';
@@ -196,6 +198,8 @@ function SettingsTabs() {
             </Link>
           </section>
           <MetricsSection onError={setError} />
+          <CalculatedFieldsSection onError={setError} />
+          <DatasetLinksSection onError={setError} />
           <DimensionsSection onError={setError} />
         </>
       )}

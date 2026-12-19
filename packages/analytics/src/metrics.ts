@@ -11,6 +11,8 @@ import {
   type Dimension,
 } from '@koora/db';
 import { DATASET_GRAINS } from '@koora/db/src/datasets';
+import { ExpressionError, compileExpression, type CompiledExpression, type ExprType } from './expressions';
+import { attachRelated, relatedFields, type DatasetLinkLike, type RelatedField } from './links';
 import {
   filterKeyFor,
   fitFieldFilters,
@@ -50,6 +52,10 @@ export interface MetricField {
   format?: 'number' | 'currency' | 'percent';
   /** Key inside the record's `attributes` JSON, for a custom field (F3.1). */
   attribute?: string;
+  /** For a calculated field (D1.5): the fields its formula reads, and how to work it out for a record. */
+  calc?: { formula: string; reads: string[]; run: (row: Row) => unknown };
+  /** For a field that comes from a linked dataset (D1.4). */
+  related?: RelatedField;
   /** Visible only to Owner and Admin once roles ship (F3.6). */
   restricted?: boolean;
   /** The dataset's name, for fields of a custom dataset (F3.2). */
@@ -153,6 +159,15 @@ export function customFieldKey(model: string, key: string): string {
   return `${model}.attr.${key}`;
 }
 
+export function calculatedFieldKey(model: string, key: string): string {
+  return `${model}.calc.${key}`;
+}
+
+/** Whether a field's value is only known once the record is read, so the database cannot filter or group by it. */
+function readFromRow(field: MetricField | undefined): boolean {
+  return Boolean(field?.attribute || field?.calc || field?.related);
+}
+
 export interface FieldDefinitionLike {
   entity: string;
   key: string;
@@ -179,10 +194,83 @@ export interface DimensionLinkLike {
   fieldKey: string;
 }
 
+export interface CalculatedFieldLike {
+  entity: string;
+  key: string;
+  label: string;
+  formula: string;
+}
+
+const EXPR_TYPES: Record<FieldValueType, ExprType> = { number: 'number', string: 'text', enum: 'text', date: 'date' };
+
+/**
+ * Compiles a formula for one kind of record. Fields are found by key or by
+ * label, and only among that record's own stored fields: a calculated field
+ * cannot read another, so formulas never go round in circles.
+ */
+export function compileFormula(
+  formula: string,
+  model: string,
+  fields: MetricFieldRegistry,
+  maxLength?: number,
+): CompiledExpression {
+  const usable = Object.entries(fields).filter(([, f]) => f.model === model && !f.calc && (f.column || f.attribute));
+  return compileExpression(
+    formula,
+    (name) => {
+      const wanted = name.toLowerCase();
+      const byKey = usable.find(([key]) => key === name);
+      const found = byKey ? [byKey] : usable.filter(([, f]) => f.label.toLowerCase() === wanted);
+      if (found.length > 1) {
+        throw new ExpressionError(`More than one field is called "${name}". Use one of: ${found.map(([key]) => `[${key}]`).join(', ')}.`);
+      }
+      if (!found.length) throw new ExpressionError(`There is no field called "${name}" here.`);
+      return { key: found[0]![0], type: EXPR_TYPES[found[0]![1].type] };
+    },
+    maxLength,
+  );
+}
+
+/** Turns a compiled formula into a field. It is restricted when anything it reads is. */
+export function calculatedMetricField(
+  label: string,
+  model: MetricModel,
+  compiled: CompiledExpression,
+  fields: MetricFieldRegistry,
+): MetricField {
+  const type: FieldValueType = compiled.type === 'number' || compiled.type === 'date' ? compiled.type : 'string';
+  const read = compiled.reads.map((key) => fields[key]!);
+  const modelLabel = read.find((f) => f.modelLabel)?.modelLabel;
+  return {
+    ...(modelLabel ? { modelLabel } : {}),
+    label,
+    model,
+    column: null,
+    calc: {
+      formula: compiled.stored,
+      reads: compiled.reads,
+      run: (row) => {
+        const v = compiled.evaluate((key) => readValue(row, fields[key]!));
+        return typeof v === 'boolean' ? (v ? 'Yes' : 'No') : v;
+      },
+    },
+    type,
+    aggregations: type === 'number' ? ['sum', 'average', 'min', 'max'] : type === 'string' ? ['distinct_count'] : [],
+    groupable: type === 'string',
+    filterable: true,
+    ...(read.some((f) => f.restricted) ? { restricted: true } : {}),
+  };
+}
+
+/** Longer than a person may type: stored formulas name fields by their full keys. */
+export const STORED_FORMULA_LENGTH = 20_000;
+
 export function fieldsFromDefinitions(
   defs: FieldDefinitionLike[],
   datasets: DatasetLike[] = [],
   links: DimensionLinkLike[] = [],
+  calculated: CalculatedFieldLike[] = [],
+  datasetLinks: DatasetLinkLike[] = [],
 ): MetricFieldRegistry {
   const out: MetricFieldRegistry = {};
   const byKey = new Map(datasets.filter((d) => isDatasetModel(d.key)).map((d) => [d.key, d]));
@@ -228,11 +316,22 @@ export function fieldsFromDefinitions(
     if (dimensionFieldFor(f.model, link.dimension, { ...METRIC_FIELDS, ...out })) continue;
     out[link.fieldKey] = { ...f, dimension: link.dimension };
   }
-  return out;
+  // Formulas last, so they see every stored field. One whose field has since
+  // been removed is left out, like the field itself.
+  const stored = { ...METRIC_FIELDS, ...out };
+  for (const c of calculated) {
+    try {
+      const compiled = compileFormula(c.formula, c.entity, stored, STORED_FORMULA_LENGTH);
+      out[calculatedFieldKey(c.entity, c.key)] = calculatedMetricField(c.label, c.entity as MetricModel, compiled, stored);
+    } catch (err) {
+      if (!(err instanceof ExpressionError)) throw err;
+    }
+  }
+  return { ...out, ...relatedFields(datasetLinks, { ...METRIC_FIELDS, ...out }) };
 }
 
 async function loadCustomFields(organisationId: string): Promise<MetricFieldRegistry> {
-  const [defs, datasets, links] = await Promise.all([
+  const [defs, datasets, links, calculated, datasetLinks] = await Promise.all([
     prisma.fieldDefinition.findMany({
       where: { organisationId },
       orderBy: [{ entity: 'asc' }, { label: 'asc' }],
@@ -247,8 +346,18 @@ async function loadCustomFields(organisationId: string): Promise<MetricFieldRegi
       select: { dimension: true, fieldKey: true },
       orderBy: { createdAt: 'asc' },
     }),
+    prisma.calculatedField.findMany({
+      where: { organisationId, archivedAt: null },
+      select: { entity: true, key: true, label: true, formula: true },
+      orderBy: { label: 'asc' },
+    }),
+    prisma.datasetLink.findMany({
+      where: { organisationId, archivedAt: null },
+      select: { id: true, fromField: true, toField: true },
+      orderBy: { createdAt: 'asc' },
+    }),
   ]);
-  return fieldsFromDefinitions(defs, datasets, links);
+  return fieldsFromDefinitions(defs, datasets, links, calculated, datasetLinks);
 }
 
 /** The fields an organisation's metrics can use: built-ins, custom fields and custom datasets. */
@@ -259,6 +368,11 @@ export async function getMetricFields(organisationId: string): Promise<MetricFie
 /** Only the custom fields and dataset fields, for screens that list them. */
 export async function getCustomMetricFields(organisationId: string): Promise<MetricFieldRegistry> {
   return loadCustomFields(organisationId);
+}
+
+/** A core record type, or a dataset that has fields in the registry. */
+export function isKnownModel(model: string, fields: MetricFieldRegistry): model is MetricModel {
+  return MODELS.includes(model as CoreModel) || (isDatasetModel(model) && Object.values(fields).some((f) => f.model === model));
 }
 
 /** The dataset a field key belongs to, even when the key is not in the registry. */
@@ -527,7 +641,7 @@ function applyDateWindow(
 // ── Query execution ──────────────────────────────────────────────────────────
 
 /** Rows of a dataset that belong to the organisation. */
-function scopeWhere(organisationId: string, model: MetricModel): Record<string, unknown> {
+export function scopeWhere(organisationId: string, model: MetricModel): Record<string, unknown> {
   if (isDatasetModel(model)) return { organisationId, dataset: { organisationId, key: model } };
   return model === 'application' ? { pipelineRole: { organisationId } } : { organisationId };
 }
@@ -904,7 +1018,7 @@ export function resolveMetricWindow(config: MetricConfig): { start: Date; end: D
   return config.dateField || config.denominator?.dateField ? getPeriodRange(config) : null;
 }
 
-function delegateFor(model: MetricModel): any {
+export function delegateFor(model: MetricModel): any {
   if (isDatasetModel(model)) return prisma.datasetRow;
   switch (model) {
     case 'employee':
@@ -1146,14 +1260,15 @@ function runSimple(
     const dimension = config.dimension;
     const groupBy = dimensionFieldFor(field.model, dimension, fields)!;
     return runAttributeMetric(delegate, field, { ...config, dimension: undefined, groupBy }, scope, fields, {
+      organisationId,
       keepRow,
       shared: { canonical, ...(dimension === 'month' ? { grain: 'month' as const } : {}) },
     });
   }
   // Dataset rows keep every value in JSON, so they always take the in-memory path.
   // So do periods and second breakdowns, whose subtotals need the records themselves.
-  if (isDatasetModel(field.model) || config.splitBy || config.dateLevel || fieldsUsedBy(config).some((k) => fields[k]?.attribute)) {
-    return runAttributeMetric(delegate, field, config, scope, fields, { keepRow });
+  if (isDatasetModel(field.model) || config.splitBy || config.dateLevel || fieldsUsedBy(config).some((k) => readFromRow(fields[k]))) {
+    return runAttributeMetric(delegate, field, config, scope, fields, { organisationId, keepRow });
   }
   return runMetricQuery(delegate, field, config, buildWhere(scope, config, fields), fields);
 }
@@ -1356,6 +1471,8 @@ export const ATTRIBUTE_ROW_LIMIT = 50_000;
 export type Row = Record<string, any> & { attributes?: unknown };
 
 export function readValue(row: Row, field: MetricField): unknown {
+  if (field.calc) return field.calc.run(row);
+  if (field.related) return field.related.read(row);
   if (field.attribute) {
     const attrs = row.attributes && typeof row.attributes === 'object' ? (row.attributes as Record<string, unknown>) : {};
     const v = attrs[field.attribute];
@@ -1482,12 +1599,16 @@ async function runAttributeMetric(
     shared?: { canonical: (value: string) => string; grain?: DatasetGrain };
     /** An extra check on each row, for filters the database cannot apply. */
     keepRow?: (row: Row) => boolean;
-  } = {},
+    organisationId: string;
+  },
 ): Promise<MetricResult> {
   const { shared, keepRow } = opts;
-  const used = fieldsUsedBy(config).map((k) => fields[k]!);
+  const used = fieldsUsedBy(config).flatMap((k) => [k, ...(fields[k]!.calc?.reads ?? [])]).map((k) => fields[k]!);
   const select: Record<string, true> = { id: true, attributes: true };
-  for (const f of used) if (f.column) select[f.column] = true;
+  for (const f of used) {
+    const column = f.column ?? f.related?.own.column;
+    if (column) select[column] = true;
+  }
 
   // Built-in base filters go to the database; custom ones are checked here.
   const where = { ...scope };
@@ -1496,7 +1617,9 @@ async function runAttributeMetric(
   if (loaded.length > ATTRIBUTE_ROW_LIMIT) {
     return errorResult(`This metric reads more than ${ATTRIBUTE_ROW_LIMIT.toLocaleString()} rows; add a filter.`);
   }
-  const customFilters = config.filters.filter((f) => fields[f.field]?.attribute);
+  const problem = await attachRelated(opts.organisationId, loaded, used, fields);
+  if (problem) return errorResult(problem);
+  const customFilters = config.filters.filter((f) => readFromRow(fields[f.field]));
   const base = loaded.filter((r) => (!keepRow || keepRow(r)) && customFilters.every((f) => matchesFilter(r, f, fields)));
 
   const dateField = config.dateField ? fields[config.dateField] : undefined;

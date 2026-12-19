@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { chartUnavailable, compactVisual, PRESETS_WITH_BREAKDOWN, recommendedChart, usesSplit, type VisualSpec } from '@koora/agent/visual';
 import { CardAppearance } from './CardAppearance';
 import { DropZone, FieldList } from './FieldPanel';
+import { CalculatedFieldEditor } from '@/components/calculated/CalculatedFieldEditor';
 import { DIMENSION_PREFIX, axisKind, bestZone, needsDateLevel, settleBreakdowns, zoneProblem, type Zone, type ZoneState } from '@/lib/widgets/fieldZones';
 import { WIDGET_REGISTRY } from '@/lib/widgets/registry';
 import type { WidgetInstance, WidgetConfig } from '@/lib/widgets/registry';
@@ -272,6 +273,9 @@ export function CustomCardBuilder({ widget, onApply, onClose }: Props) {
 
   // Built-in fields, plus this organisation's custom fields (F3.1).
   const [fields, setFields] = useState<FieldRegistry>(CLIENT_METRIC_FIELDS);
+  const [fieldsVersion, setFieldsVersion] = useState(0);
+  const [canManage, setCanManage] = useState(false);
+  const [writingField, setWritingField] = useState(false);
   useEffect(() => {
     let cancelled = false;
     fetch('/api/metric-fields')
@@ -293,6 +297,8 @@ export function CustomCardBuilder({ widget, onApply, onClose }: Props) {
             .map(([k, f]) => [k, data.builtinDimensions?.[k] ? { ...f, dimension: data.builtinDimensions[k] } : f]),
         );
         setFields({ ...builtin, ...data.fields });
+        // The same people who see restricted fields can save calculated ones: Owners and Admins.
+        setCanManage(Boolean(data.canSeeRestricted));
       })
       .catch(() => {
         // Built-in fields still work without the custom ones.
@@ -300,7 +306,7 @@ export function CustomCardBuilder({ widget, onApply, onClose }: Props) {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [fieldsVersion]);
 
   const currentField = fields[field];
   const model = currentField?.model;
@@ -609,6 +615,7 @@ export function CustomCardBuilder({ widget, onApply, onClose }: Props) {
               usedIn={usedIn}
               onPick={pickField}
               onDrag={setDragging}
+              onNew={canManage ? () => setWritingField(true) : undefined}
               message={panelMessage}
             />
           <div className="space-y-4">
@@ -919,6 +926,18 @@ export function CustomCardBuilder({ widget, onApply, onClose }: Props) {
             </span>
           </span>
         </label>
+
+        {writingField && (
+          <CalculatedFieldEditor
+            entity={model}
+            onClose={() => setWritingField(false)}
+            onSaved={(label) => {
+              setWritingField(false);
+              setFieldsVersion((v) => v + 1);
+              setPanelMessage(`Saved ${label}. Drag it to a box, or click to add it.`);
+            }}
+          />
+        )}
 
         <div className="mt-6 flex gap-2">
           <button onClick={onClose} className="flex-1 rounded-lg border border-neutral-700 py-2 text-sm text-neutral-400 hover:text-neutral-200">

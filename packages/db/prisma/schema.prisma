@@ -108,6 +108,8 @@ model Organisation {
   orgMetrics        OrgMetric[]
   digestSettings    DigestSettings?
   fieldDefinitions  FieldDefinition[]
+  calculatedFields CalculatedField[]
+  datasetLinks DatasetLink[]
   datasets          Dataset[]
   datasetRows       DatasetRow[]
   dimensionLinks    DimensionLink[]
@@ -772,6 +774,33 @@ model FieldDefinition {
   @@index([organisationId])
 }
 
+// ── CalculatedField (D1.5) ────────────────────────────────────────────────────
+// A field worked out from a record's other fields by a formula, e.g. tenure in
+// months. Nothing is stored per record: the value is computed when it is read.
+
+model CalculatedField {
+  id              String    @id @default(cuid())
+  organisationId  String
+  /// employee, pipelineRole, application, offer or a dataset's key
+  entity          String
+  /// Metric field keys end in it: "<entity>.calc.<key>". Never changes.
+  key             String
+  label           String
+  description     String?
+  /// Field names are written as metric field keys, e.g. "[employee.startDate]".
+  formula         String
+  createdByUserId String?
+  /// Set when removed, so it can be put back.
+  archivedAt      DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  organisation Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+
+  @@unique([organisationId, entity, key])
+  @@index([organisationId, archivedAt])
+}
+
 // ── Custom datasets (F3.2) ────────────────────────────────────────────────────
 // Non-person data such as clinic visits, sales or payroll totals. A dataset's
 // columns are FieldDefinition rows whose entity is the dataset's key; each row
@@ -1191,4 +1220,25 @@ model ReportRun {
 
   @@index([organisationId, status, createdAt])
   @@index([organisationId, reportKey, periodKey])
+}
+
+// ── DatasetLink (D1.4) ────────────────────────────────────────────────────────
+// Two datasets matched on a field each. Every value of `toField` belongs to one
+// record, so each `fromField` row finds at most one match.
+
+model DatasetLink {
+  id              String    @id @default(cuid())
+  organisationId  String
+  /// The "many" side, e.g. "ds_clinic_visits.attr.staff_email".
+  fromField       String
+  /// The "one" side, e.g. "employee.email".
+  toField         String
+  createdByUserId String?
+  /// Set when removed, so it can be put back.
+  archivedAt      DateTime?
+  createdAt       DateTime  @default(now())
+
+  organisation Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+
+  @@index([organisationId, archivedAt])
 }

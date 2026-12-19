@@ -79,6 +79,30 @@ export const dimensionWriteSchema = z.discriminatedUnion('kind', [
     .strict(),
 ]);
 
+// ── Calculated fields (D1.5) ──────────────────────────────────────────────────
+
+const calculatedFieldParts = {
+  label: z.string().trim().min(1, 'Give the field a name.').max(80),
+  description: z.string().trim().max(300).nullable().optional(),
+  formula: z.string().min(1, 'Write a formula first.').max(1_000, 'Keep the formula under 1,000 characters.'),
+};
+const formulaEntity = z.string().min(1).max(60);
+
+export const calculatedFieldCreateSchema = z.object({ entity: formulaEntity, ...calculatedFieldParts }).strict();
+/** Changes a field, or puts a removed one back. */
+export const calculatedFieldUpdateSchema = z.union([z.object({ restore: z.literal(true) }).strict(), z.object(calculatedFieldParts).strict()]);
+export const formulaPreviewSchema = z.object({ entity: formulaEntity, formula: calculatedFieldParts.formula }).strict();
+export const formulaSuggestSchema = z
+  .object({ entity: formulaEntity, prompt: z.string().trim().min(1, 'Describe the field first.').max(500) })
+  .strict();
+
+// ── Links between datasets (D1.4) ─────────────────────────────────────────────
+
+const joinKey = z.string().min(1).max(200);
+/** Two fields to match. Which side is which is worked out from the data. */
+export const datasetLinkSchema = z.object({ a: joinKey, b: joinKey }).strict();
+export const datasetLinkRestoreSchema = z.object({ restore: z.literal(true) }).strict();
+
 export const datasetImportSchema = z
   .object({
     datasetId: z.string().min(1).max(40).optional(),

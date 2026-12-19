@@ -292,7 +292,7 @@ function buildSuggestSystemPrompt(fields: MetricFieldRegistry): string {
       else if (field.type === 'date') bits.push('date, groupable with dateLevel');
       if (field.dimension) bits.push(`shared dimension: ${field.dimension}`);
       if (field.filterable) bits.push('filterable');
-      if (field.enumValues && !field.attribute) bits.push(`values: ${field.enumValues.join(', ')}`);
+      if (field.enumValues && !field.attribute && !field.related) bits.push(`values: ${field.enumValues.join(', ')}`);
       return `- ${bits.join('; ')}`;
     })
     .join('\n');

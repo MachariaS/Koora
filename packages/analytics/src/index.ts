@@ -407,3 +407,7 @@ export * from './insights';
 export * from './sources';
 export * from './quality';
 export * from './dimensions';
+export * from './calculated';
+export * from './links';
+export * from './relationships';
+export { ExpressionError, FORMULA_FUNCTIONS, MAX_FORMULA_LENGTH } from './expressions';

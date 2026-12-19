@@ -42,7 +42,7 @@ export const DEPARTMENT_FILTER: FilterKey = 'department';
 
 /** Whether a key names a custom field or a dataset's field, which METRIC_FIELDS does not hold. */
 export function isCustomFieldKey(key: string): boolean {
-  return key.includes('.attr.') || isDatasetModel(key.split('.')[0]!);
+  return key.includes('.attr.') || key.includes('.calc.') || key.includes('.rel.') || isDatasetModel(key.split('.')[0]!);
 }
 
 /**
@@ -53,7 +53,8 @@ export function isCustomFieldKey(key: string): boolean {
  */
 export function filterKeyFor(key: string, fields: MetricFieldRegistry): FilterKey | null {
   const field = fields[key];
-  if (!field || !field.groupable || !field.filterable || field.grain) return null;
+  // A calculated or linked field is not on the record itself, so a whole dashboard cannot be filtered by it.
+  if (!field || field.calc || field.related || !field.groupable || !field.filterable || field.grain) return null;
   if (field.type !== 'string' && field.type !== 'enum') return null;
   if (field.dimension === 'department') return DEPARTMENT_FILTER;
   if (field.dimension === 'location') return 'employee.location';

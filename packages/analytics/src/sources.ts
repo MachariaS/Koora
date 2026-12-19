@@ -22,6 +22,8 @@ import {
   applyDashboardFilters,
   type MetricAccess,
 } from './metrics';
+import { readableFormula } from './calculated';
+import { listDatasetLinks } from './relationships';
 
 // ── Metric source description ────────────────────────────────────────────────
 // "Show the source of every number": for any KPI or custom card, describe how
@@ -271,6 +273,17 @@ export function describeMetricConfig(
       `Uses custom ${custom.length === 1 ? 'field' : 'fields'} ${custom.map((f) => `"${f!.label}"`).join(', ')}, kept from imported columns. Rows with no value are left out of sums, averages and breakdowns.`,
     );
   }
+  for (const f of new Set(fieldsUsedBy(config).map((k) => fields[k]))) {
+    if (f?.calc) notes.push(`"${f.label}" is worked out for each row as: ${readableFormula(f.calc.formula, f.model, fields)}. Rows where it is empty are left out.`);
+  }
+  const links = new Map(fieldsUsedBy(config).flatMap((k) => (fields[k]?.related ? [[`${fields[k]!.related!.linkId}:${fields[k]!.related!.counts}`, fields[k]!] as const] : [])));
+  for (const { model, related } of links.values()) {
+    const { own, other, counts } = related!;
+    notes.push(
+      `Linked data: ${modelLabelFor(model, fields)} ${own.label} is matched with ${modelLabelFor(other.model, fields)} ${other.label}. ` +
+        (counts ? 'A record with no linked rows counts as 0.' : 'Rows with no match have no value for the linked fields.'),
+    );
+  }
   return { formula, details, filters, window, notes };
 }
 
@@ -440,15 +453,23 @@ export async function describeMetricSource(
     // The card's number follows the dashboard filters, so its description does too.
     const applied = applyDashboardFilters(checked.config, fields, request, access);
     const own = describeMetricConfig(applied.config, fields);
+    const related = fieldsUsedBy(checked.config).flatMap((k) => fields[k]?.related ?? []);
+    const links = related.length ? await listDatasetLinks(organisationId, new Set(related.map((r) => r.linkId))) : [];
+    const matches = links.flatMap(({ check, problem }) =>
+      check
+        ? [`${check.matched.toLocaleString()} of ${check.rows.toLocaleString()} ${check.from.dataset} records have a match in ${check.to.dataset}.${problem ? ` ${problem}` : ''}`]
+        : [],
+    );
     described = {
       title: title ?? 'Custom metric',
       ...own,
       filters: [...own.filters, ...departmentLine(applied.departments), ...fieldFilterLines(applied.filters, fields)],
-      notes: [...own.notes.filter((n) => !((applied.departments || applied.filters) && n.startsWith('No filters:'))), ...applied.notes.map((n) => n.detail)],
+      notes: [...own.notes.filter((n) => !((applied.departments || applied.filters) && n.startsWith('No filters:'))), ...matches, ...applied.notes.map((n) => n.detail)],
       models: [
         ...new Set([
           checked.field.model,
           ...(checked.config.denominator ? [fields[checked.config.denominator.field]!.model] : []),
+          ...related.map((r) => r.other.model),
         ]),
       ],
     };
