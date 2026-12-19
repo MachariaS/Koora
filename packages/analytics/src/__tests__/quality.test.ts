@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { prisma } from '@koora/db';
 import { createTestOrg, deleteTestOrg, hasTestDatabase } from '@koora/db/src/testing';
-import { getDataQuality, setEmployeeStartDate, type QualityIssueKind, type QualityReport } from '../quality';
+import { getDataQuality, removeValueMeaning, setEmployeeStartDate, setValueMeaning, type QualityIssueKind, type QualityReport } from '../quality';
 
 const now = new Date('2026-05-13T12:00:00Z');
 const daysAgo = (n: number) => new Date(now.getTime() - n * 86_400_000);
@@ -101,6 +101,31 @@ describe.skipIf(!hasTestDatabase)('data quality', () => {
     expect(JSON.stringify(report)).not.toContain('Other');
     const counts = report.issues.map((i) => i.count);
     expect(counts).toEqual([...counts].sort((a, b) => b - a));
+  });
+
+  it('gives a value a meaning for everyone who has it, in one organisation, and takes it back', async () => {
+    const outsider = await prisma.employee.create({
+      data: { organisationId: otherOrgId, fullName: 'Outsider', metadata: { unreadValues: { employmentType: 'Zero hours' } } },
+    });
+    const types = async () =>
+      (await prisma.employee.findMany({ where: { id: { in: [ids['Zero One']!, ids['Zero Two']!, outsider.id] } }, orderBy: { fullName: 'asc' } })).map((e) => e.employmentType);
+
+    const { id, people } = await setValueMeaning(orgId, 'employmentType', 'ZERO HOURS', 'PART_TIME');
+    expect(people).toBe(2);
+    expect(await types()).toEqual([null, 'PART_TIME', 'PART_TIME']);
+    const report = await getDataQuality(orgId, now);
+    expect(report.meanings).toEqual([{ id, field: 'employmentType', value: 'ZERO HOURS', meaning: 'PART_TIME', people: 2 }]);
+    expect(find(report, 'unmapped_value').rows.map((r) => r.label)).toEqual(['HR sheet', '“Seconded”', 'HR sheet']);
+    expect((await getDataQuality(otherOrgId, now)).meanings).toEqual([]);
+
+    expect(await removeValueMeaning(otherOrgId, id)).toBeNull();
+    expect(await removeValueMeaning(orgId, id)).toEqual({ field: 'employmentType', value: 'ZERO HOURS', people: 2 });
+    expect(await types()).toEqual([null, null, null]);
+  });
+
+  it('refuses meanings that do not exist and values Koora already knows', async () => {
+    await expect(setValueMeaning(orgId, 'status', 'Seconded', 'FULL_TIME')).rejects.toThrow(/listed meanings/);
+    await expect(setValueMeaning(orgId, 'employmentType', 'Contract', 'FULL_TIME')).rejects.toThrow(/already knows/);
   });
 
   it('sets a start date only within the organisation, and returns the old one for undo', async () => {

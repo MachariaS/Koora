@@ -1,7 +1,7 @@
 import { Prisma, type DataSource, type PrismaClient } from '@prisma/client';
 import { sensitiveCategoryOf } from '@koora/db/src/customFields';
 import { employeeMatcherFor, saveEmployeeRow } from '@koora/db/src/employeeMatch';
-import { readEmployeeValues } from '@koora/db/src/employeeValues';
+import { readEmployeeValues, valueMeaningsFor } from '@koora/db/src/employeeValues';
 import type { ConnectorAdapter, ConnectionResult, SyncResult } from '../types';
 import { decryptCredentials } from '../lib/credentials';
 
@@ -130,6 +130,7 @@ export const bamboohrConnector: ConnectorAdapter = {
     const people = (report.employees ?? []).map((e) => pick(e as Record<string, unknown>, BAMBOOHR_FIELDS));
 
     const matcher = await employeeMatcherFor(prisma, dataSource.id);
+    const meanings = await valueMeaningsFor(prisma, dataSource.organisationId);
     const idFor = new Map<string, string>();
 
     for (const p of people) {
@@ -142,7 +143,7 @@ export const bamboohrConnector: ConnectorAdapter = {
         continue;
       }
       try {
-        const { employmentType, status, unread } = readEmployeeValues({ employmentType: p.employmentHistoryStatus, status: p.status });
+        const { employmentType, status, unread } = readEmployeeValues({ employmentType: p.employmentHistoryStatus, status: p.status }, meanings);
         await saveEmployeeRow(prisma, matcher, {
           organisationId: dataSource.organisationId,
           dataSourceId: dataSource.id,

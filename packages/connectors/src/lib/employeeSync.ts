@@ -1,7 +1,8 @@
 import { Prisma, type DataSource, type PrismaClient } from '@prisma/client';
 import { buildAttributes, ensureFieldDefinitions, recordEnumValues } from '@koora/db/src/customFields';
 import { employeeMatcherFor, saveEmployeeRow } from '@koora/db/src/employeeMatch';
-import { readEmployeeValues } from '@koora/db/src/employeeValues';
+import { readEmployeeValues, valueMeaningsFor } from '@koora/db/src/employeeValues';
+import { linkManagers } from '@koora/db/src/managers';
 import type { SyncResult } from '../types';
 
 export type RawRow = Record<string, string>;
@@ -60,6 +61,9 @@ export async function syncEmployeeRows(
   // without an ID column, or a changed mapping (F3.5), never adds everyone twice.
   const matcher = await employeeMatcherFor(prisma, dataSource.id);
 
+  const meanings = await valueMeaningsFor(prisma, dataSource.organisationId);
+  const managers = new Map<string, string | null>();
+
   let rowsSynced = 0;
   let rowsFailed = 0;
   const errors: string[] = [];
@@ -83,7 +87,7 @@ export async function syncEmployeeRows(
       const { employmentType, status, unread } = readEmployeeValues({
         employmentType: get(row, 'employmentType'),
         status: get(row, 'status'),
-      });
+      }, meanings);
       const sharedData = {
         organisationId: dataSource.organisationId,
         dataSourceId: dataSource.id,
@@ -102,7 +106,8 @@ export async function syncEmployeeRows(
 
       const externalId = get(row, 'externalId')?.trim() || options.fallbackExternalId?.(row, i);
 
-      await saveEmployeeRow(prisma, matcher, { ...sharedData, externalId: externalId || null }, unread);
+      const id = await saveEmployeeRow(prisma, matcher, { ...sharedData, externalId: externalId || null }, unread);
+      managers.set(id, get(row, 'managerId') || null);
       rowsSynced++;
     } catch (err) {
       rowsFailed++;
@@ -110,6 +115,7 @@ export async function syncEmployeeRows(
     }
   }
 
+  await linkManagers(prisma, dataSource.id, managers);
   await recordEnumValues(prisma, dataSource.organisationId, 'employee', customColumns, customValues);
 
   return { rowsSynced, rowsFailed, errors };

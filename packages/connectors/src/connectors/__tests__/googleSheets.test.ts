@@ -210,6 +210,28 @@ describe.skipIf(!hasTestDatabase)('google sheets sync', () => {
     expect((await people())[4]).toEqual(['PART_TIME', 'ACTIVE', {}]);
   });
 
+  it('links managers by ID, email or name, listed in any order, and keeps one it cannot find', async () => {
+    const ds = await source(validCreds());
+    await confirmMappings(ds.id, { managerId: 'Manager' });
+    const managers = async () => {
+      const people = await prisma.employee.findMany({ where: { dataSourceId: ds.id }, include: { manager: true }, orderBy: { fullName: 'asc' } });
+      return people.map((p) => [p.manager?.fullName ?? null, p.metadata]);
+    };
+    google.values = [
+      ['Full Name', 'Email', 'Manager'],
+      ['Amina', 'amina@x.test', 'chao@x.test'],
+      ['Brian', '', 'amina'],
+      ['Chao', 'chao@x.test', 'Chao'],
+      ['Dana', '', 'Somebody Else'],
+    ];
+    await googleSheetsConnector.sync(ds, prisma);
+    expect(await managers()).toEqual([['Chao', null], ['Amina', null], [null, null], [null, { unknownManager: 'Somebody Else' }]]);
+
+    google.values = [['Full Name', 'Email', 'Manager'], ['Amina', 'amina@x.test', ''], ['Dana', '', 'Amina']];
+    await googleSheetsConnector.sync(ds, prisma);
+    expect(await managers()).toEqual([[null, null], ['Amina', null], [null, null], ['Amina', {}]]);
+  });
+
   it('takes the name of the spreadsheet, but never replaces a name someone chose', async () => {
     const nameAfterSync = async (name: string) => {
       const ds = await source(validCreds());

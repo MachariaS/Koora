@@ -36,6 +36,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Privacy policy: Gemini row and AI section updated to describe the redaction.
 
 ### Added
+- Data quality: an Owner or Admin can say what a value Koora does not know means, for example that
+  "Zero hours" is part-time. It applies at once to everyone with that value and to every later sync
+  and import, from any source, and can be removed again.
+- The Manager column of spreadsheets, Airtable and uploaded files now links people to their manager,
+  by ID, email or full name. A manager Koora cannot find is shown on Data quality.
 - Reports tab: a monthly workforce report and a quarterly board pack, for any recent month or
   quarter. Each shows its figures against the period before, the trend, every department, the mix
   by location and employment type, and how each number is worked out. Export PDF opens a printable

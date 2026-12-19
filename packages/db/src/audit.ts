@@ -39,6 +39,8 @@ export const AUDIT_ACTIONS = {
   'source.export': { label: 'Downloaded a data source', category: 'export' },
   'import.upload': { label: 'Uploaded a file', category: 'change' },
   'import.confirm': { label: 'Imported a file', category: 'change' },
+  'data.value_meaning': { label: 'Set what a value means', category: 'change' },
+  'data.value_meaning_remove': { label: 'Removed what a value means', category: 'delete' },
   'data.employee_update': { label: 'Fixed an employee record', category: 'change' },
   'dimension.update': { label: 'Changed shared dimensions', category: 'change' },
   'dimension.delete': { label: 'Removed a dimension link or alias', category: 'delete' },

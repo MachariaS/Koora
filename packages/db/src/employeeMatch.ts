@@ -97,7 +97,7 @@ export async function employeeMatcherFor(prisma: PrismaClient, dataSourceId: str
 }
 
 /**
- * Updates the matched person or creates one. `data` is everything the row
+ * Updates the matched person or creates one, and returns their id. `data` is everything the row
  * sets; the external ID is added when the row has one. `unread` is the values
  * of the row that could not be read, kept on the person until a later row can be.
  */
@@ -106,7 +106,7 @@ export async function saveEmployeeRow(
   matcher: EmployeeMatcher,
   data: Prisma.EmployeeUncheckedCreateInput,
   unread: UnreadValues = {},
-): Promise<'created' | 'updated'> {
+): Promise<string> {
   const externalId = data.externalId?.trim() || null;
   const id = matcher.match({ externalId, email: data.email, fullName: data.fullName });
   const metadata = withUnreadValues(id ? matcher.metadataOf(id) : undefined, unread);
@@ -118,10 +118,10 @@ export async function saveEmployeeRow(
   if (id) {
     await prisma.employee.update({ where: { id }, data: row });
     if (metadata) matcher.setMetadata(id, metadata);
-    return 'updated';
+    return id;
   }
   const created = await prisma.employee.create({ data: row, select: { id: true } });
   matcher.created(created.id, externalId);
   if (metadata) matcher.setMetadata(created.id, metadata);
-  return 'created';
+  return created.id;
 }

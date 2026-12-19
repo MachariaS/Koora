@@ -1,4 +1,15 @@
-import { dimensionValueKey, prisma, READ_FIELDS, unreadValuesOf, type ReadField } from '@koora/db';
+import {
+  FIELD_VALUES,
+  prisma,
+  READ_FIELDS,
+  readValueKey,
+  toEmployeeStatus,
+  toEmploymentType,
+  unknownManagerOf,
+  unreadValuesOf,
+  type ReadField,
+} from '@koora/db';
+import { Prisma, type EmployeeStatus, type EmploymentType } from '@prisma/client';
 
 // ── Data quality (F2.8) ──────────────────────────────────────────────────────
 // Problems in an organisation's data that make its numbers wrong: people with
@@ -24,6 +35,8 @@ export interface QualityRow {
   detail: string;
   /** App path that shows or fixes this row, if there is one. */
   link: string | null;
+  /** A value the organisation can give a meaning to, if this row is one. */
+  unread?: { field: ReadField; value: string };
 }
 
 export interface QualityIssue {
@@ -37,10 +50,20 @@ export interface QualityIssue {
   rows: QualityRow[];
 }
 
+/** What the organisation says one of its own values means. */
+export interface ValueMeaning {
+  id: string;
+  field: ReadField;
+  value: string;
+  meaning: string;
+  people: number;
+}
+
 export interface QualityReport {
   checkedAt: string;
   employees: number;
   issues: QualityIssue[];
+  meanings: ValueMeaning[];
 }
 
 interface EmployeeRow {
@@ -112,12 +135,14 @@ const KNOWN_VALUES: Record<ReadField, string> = {
   employmentType: 'Koora reads full-time, part-time, contractor and intern, in any spelling',
   status: 'Koora reads active, inactive and on leave, so they count as active for now',
 };
+const meaningKey = (field: string, value: string) => `${field}:${readValueKey(value)}`;
 const peopleCount = (n: number) => `${n} ${n === 1 ? 'person' : 'people'}`;
 
 /** Values the import could not map: columns nobody mapped, and employment types and statuses it could not read. */
 function unmapped(
   employees: EmployeeRow[],
   sources: Map<string, { name: string; kind: string; mappings: Array<{ sourceField: string; canonicalField: string; confirmedByUser: boolean }> }>,
+  explained: Set<string>,
 ): QualityIssue {
   const rows: QualityRow[] = [];
   for (const [id, source] of sources) {
@@ -137,15 +162,23 @@ function unmapped(
   // One row per value, not per person: one fix at the source covers everyone who has it.
   const unread = new Map<string, { sourceId: string | null; field: ReadField; value: string; people: number }>();
   const blankTypes = new Map<string, number>();
+  const managers = new Map<string, { sourceId: string | null; value: string; people: number }>();
   for (const e of employees) {
     const values = unreadValuesOf(e.metadata);
     for (const field of READ_FIELDS) {
       const value = values[field];
-      if (!value) continue;
-      const key = `${e.dataSourceId}:${field}:${dimensionValueKey(value) || value}`;
+      if (!value || explained.has(meaningKey(field, value))) continue;
+      const key = `${e.dataSourceId}:${field}:${readValueKey(value)}`;
       const seen = unread.get(key);
       if (seen) seen.people++;
       else unread.set(key, { sourceId: e.dataSourceId, field, value, people: 1 });
+    }
+    const manager = unknownManagerOf(e.metadata);
+    if (manager) {
+      const key = `${e.dataSourceId}:manager:${manager.toLowerCase()}`;
+      const seen = managers.get(key);
+      if (seen) seen.people++;
+      else managers.set(key, { sourceId: e.dataSourceId, value: manager, people: 1 });
     }
     const source = e.dataSourceId ? sources.get(e.dataSourceId) : undefined;
     if (!e.employmentType && !values.employmentType && source?.mappings.some((m) => m.confirmedByUser && m.canonicalField === 'employmentType')) {
@@ -157,6 +190,15 @@ function unmapped(
       id: key,
       label: `“${u.value}”`,
       detail: `${FIELD_LABELS[u.field]} of ${peopleCount(u.people)} in ${sourceName(sources, u.sourceId)}. ${KNOWN_VALUES[u.field]}`,
+      link: null,
+      unread: { field: u.field, value: u.value },
+    });
+  }
+  for (const [key, m] of [...managers].sort(([, a], [, b]) => b.people - a.people)) {
+    rows.push({
+      id: key,
+      label: `“${m.value}”`,
+      detail: `Manager of ${peopleCount(m.people)} in ${sourceName(sources, m.sourceId)}. No one person there has this ID, email or full name`,
       link: null,
     });
   }
@@ -172,7 +214,7 @@ function unmapped(
     'unmapped_value',
     'Unmapped values',
     'Columns that are not mapped are not imported, and values Koora cannot read are left empty, so breakdowns by them are incomplete.',
-    'Map the open columns on the data sources page. For a value Koora cannot read, change it at the source to one it knows, then sync or import again.',
+    'Map the open columns on the data sources page. For a value Koora cannot read, choose what it means here, or change it at the source and sync again.',
     rows,
   );
 }
@@ -247,7 +289,7 @@ function staleSources(
 
 /** Every data quality issue in the organisation, most affected rows first. */
 export async function getDataQuality(organisationId: string, now: Date = new Date()): Promise<QualityReport> {
-  const [employees, sourceRows] = await Promise.all([
+  const [employees, sourceRows, aliases] = await Promise.all([
     prisma.employee.findMany({
       where: { organisationId },
       select: { id: true, fullName: true, email: true, startDate: true, employmentType: true, metadata: true, dataSourceId: true },
@@ -267,17 +309,35 @@ export async function getDataQuality(organisationId: string, now: Date = new Dat
       },
       orderBy: { name: 'asc' },
     }),
+    prisma.dimensionAlias.findMany({
+      where: { organisationId, dimension: { in: [...READ_FIELDS] } },
+      orderBy: [{ dimension: 'asc' }, { alias: 'asc' }],
+    }),
   ]);
   const sources = new Map(sourceRows.map((s) => [s.id, { ...s, mappings: s.fieldMappings }]));
+
+  const using = new Map<string, number>();
+  for (const e of employees) {
+    for (const [field, value] of Object.entries(unreadValuesOf(e.metadata))) {
+      using.set(meaningKey(field, value), (using.get(meaningKey(field, value)) ?? 0) + 1);
+    }
+  }
+  const meanings = aliases.map((a) => ({
+    id: a.id,
+    field: a.dimension as ReadField,
+    value: a.alias,
+    meaning: a.canonical,
+    people: using.get(`${a.dimension}:${a.aliasKey}`) ?? 0,
+  }));
 
   const issues = [
     missingStartDates(employees, sources),
     duplicates(employees, sources),
-    unmapped(employees, sources),
+    unmapped(employees, sources, new Set(aliases.map((a) => `${a.dimension}:${a.aliasKey}`))),
     await failedImports(organisationId, now),
     staleSources(sources, now),
   ];
-  return { checkedAt: now.toISOString(), employees: employees.length, issues: issues.sort((a, b) => b.count - a.count) };
+  return { checkedAt: now.toISOString(), employees: employees.length, issues: issues.sort((a, b) => b.count - a.count), meanings };
 }
 
 /**
@@ -298,4 +358,72 @@ export async function setEmployeeStartDate(
     startDate: saved.startDate?.toISOString() ?? null,
     previousStartDate: employee.startDate?.toISOString() ?? null,
   };
+}
+
+// ── What an organisation's own values mean ───────────────────────────────────
+
+export class ValueMeaningError extends Error {}
+
+/** The organisation's people whose source wrote this value. */
+async function peopleWith(organisationId: string, field: ReadField, key: string): Promise<string[]> {
+  const people = await prisma.employee.findMany({
+    where: { organisationId, metadata: { not: Prisma.DbNull } },
+    select: { id: true, metadata: true },
+  });
+  return people
+    .filter((p) => {
+      const value = unreadValuesOf(p.metadata)[field];
+      return value !== undefined && readValueKey(value) === key;
+    })
+    .map((p) => p.id);
+}
+
+const columnFor = (field: ReadField, meaning: string | null) =>
+  field === 'employmentType'
+    ? { employmentType: meaning as EmploymentType | null }
+    : { status: (meaning ?? 'ACTIVE') as EmployeeStatus };
+
+/**
+ * Says what a value means, for every source now and later. People who already
+ * have the value are updated at once. Returns how many.
+ */
+export async function setValueMeaning(
+  organisationId: string,
+  field: ReadField,
+  value: string,
+  meaning: string,
+): Promise<{ id: string; people: number }> {
+  if (!(FIELD_VALUES[field] as readonly string[]).includes(meaning)) throw new ValueMeaningError('Choose one of the listed meanings.');
+  if (field === 'employmentType' ? toEmploymentType(value) : toEmployeeStatus(value)) {
+    throw new ValueMeaningError('Koora already knows this value.');
+  }
+  const alias = value.trim();
+  const aliasKey = readValueKey(alias);
+  if (!aliasKey) throw new ValueMeaningError('Enter a value.');
+  const ids = await peopleWith(organisationId, field, aliasKey);
+  const [saved] = await prisma.$transaction([
+    prisma.dimensionAlias.upsert({
+      where: { organisationId_dimension_aliasKey: { organisationId, dimension: field, aliasKey } },
+      create: { organisationId, dimension: field, alias, aliasKey, canonical: meaning },
+      update: { canonical: meaning },
+    }),
+    prisma.employee.updateMany({ where: { organisationId, id: { in: ids } }, data: columnFor(field, meaning) }),
+  ]);
+  return { id: saved.id, people: ids.length };
+}
+
+/** Forgets a meaning: the people who have the value go back to how an unread value is kept. */
+export async function removeValueMeaning(
+  organisationId: string,
+  id: string,
+): Promise<{ field: ReadField; value: string; people: number } | null> {
+  const alias = await prisma.dimensionAlias.findFirst({ where: { id, organisationId, dimension: { in: [...READ_FIELDS] } } });
+  if (!alias) return null;
+  const field = alias.dimension as ReadField;
+  const ids = await peopleWith(organisationId, field, alias.aliasKey);
+  await prisma.$transaction([
+    prisma.dimensionAlias.deleteMany({ where: { id, organisationId } }),
+    prisma.employee.updateMany({ where: { organisationId, id: { in: ids } }, data: columnFor(field, null) }),
+  ]);
+  return { field, value: alias.alias, people: ids.length };
 }

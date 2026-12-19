@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
-import type { QualityIssue, QualityIssueKind, QualityReport, QualityRow } from '@koora/analytics';
+import type { QualityIssue, QualityIssueKind, QualityReport, QualityRow, ValueMeaning } from '@koora/analytics';
 
 async function send<T>(url: string, method: string, body?: unknown): Promise<T> {
   const res = await fetch(url, {
@@ -14,6 +14,15 @@ async function send<T>(url: string, method: string, body?: unknown): Promise<T> 
   if (!res.ok) throw new Error((data as { error?: string }).error ?? 'Something went wrong.');
   return data as T;
 }
+
+/** The meanings a value can be given, by field. Mirrors FIELD_VALUES in @koora/db. */
+const MEANINGS: Record<ValueMeaning['field'], { label: string; options: Record<string, string> }> = {
+  employmentType: {
+    label: 'Employment type',
+    options: { FULL_TIME: 'Full-time', PART_TIME: 'Part-time', CONTRACTOR: 'Contractor', INTERN: 'Intern' },
+  },
+  status: { label: 'Status', options: { ACTIVE: 'Active', INACTIVE: 'Inactive', ON_LEAVE: 'On leave' } },
+};
 
 interface Fixed {
   startDate: string;
@@ -53,6 +62,17 @@ export default function DataQualityPage() {
     }
   }
 
+  /** Saves or removes a meaning, then checks again, as one value can cover many people. */
+  async function changeMeaning(url: string, method: string, body?: unknown) {
+    setError(null);
+    try {
+      await send(url, method, body);
+      setReport((await send<{ report: QualityReport }>('/api/data-quality', 'GET')).report);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not save.');
+    }
+  }
+
   const total = report?.issues.reduce((n, i) => n + i.count, 0) ?? 0;
 
   return (
@@ -85,8 +105,9 @@ export default function DataQualityPage() {
             <span className="text-neutral-600">Checked {new Date(report.checkedAt).toLocaleString()}.</span>
           </p>
           {report.issues.map((issue) => (
-            <IssueCard key={issue.kind} issue={issue} fixed={fixed} onSetStartDate={setStartDate} />
+            <IssueCard key={issue.kind} issue={issue} fixed={fixed} onSetStartDate={setStartDate} onSetMeaning={(body) => changeMeaning('/api/data-quality/values', 'POST', body)} />
           ))}
+          <MeaningsList meanings={report.meanings} onRemove={(id) => changeMeaning(`/api/data-quality/values/${id}`, 'DELETE')} />
         </>
       )}
     </main>
@@ -104,8 +125,9 @@ function IssueCard(props: {
   issue: QualityIssue;
   fixed: Record<string, Fixed>;
   onSetStartDate: (row: QualityRow, startDate: string | null) => Promise<void>;
+  onSetMeaning: (body: { field: string; value: string; meaning: string }) => Promise<void>;
 }) {
-  const { issue, fixed, onSetStartDate } = props;
+  const { issue, fixed, onSetStartDate, onSetMeaning } = props;
   const [open, setOpen] = useState(issue.count > 0 && issue.count <= 10);
 
   return (
@@ -131,6 +153,8 @@ function IssueCard(props: {
               </div>
               {issue.kind === 'missing_start_date' ? (
                 <StartDateFix row={row} fixed={fixed[row.id]} onSave={onSetStartDate} />
+              ) : row.unread ? (
+                <MeaningFix unread={row.unread} onSave={onSetMeaning} />
               ) : row.link ? (
                 <Link href={row.link} className="shrink-0 text-xs text-sky-400 hover:text-sky-300">
                   {ROW_ACTION[issue.kind] ?? 'Open'} →
@@ -143,6 +167,80 @@ function IssueCard(props: {
           )}
         </ul>
       )}
+    </section>
+  );
+}
+
+function MeaningFix(props: {
+  unread: NonNullable<QualityRow['unread']>;
+  onSave: (body: { field: string; value: string; meaning: string }) => Promise<void>;
+}) {
+  const { unread, onSave } = props;
+  const [meaning, setMeaning] = useState('');
+  const [busy, setBusy] = useState(false);
+  return (
+    <span className="flex shrink-0 items-center gap-2">
+      <select
+        aria-label={`What “${unread.value}” means`}
+        value={meaning}
+        onChange={(e) => setMeaning(e.target.value)}
+        className="rounded-lg border border-neutral-700 bg-neutral-900 px-2 py-1 text-xs text-neutral-100"
+      >
+        <option value="">This means…</option>
+        {Object.entries(MEANINGS[unread.field].options).map(([value, label]) => (
+          <option key={value} value={value}>
+            {label}
+          </option>
+        ))}
+      </select>
+      <button
+        onClick={async () => {
+          setBusy(true);
+          await onSave({ ...unread, meaning });
+          setBusy(false);
+        }}
+        disabled={busy || !meaning}
+        className="rounded-lg border border-neutral-700 px-2.5 py-1 text-xs text-neutral-200 hover:border-neutral-600 disabled:opacity-50"
+      >
+        Set
+      </button>
+    </span>
+  );
+}
+
+function MeaningsList(props: { meanings: ValueMeaning[]; onRemove: (id: string) => Promise<void> }) {
+  const [busy, setBusy] = useState<string | null>(null);
+  if (props.meanings.length === 0) return null;
+  return (
+    <section className="rounded-xl border border-neutral-800 bg-neutral-900/60 p-4">
+      <h2 className="text-base font-semibold text-white">What your values mean</h2>
+      <p className="mt-1 text-xs text-neutral-400">Used for every source, now and in later syncs. Remove one to go back to leaving the value unread.</p>
+      <ul className="mt-3 divide-y divide-neutral-800 border-t border-neutral-800">
+        {props.meanings.map((m) => (
+          <li key={m.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+            <div className="min-w-0">
+              <p className="text-sm text-neutral-100">
+                “{m.value}” means {MEANINGS[m.field].options[m.meaning] ?? m.meaning}
+              </p>
+              <p className="text-xs text-neutral-500">
+                {MEANINGS[m.field].label} · {m.people} {m.people === 1 ? 'person' : 'people'}
+              </p>
+            </div>
+            <button
+              onClick={async () => {
+                setBusy(m.id);
+                await props.onRemove(m.id);
+                setBusy(null);
+              }}
+              disabled={busy !== null}
+              aria-label={`Remove the meaning of “${m.value}”`}
+              className="shrink-0 rounded border border-neutral-700 px-2 py-0.5 text-xs text-neutral-300 hover:border-neutral-600 disabled:opacity-50"
+            >
+              Remove
+            </button>
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }

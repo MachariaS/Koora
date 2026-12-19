@@ -1,7 +1,18 @@
 import type { Job } from 'bullmq';
 import Papa from 'papaparse';
 import * as XLSX from 'xlsx';
-import { buildAttributes, employeeMatcherFor, ensureFieldDefinitions, prisma, readEmployeeValues, recordActivation, recordEnumValues, saveEmployeeRow } from '@koora/db';
+import {
+  buildAttributes,
+  employeeMatcherFor,
+  ensureFieldDefinitions,
+  linkManagers,
+  prisma,
+  readEmployeeValues,
+  recordActivation,
+  recordEnumValues,
+  saveEmployeeRow,
+  valueMeaningsFor,
+} from '@koora/db';
 import { Prisma } from '@prisma/client';
 import { readImportFile } from '@koora/storage';
 import type { DatasetTarget } from '@koora/db';
@@ -28,7 +39,8 @@ interface CanonicalEmployee {
   endDate?: Date;
   location?: string;
   externalId?: string;
-  managerId?: string;
+  /** The manager as written in the file: an ID, email or name. */
+  manager?: string;
 }
 
 // ── Value readers ─────────────────────────────────────────────────────────────
@@ -82,6 +94,7 @@ function mapRow(
       case 'level':          emp.level          = toString(raw); break;
       case 'location':       emp.location       = toString(raw); break;
       case 'externalId':     emp.externalId     = toString(raw); break;
+      case 'managerId':      emp.manager        = toString(raw); break;
       case 'employmentType': emp.employmentType = toString(raw); break;
       case 'status':         emp.status         = toString(raw); break;
       case 'startDate':      emp.startDate = toDate(raw); break;
@@ -160,6 +173,9 @@ export async function processImportProcessor(job: Job<ProcessImportJobData>): Pr
   // reading the file again after its mapping changed (F3.5) never adds everyone twice.
   const matcher = await employeeMatcherFor(prisma, dataSource.id);
 
+  const meanings = await valueMeaningsFor(prisma, organisationId);
+  const managers = new Map<string, string | null>();
+
   let rowsProcessed = 0;
   let rowsFailed = 0;
   const errorLog: { row: number; error: string }[] = [];
@@ -183,7 +199,7 @@ export async function processImportProcessor(job: Job<ProcessImportJobData>): Pr
       const attributes = customColumns.length ? buildAttributes(raw, customColumns) : undefined;
       customValues.push(attributes);
 
-      const { employmentType, status, unread } = readEmployeeValues(emp);
+      const { employmentType, status, unread } = readEmployeeValues(emp, meanings);
       const sharedData = {
         organisationId,
         dataSourceId: dataSource.id,
@@ -202,7 +218,8 @@ export async function processImportProcessor(job: Job<ProcessImportJobData>): Pr
         ...(customColumns.length ? { attributes: attributes ?? Prisma.DbNull } : {}),
       };
 
-      await saveEmployeeRow(prisma, matcher, { ...sharedData, externalId: emp.externalId ?? null }, unread);
+      const id = await saveEmployeeRow(prisma, matcher, { ...sharedData, externalId: emp.externalId ?? null }, unread);
+      managers.set(id, emp.manager ?? null);
 
       rowsProcessed++;
     } catch (err) {
@@ -214,6 +231,7 @@ export async function processImportProcessor(job: Job<ProcessImportJobData>): Pr
     }
   }
 
+  await linkManagers(prisma, dataSource.id, managers);
   await recordEnumValues(prisma, organisationId, 'employee', customColumns, customValues);
 
   await prisma.importRun.update({
