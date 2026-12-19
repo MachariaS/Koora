@@ -1,34 +1,34 @@
-const importRuns = [
-  { name: 'Employee master file', status: 'Not run yet' },
-  { name: 'Recruiting pipeline file', status: 'Not run yet' },
-  { name: 'Exit records file', status: 'Not run yet' }
-];
+import Link from 'next/link';
+import { auth } from '@clerk/nextjs/server';
+import { redirect } from 'next/navigation';
+import { prisma } from '@koora/db';
+import { ImportsList } from '@/components/data-sources/ImportsList';
+import { IMPORTS_PAGE_SIZE, listImports } from '@/lib/importHistory';
 
-export default function ImportsPage() {
+export default async function ImportsPage() {
+  const { userId } = await auth();
+  if (!userId) redirect('/sign-in');
+  const user = await prisma.user.findUnique({ where: { clerkId: userId }, select: { organisationId: true } });
+  const imports = user?.organisationId ? await listImports(user.organisationId) : [];
+
   return (
-    <main className="rounded-3xl bg-white p-8 shadow-sm ring-1 ring-slate-200">
-      <h2 className="text-2xl font-bold">Imports</h2>
-      <p className="mt-2 text-slate-600">
-        This page will show upload history, sync runs, validation results, and mapping progress.
-      </p>
-      <div className="mt-6 overflow-hidden rounded-2xl border border-slate-200">
-        <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
-          <thead className="bg-slate-50">
-            <tr>
-              <th className="px-4 py-3 font-semibold">Import Name</th>
-              <th className="px-4 py-3 font-semibold">Status</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-200 bg-white">
-            {importRuns.map((run) => (
-              <tr key={run.name}>
-                <td className="px-4 py-3">{run.name}</td>
-                <td className="px-4 py-3">{run.status}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+    <main className="mx-auto max-w-5xl space-y-6">
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-semibold text-white">Imports</h1>
+          <p className="text-sm text-neutral-400">
+            Every file upload and sync, newest first.
+            {imports.length === IMPORTS_PAGE_SIZE && ` Showing the latest ${IMPORTS_PAGE_SIZE}.`}
+          </p>
+        </div>
+        <Link
+          href="/data-sources"
+          className="shrink-0 rounded-lg bg-teal-600 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-500"
+        >
+          Add data
+        </Link>
       </div>
+      <ImportsList imports={imports} />
     </main>
   );
 }

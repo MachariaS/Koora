@@ -44,8 +44,8 @@ export default async function ImportStatusPage({
   return (
     <main className="space-y-8">
       <section>
-        <h2 className="text-2xl font-bold">Import status</h2>
-        <p className="mt-2 text-slate-600">
+        <h2 className="text-2xl font-semibold text-white">Import status</h2>
+        <p className="mt-2 text-neutral-400">
           {meta.fileName ?? importRun.dataSource.name}
         </p>
       </section>

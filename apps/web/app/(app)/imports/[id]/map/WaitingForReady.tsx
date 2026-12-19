@@ -25,7 +25,7 @@ export function WaitingForReady({ importRunId }: { importRunId: string }) {
   }, [importRunId, router]);
 
   return (
-    <div className="flex items-center gap-3 text-sm text-slate-500">
+    <div className="flex items-center gap-3 text-sm text-neutral-400">
       <svg
         className="h-5 w-5 animate-spin text-teal-500"
         viewBox="0 0 24 24"

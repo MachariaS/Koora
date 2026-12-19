@@ -145,14 +145,14 @@ export function DatasetForm({ importRunId, draft, columns, datasets }: Props) {
   }
 
   const input =
-    'w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500';
+    'w-full rounded-lg border border-neutral-700 bg-neutral-900 px-3 py-2 text-sm text-white focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500';
 
   return (
     <form onSubmit={handleSubmit} className="space-y-6">
-      <div className="grid gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:grid-cols-2">
+      <div className="grid gap-4 rounded-2xl border border-neutral-700 bg-neutral-900 p-5 shadow-sm sm:grid-cols-2">
         {datasets.length > 0 && (
           <label className="space-y-1 text-sm sm:col-span-2">
-            <span className="font-medium text-slate-700">Add to</span>
+            <span className="font-medium text-neutral-200">Add to</span>
             <select className={input} value={datasetId} onChange={(e) => setDatasetId(e.target.value)}>
               <option value="">A new dataset</option>
               {datasets.map((d) => (
@@ -166,15 +166,15 @@ export function DatasetForm({ importRunId, draft, columns, datasets }: Props) {
         {!existing && (
           <>
             <label className="space-y-1 text-sm">
-              <span className="font-medium text-slate-700">Dataset name</span>
+              <span className="font-medium text-neutral-200">Dataset name</span>
               <input className={input} value={name} maxLength={60} required onChange={(e) => setName(e.target.value)} />
             </label>
             <label className="space-y-1 text-sm">
-              <span className="font-medium text-slate-700">Description (optional)</span>
+              <span className="font-medium text-neutral-200">Description (optional)</span>
               <input className={input} value={description} maxLength={160} onChange={(e) => setDescription(e.target.value)} />
             </label>
             <label className="space-y-1 text-sm">
-              <span className="font-medium text-slate-700">Time column</span>
+              <span className="font-medium text-neutral-200">Time column</span>
               <select className={input} value={timeColumn} onChange={(e) => setTimeColumn(e.target.value)}>
                 <option value="">None</option>
                 {dateColumns.map((c) => (
@@ -185,7 +185,7 @@ export function DatasetForm({ importRunId, draft, columns, datasets }: Props) {
               </select>
             </label>
             <label className="space-y-1 text-sm">
-              <span className="font-medium text-slate-700">Chart by</span>
+              <span className="font-medium text-neutral-200">Chart by</span>
               <select className={input} value={grain} onChange={(e) => setGrain(e.target.value)}>
                 {GRAINS.map((g) => (
                   <option key={g.value} value={g.value}>
@@ -197,15 +197,15 @@ export function DatasetForm({ importRunId, draft, columns, datasets }: Props) {
           </>
         )}
         {draft.aiSuggested && !existing && (
-          <p className="text-xs text-slate-400 sm:col-span-2">
+          <p className="text-xs text-neutral-500 sm:col-span-2">
             Name and labels suggested by AI from the column names and a few redacted sample values. Check them before you import.
           </p>
         )}
       </div>
 
-      <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-        <table className="min-w-full divide-y divide-slate-100 text-sm">
-          <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
+      <div className="overflow-hidden rounded-2xl border border-neutral-700 bg-neutral-900 shadow-sm">
+        <table className="min-w-full divide-y divide-neutral-800 text-sm">
+          <thead className="bg-neutral-800/50 text-xs uppercase tracking-wide text-neutral-400">
             <tr>
               <th className="px-5 py-3 text-left font-semibold">Import</th>
               <th className="px-5 py-3 text-left font-semibold">Source column</th>
@@ -219,11 +219,11 @@ export function DatasetForm({ importRunId, draft, columns, datasets }: Props) {
               </th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-100">
+          <tbody className="divide-y divide-neutral-800">
             {columns.map((c) => {
               const s = state[c.sourceField]!;
               return (
-                <tr key={c.sourceField} className={s.include ? '' : 'bg-slate-50 text-slate-400'}>
+                <tr key={c.sourceField} className={s.include ? '' : 'bg-neutral-800/50 text-neutral-500'}>
                   <td className="px-5 py-3">
                     <input
                       type="checkbox"
@@ -233,25 +233,25 @@ export function DatasetForm({ importRunId, draft, columns, datasets }: Props) {
                       onChange={(e) => update(c.sourceField, { include: e.target.checked })}
                     />
                   </td>
-                  <td className="px-5 py-3 font-mono text-slate-800">
+                  <td className="px-5 py-3 font-mono text-white">
                     {c.sourceField}
                     {c.sensitiveCategory && (
-                      <span className="ml-2 rounded-full bg-red-50 px-2 py-0.5 font-sans text-xs text-red-700">
+                      <span className="ml-2 rounded-full bg-red-950/40 px-2 py-0.5 font-sans text-xs text-red-300">
                         {c.sensitiveCategory} data, not imported
                       </span>
                     )}
                   </td>
-                  <td className="px-5 py-3 text-slate-500">
+                  <td className="px-5 py-3 text-neutral-400">
                     {c.sampleValues.length > 0 && !c.sensitiveCategory ? (
                       <span className="space-x-1">
                         {c.sampleValues.map((v, i) => (
-                          <span key={i} className="inline-block rounded bg-slate-100 px-1.5 py-0.5 font-mono text-xs">
+                          <span key={i} className="inline-block rounded bg-neutral-800 px-1.5 py-0.5 font-mono text-xs">
                             {v.length > 20 ? v.slice(0, 20) + '…' : v}
                           </span>
                         ))}
                       </span>
                     ) : (
-                      <span className="italic text-slate-300">—</span>
+                      <span className="italic text-neutral-600">—</span>
                     )}
                   </td>
                   <td className="px-5 py-3">
@@ -303,7 +303,7 @@ export function DatasetForm({ importRunId, draft, columns, datasets }: Props) {
       </div>
 
       {error && (
-        <p className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>
+        <p className="rounded-xl border border-red-900 bg-red-950/40 px-4 py-3 text-sm text-red-300">{error}</p>
       )}
 
       <div className="flex items-center gap-4">
@@ -314,7 +314,7 @@ export function DatasetForm({ importRunId, draft, columns, datasets }: Props) {
         >
           {isSubmitting ? 'Starting import…' : 'Import dataset →'}
         </button>
-        <p className="text-xs text-slate-400">Each row becomes one dataset row. Use it in custom cards and metrics.</p>
+        <p className="text-xs text-neutral-500">Each row becomes one dataset row. Use it in custom cards and metrics.</p>
       </div>
     </form>
   );

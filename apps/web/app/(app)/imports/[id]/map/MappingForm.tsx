@@ -29,21 +29,21 @@ interface Props {
 function confidenceBadge(score: number) {
   if (score >= 0.8)
     return (
-      <span className="inline-flex items-center gap-1 rounded-full bg-green-100 px-2 py-0.5 text-xs font-medium text-green-700">
-        <span className="h-1.5 w-1.5 rounded-full bg-green-500" />
+      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-xs font-medium text-emerald-400">
+        <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
         High
       </span>
     );
   if (score >= 0.5)
     return (
-      <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-700">
+      <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 text-xs font-medium text-amber-400">
         <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
         Medium
       </span>
     );
   return (
-    <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600">
-      <span className="h-1.5 w-1.5 rounded-full bg-slate-400" />
+    <span className="inline-flex items-center gap-1 rounded-full bg-neutral-800 px-2 py-0.5 text-xs font-medium text-neutral-400">
+      <span className="h-1.5 w-1.5 rounded-full bg-neutral-500" />
       Low
     </span>
   );
@@ -88,9 +88,9 @@ export function MappingForm({ importRunId, fieldMappings }: Props) {
 
   return (
     <form onSubmit={handleSubmit} className="space-y-6">
-      <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-        <table className="min-w-full divide-y divide-slate-100 text-sm">
-          <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
+      <div className="overflow-hidden rounded-2xl border border-neutral-700 bg-neutral-900 shadow-sm">
+        <table className="min-w-full divide-y divide-neutral-800 text-sm">
+          <thead className="bg-neutral-800/50 text-xs uppercase tracking-wide text-neutral-400">
             <tr>
               <th className="px-5 py-3 text-left font-semibold">Source column</th>
               <th className="px-5 py-3 text-left font-semibold">Sample values</th>
@@ -98,24 +98,24 @@ export function MappingForm({ importRunId, fieldMappings }: Props) {
               <th className="px-5 py-3 text-left font-semibold">Map to</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-100">
+          <tbody className="divide-y divide-neutral-800">
             {fieldMappings.map((fm) => (
-              <tr key={fm.id} className="hover:bg-slate-50">
-                <td className="px-5 py-3 font-mono text-slate-800">{fm.sourceField}</td>
-                <td className="px-5 py-3 text-slate-500">
+              <tr key={fm.id} className="hover:bg-neutral-800/50">
+                <td className="px-5 py-3 font-mono text-white">{fm.sourceField}</td>
+                <td className="px-5 py-3 text-neutral-400">
                   {fm.sampleValues.length > 0 ? (
                     <span className="space-x-1">
                       {fm.sampleValues.map((v, i) => (
                         <span
                           key={i}
-                          className="inline-block rounded bg-slate-100 px-1.5 py-0.5 font-mono text-xs"
+                          className="inline-block rounded bg-neutral-800 px-1.5 py-0.5 font-mono text-xs"
                         >
                           {v.length > 20 ? v.slice(0, 20) + '…' : v}
                         </span>
                       ))}
                     </span>
                   ) : (
-                    <span className="italic text-slate-300">—</span>
+                    <span className="italic text-neutral-600">—</span>
                   )}
                 </td>
                 <td className="px-5 py-3">{confidenceBadge(fm.confidence)}</td>
@@ -133,7 +133,7 @@ export function MappingForm({ importRunId, fieldMappings }: Props) {
       </div>
 
       {error && (
-        <p className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+        <p className="rounded-xl border border-red-900 bg-red-950/40 px-4 py-3 text-sm text-red-300">
           {error}
         </p>
       )}
@@ -146,7 +146,7 @@ export function MappingForm({ importRunId, fieldMappings }: Props) {
         >
           {isSubmitting ? 'Starting import…' : 'Run import →'}
         </button>
-        <p className="text-xs text-slate-400">
+        <p className="text-xs text-neutral-500">
           Columns set to &ldquo;Skip&rdquo; will not be imported. Custom fields can be used in metrics and cards.
         </p>
       </div>

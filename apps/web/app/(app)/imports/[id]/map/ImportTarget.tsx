@@ -20,11 +20,11 @@ export function ImportTarget({
       aria-checked={target === value}
       onClick={() => setTarget(value)}
       className={`flex-1 rounded-xl border px-4 py-3 text-left text-sm transition ${
-        target === value ? 'border-teal-500 bg-teal-50 ring-1 ring-teal-500' : 'border-slate-200 bg-white hover:bg-slate-50'
+        target === value ? 'border-teal-500 bg-teal-500/10 ring-1 ring-teal-500' : 'border-neutral-700 bg-neutral-900 hover:bg-neutral-800/50'
       }`}
     >
-      <span className="block font-semibold text-slate-800">{title}</span>
-      <span className="block text-xs text-slate-500">{hint}</span>
+      <span className="block font-semibold text-white">{title}</span>
+      <span className="block text-xs text-neutral-400">{hint}</span>
     </button>
   );
   return (

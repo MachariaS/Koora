@@ -52,8 +52,8 @@ export default async function MapPage({
   if (importRun.status === 'FAILED') {
     return (
       <main className="space-y-6">
-        <h2 className="text-2xl font-bold">Import failed</h2>
-        <div className="rounded-2xl border border-red-200 bg-red-50 p-6 text-sm text-red-700">
+        <h2 className="text-2xl font-semibold text-white">Import failed</h2>
+        <div className="rounded-2xl border border-red-900 bg-red-950/40 p-6 text-sm text-red-300">
           Column detection failed for <strong>{fileName}</strong>. Please try uploading again.
         </div>
       </main>
@@ -64,8 +64,8 @@ export default async function MapPage({
     // Worker hasn't finished detecting columns yet — poll until it does
     return (
       <main className="space-y-6">
-        <h2 className="text-2xl font-bold">Detecting columns…</h2>
-        <p className="text-slate-600">
+        <h2 className="text-2xl font-semibold text-white">Detecting columns…</h2>
+        <p className="text-neutral-400">
           Analysing <strong>{fileName}</strong>. This usually takes a few seconds.
         </p>
         <WaitingForReady importRunId={importRunId} />
@@ -106,8 +106,8 @@ export default async function MapPage({
   return (
     <main className="space-y-8">
       <section>
-        <h2 className="text-2xl font-bold">Map columns</h2>
-        <p className="mt-2 text-slate-600">
+        <h2 className="text-2xl font-semibold text-white">Map columns</h2>
+        <p className="mt-2 text-neutral-400">
           Review how <strong>{fileName}</strong> will be imported. Adjust anything that looks
           wrong, then run the import.
         </p>

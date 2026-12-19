@@ -5,13 +5,15 @@
   "main": "src/index.ts",
   "types": "src/index.ts",
   "dependencies": {
-    "@prisma/client": "^5.20.0"
+    "@prisma/client": "^5.20.0",
+    "@vercel/functions": "^4.0.5"
   },
   "devDependencies": {
     "@types/node": "^22.7.4",
     "prisma": "^5.20.0",
     "ts-node": "^10.9.2",
-    "typescript": "^5.9.3"
+    "typescript": "^5.9.3",
+    "vitest": "^3"
   },
   "scripts": {
     "generate": "prisma generate",
@@ -21,7 +23,8 @@
     "seed": "ts-node --transpile-only prisma/seed.ts",
     "platform-role": "ts-node --transpile-only prisma/setPlatformRole.ts",
     "reset-two-factor": "ts-node --transpile-only prisma/resetTwoFactor.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
   },
   "prisma": {
     "seed": "ts-node --transpile-only prisma/seed.ts"

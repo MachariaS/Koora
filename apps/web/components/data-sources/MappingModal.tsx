@@ -190,7 +190,6 @@ export function MappingModal({ dataSourceId, mode = 'setup', onClose, onConfirme
                       </td>
                       <td className="px-4 py-3">
                         <MappingChoiceCell
-                          dark
                           column={fm}
                           choice={selections[fm.id] ?? initialChoice(fm)}
                           onChange={(choice) => setSelections((prev) => ({ ...prev, [fm.id]: choice }))}

@@ -252,6 +252,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - `/api/health` is public; the worker loads `.env` in development.
 
 ### Fixed
+- Pages no longer fail at random with "Something went wrong" when the database runs out of
+  connections: web servers hold fewer of them, give them back when idle, and wait and retry when
+  the database is full.
+- The Imports page lists the organisation's real uploads and syncs instead of placeholder rows, and
+  the import pages are readable on the dark theme. The import summary no longer subtracts failed
+  rows twice.
+- Data quality clears its error message when a new check succeeds.
 - Selecting several departments filtered by the first one only, and offer acceptance, time to fill,
   the pipeline funnel, the breakdown charts and the tables ignored the department altogether (D0.1).
 - A date range now includes all of its last day.

@@ -26,6 +26,7 @@ export default function DataQualityPage() {
   const [fixed, setFixed] = useState<Record<string, Fixed>>({});
 
   const load = useCallback(() => {
+    setError(null);
     send<{ report: QualityReport }>('/api/data-quality', 'GET')
       .then((d) => setReport(d.report))
       .catch((err) => setError(err instanceof Error ? err.message : 'Could not check your data.'));
@@ -74,7 +75,7 @@ export default function DataQualityPage() {
       {error && <p className="rounded-lg border border-red-900 bg-red-950/40 p-3 text-sm text-red-300">{error}</p>}
 
       {report === null ? (
-        <div className="h-40 animate-pulse rounded-xl bg-neutral-900" />
+        !error && <div className="h-40 animate-pulse rounded-xl bg-neutral-900" />
       ) : (
         <>
           <p className="text-sm text-neutral-400">

@@ -88,17 +88,15 @@ interface Props {
   column: MappableColumn;
   choice: MappingChoice;
   onChange: (choice: MappingChoice) => void;
-  dark?: boolean;
 }
 
-export function MappingChoiceCell({ column, choice, onChange, dark = false }: Props) {
-  const input = dark
-    ? 'rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-1.5 text-sm text-white focus:border-teal-500 focus:outline-none'
-    : 'rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm shadow-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500';
+export function MappingChoiceCell({ column, choice, onChange }: Props) {
+  const input =
+    'rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-1.5 text-sm text-white focus:border-teal-500 focus:outline-none';
 
   if (column.sensitiveCategory) {
     return (
-      <p className={dark ? 'text-xs text-amber-400' : 'text-xs text-amber-700'}>
+      <p className="text-xs text-amber-400">
         Not imported: this looks like {column.sensitiveCategory} data, which Koora does not hold.
       </p>
     );

@@ -1,18 +1,21 @@
 import { PrismaClient } from '@prisma/client';
+import { waitUntil } from '@vercel/functions';
+import { careForConnections, connectionUrl } from './connections';
 
 const globalForPrisma = globalThis as unknown as {
   prisma?: PrismaClient;
 };
 
-export const prisma =
-  globalForPrisma.prisma ??
-  new PrismaClient({
-    log: ['warn', 'error']
-  });
+const onVercel = Boolean(process.env.VERCEL);
 
-if (process.env.NODE_ENV !== 'production') {
-  globalForPrisma.prisma = prisma;
+function createClient(): PrismaClient {
+  const datasourceUrl = connectionUrl(process.env.DATABASE_URL, onVercel);
+  const client = new PrismaClient({ log: ['warn', 'error'], ...(datasourceUrl ? { datasourceUrl } : {}) });
+  return careForConnections(client, onVercel ? { idleMs: 5000, waitUntil } : {});
 }
+
+// One client per process, in production too: every extra client opens its own connections.
+export const prisma = (globalForPrisma.prisma ??= createClient());
 
 export { recordActivation } from './activation';
 export type { ActivationStep, PlatformRole } from '@prisma/client';
