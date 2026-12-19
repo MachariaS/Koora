@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
+import { filtersToQuery } from '@/lib/widgets/query';
 import { DASHBOARD_TEMPLATES } from '@/lib/widgets/templates';
 import type { FilterValues } from '@/components/analytics/FilterBar';
 
@@ -31,12 +32,7 @@ export function DashboardSidebar({ layouts, currentLayoutId, filters, readOnly =
   const [renameValue, setRenameValue] = useState('');
 
   function hrefFor(layoutId: string | null): string {
-    const params = new URLSearchParams({
-      from: filters.from,
-      to: filters.to,
-      months: String(filters.months),
-    });
-    if (filters.departments[0]) params.set('department', filters.departments[0]);
+    const params = filtersToQuery(filters);
     if (layoutId) params.set('layout', layoutId);
     return `/dashboard?${params.toString()}`;
   }

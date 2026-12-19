@@ -234,11 +234,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Roadmap (`docs/roadmap.md`) and Koora brand assets.
 
 ### Changed
+- Dashboard filters now reach every card (D0.1, D0.2). Custom cards follow the dashboard's dates and
+  departments: the dates replace the card's own period, and uploaded datasets are filtered through
+  their linked Department field, aliases included. "Ignore dashboard filters" in the card builder
+  keeps a card's own period. Cards that do not simply follow the filters carry a badge, such as
+  "As of today", "Last 30 days" or "Ignores dashboard filters".
+- Time to fill, recent hires and the month-by-month charts follow the dashboard dates. A widget with
+  its own date range now still follows the department filter.
+- "Explain this" and "View source" describe the number under the filters on screen.
 - Users land on the dashboard after sign-in.
 - Refreshed app shell and dashboard UI.
 - `/api/health` is public; the worker loads `.env` in development.
 
 ### Fixed
+- Selecting several departments filtered by the first one only, and offer acceptance, time to fill,
+  the pipeline funnel, the breakdown charts and the tables ignored the department altogether (D0.1).
+- A date range now includes all of its last day.
 - Signing in on the admin address now opens the console instead of a 404 (O5).
 - Google Sheets sources without an ID column no longer add everyone again on every sync: rows now match existing people by ID, then email, then name (F3.5).
 - Re-importing a file with a column no longer mapped now clears the field it used to fill.

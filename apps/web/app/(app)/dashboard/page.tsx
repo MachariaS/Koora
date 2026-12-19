@@ -3,24 +3,8 @@ import { redirect } from 'next/navigation';
 import { prisma, recordActivation } from '@koora/db';
 import { getHeadcountByDepartment } from '@koora/analytics';
 import { DashboardShell } from '@/components/dashboard/DashboardShell';
-import type { FilterValues } from '@/components/analytics/FilterBar';
+import { filtersFromQuery } from '@/lib/widgets/query';
 import type { LayoutConfig } from '@/lib/widgets/registry';
-
-// ── Helpers ───────────────────────────────────────────────────────────────────
-
-function toIso(d: Date): string {
-  return d.toISOString().split('T')[0];
-}
-
-function parseDate(value: string | null, fallbackDays: number): Date {
-  if (value) {
-    const d = new Date(value);
-    if (!isNaN(d.getTime())) return d;
-  }
-  const d = new Date();
-  d.setDate(d.getDate() - fallbackDays);
-  return d;
-}
 
 // ── Page ──────────────────────────────────────────────────────────────────────
 
@@ -88,10 +72,7 @@ export default async function DashboardPage({
   const { organisationId } = user;
   const sp = await searchParams;
 
-  const fromDate = parseDate(typeof sp.from === 'string' ? sp.from : null, 90);
-  const toDate = parseDate(typeof sp.to === 'string' ? sp.to : null, 0);
-  const months = Math.max(1, Math.min(24, Number(sp.months ?? 12)));
-  const department = typeof sp.department === 'string' ? sp.department : undefined;
+  const initialFilters = filtersFromQuery(sp);
 
   const requestedLayoutId = typeof sp.layout === 'string' ? sp.layout : null;
   const viewer = user.role === 'VIEWER';
@@ -142,14 +123,6 @@ export default async function DashboardPage({
     // Fetch departments for FilterBar
     getHeadcountByDepartment(organisationId),
   ]);
-
-  const initialFilters: FilterValues = {
-    preset: '90d',
-    from: toIso(fromDate),
-    to: toIso(toDate),
-    departments: department ? [department] : [],
-    months,
-  };
 
   // Activation counts the first view of a dashboard with data behind it, not the empty state
   // every new user lands on after sign-up.

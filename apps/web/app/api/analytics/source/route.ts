@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { MetricSourceError, accessForRole, describeMetricSource, metricSourceRequestSchema } from '@koora/analytics';
 import { requireOrgUser } from '@/lib/agent/session';
+import { rangeBound } from '@/lib/widgets/query';
 
 const KPI_METRICS: Record<string, string> = {
   'kpi-headcount': 'headcount',
@@ -13,6 +14,12 @@ const KPI_METRICS: Record<string, string> = {
 function requestFromParams(params: URLSearchParams): unknown {
   const widgetType = params.get('widgetType') ?? '';
   const opt = (key: string) => params.get(key) || undefined;
+  const departments = params.getAll('department').filter(Boolean);
+  const filters = {
+    from: rangeBound(params.get('from'), 'from') ?? undefined,
+    to: rangeBound(params.get('to'), 'to') ?? undefined,
+    ...(departments.length ? { departments } : {}),
+  };
   if (widgetType === 'custom-card') {
     const raw = params.get('metricConfig');
     let config: unknown;
@@ -23,11 +30,11 @@ function requestFromParams(params: URLSearchParams): unknown {
         return null;
       }
     }
-    return { kind: 'custom', config, metricKey: opt('metricKey'), title: opt('title') };
+    return { kind: 'custom', config, metricKey: opt('metricKey'), title: opt('title'), ...filters };
   }
   const metric = KPI_METRICS[widgetType];
   if (!metric) return null;
-  return { kind: 'builtin', metric, from: opt('from'), to: opt('to'), department: opt('department') };
+  return { kind: 'builtin', metric, ...filters };
 }
 
 /**

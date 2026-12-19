@@ -4,6 +4,7 @@
 // link holder cannot ask for anything the dashboard does not show.
 
 import { z } from 'zod';
+import type { FilterNote } from '@koora/analytics';
 import type { WidgetConfig } from './registry';
 
 export type Preset = '30d' | '90d' | '6m' | '12m' | 'ytd' | 'custom';
@@ -30,6 +31,23 @@ export const filterValuesSchema = z
 
 function toIso(d: Date): string {
   return d.toISOString().split('T')[0];
+}
+
+/**
+ * One end of a date range from a query. A plain date covers the whole day, so
+ * a range ending on the 30th includes everything on the 30th.
+ */
+export function rangeBound(value: string | null, end: 'from' | 'to'): Date | null {
+  if (!value) return null;
+  const d = new Date(end === 'to' && /^\d{4}-\d{2}-\d{2}$/.test(value) ? `${value}T23:59:59.999Z` : value);
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
+/** Calendar months a range touches, for the month-by-month charts (at most 24). */
+export function monthsInRange(from: string, to: string): number {
+  const [fy, fm] = from.split('-').map(Number);
+  const [ty, tm] = to.split('-').map(Number);
+  return Math.max(1, Math.min(24, (ty - fy) * 12 + (tm - fm) + 1));
 }
 
 /** The dates a preset covers on `now`. */
@@ -68,14 +86,20 @@ export function analyticsParams(
   filters: FilterValues,
   now: Date = new Date(),
 ): URLSearchParams | null {
+  // A custom card can opt out of every dashboard filter and keep its own.
+  const optedOut = ignoresFilters(widgetType, config);
   // Decide date range: widget-level override or dashboard filters
   const useFilters = !config.dateRange || config.dateRange === 'dashboard';
 
-  const params: Record<string, string> = useFilters
-    ? { from: filters.from, to: filters.to, months: String(filters.months) }
+  const params: Record<string, string> = useFilters && !optedOut
+    ? {
+        from: filters.from,
+        to: filters.to,
+        months: String(filters.preset === 'custom' ? monthsInRange(filters.from, filters.to) : filters.months),
+      }
     : {};
 
-  if (!useFilters && config.dateRange) {
+  if (!optedOut && !useFilters && config.dateRange) {
     const to = toIso(now);
     const d = new Date(now);
     switch (config.dateRange) {
@@ -84,10 +108,8 @@ export function analyticsParams(
       case '12m':
       default: d.setMonth(d.getMonth() - 12); break;
     }
-    params.from = toIso(d); params.to = to; params.months = config.dateRange === '12m' ? '12' : '3';
+    params.from = toIso(d); params.to = to; params.months = config.dateRange === '12m' ? '12' : config.dateRange === '30d' ? '1' : '3';
   }
-
-  if (filters.departments[0] && useFilters) params.department = filters.departments[0];
 
   switch (widgetType) {
     case 'kpi-headcount':         params.metric = 'headcount'; break;
@@ -117,7 +139,41 @@ export function analyticsParams(
     default: return null;
   }
 
-  return new URLSearchParams(params);
+  const query = new URLSearchParams(params);
+  // A widget's own date range replaces the dashboard's dates only: the departments still apply.
+  if (!optedOut) for (const d of filters.departments) query.append('department', d);
+  return query;
+}
+
+function ignoresFilters(widgetType: string, config: WidgetConfig): boolean {
+  return widgetType === 'custom-card' && config.ignoreFilters === true;
+}
+
+const TODAY: FilterNote = { badge: 'As of today', detail: 'Shows the position today. The department filter applies; the dashboard dates do not.' };
+
+/** Built-in widgets that show the position today or every application, whatever the dates. */
+const UNDATED_WIDGETS: Record<string, FilterNote> = {
+  'kpi-headcount': TODAY,
+  'chart-department-breakdown': TODAY,
+  'chart-location-breakdown': TODAY,
+  'chart-workforce-mix': TODAY,
+  'table-open-roles': TODAY,
+  'chart-pipeline-funnel': {
+    badge: 'All dates',
+    detail: 'Shows every application. The department filter applies; the dashboard dates do not.',
+  },
+};
+
+const OWN_DATES: Record<string, string> = { '30d': 'Last 30 days', '90d': 'Last 90 days', '12m': 'Last 12 months' };
+
+/** Badges for what a widget does differently from the dashboard filters. Custom cards add those the server returns. */
+export function filterNotes(widgetType: string, config: WidgetConfig): FilterNote[] {
+  if (ignoresFilters(widgetType, config)) {
+    return [{ badge: 'Ignores dashboard filters', detail: 'This card keeps its own period and filters, whatever the dashboard shows.' }];
+  }
+  if (UNDATED_WIDGETS[widgetType]) return [UNDATED_WIDGETS[widgetType]];
+  const own = config.dateRange ? OWN_DATES[config.dateRange] : undefined;
+  return own ? [{ badge: own, detail: "This card has its own date range, so the dashboard dates do not apply. The department filter does." }] : [];
 }
 
 /**
@@ -150,26 +206,32 @@ function formatDay(iso: string): string {
 export function describeFilters(filters: FilterValues): string {
   const range = `${formatDay(filters.from)} to ${formatDay(filters.to)}`;
   const period = filters.preset === 'custom' ? range : `${PRESET_LABELS[filters.preset]} (${range})`;
-  return filters.departments[0] ? `${period} · ${filters.departments[0]}` : period;
+  return filters.departments.length ? `${period} · ${filters.departments.join(', ')}` : period;
+}
+
+/** `?department=A&department=B`, or one department from an older link. */
+export function departmentsFromQuery(value: string | string[] | undefined): string[] {
+  return [...new Set((Array.isArray(value) ? value : [value ?? '']).map((d) => d.trim()).filter(Boolean))];
 }
 
 /** Filters from a URL's query (the PDF export link), or the 90-day default. */
 export function filtersFromQuery(query: Record<string, string | string[] | undefined>, now: Date = new Date()): FilterValues {
   const one = (k: string) => (typeof query[k] === 'string' ? (query[k] as string) : undefined);
   const parsed = filterValuesSchema.safeParse({
-    preset: one('preset') ?? '90d',
+    // An older link has dates but no preset: keep its dates.
+    preset: one('preset') ?? (one('from') && one('to') ? 'custom' : '90d'),
     from: one('from') ?? '',
     to: one('to') ?? '',
-    departments: one('department') ? [one('department')] : [],
+    departments: departmentsFromQuery(query.department),
     months: Number(one('months') ?? 3),
   });
   if (parsed.success) return currentFilters(parsed.data, now);
-  return { preset: '90d', departments: [], ...presetToRange('90d', now) };
+  return { preset: '90d', departments: departmentsFromQuery(query.department).slice(0, 50), ...presetToRange('90d', now) };
 }
 
-/** The query that carries filters to the PDF export page. */
+/** The query that carries filters in a dashboard link or to the PDF export page. */
 export function filtersToQuery(filters: FilterValues): URLSearchParams {
   const q = new URLSearchParams({ preset: filters.preset, from: filters.from, to: filters.to, months: String(filters.months) });
-  if (filters.departments[0]) q.set('department', filters.departments[0]);
+  for (const d of filters.departments) q.append('department', d);
   return q;
 }

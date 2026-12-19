@@ -222,6 +222,7 @@ export function CustomCardBuilder({ widget, onApply, onClose }: Props) {
   const [mode, setMode] = useState<Mode>(initialCustom ? 'custom' : 'preset');
   const [metricKey, setMetricKey] = useState(initial.metricKey ?? presetOptions[0]?.value ?? 'active-headcount');
 
+  const [ignoreFilters, setIgnoreFilters] = useState(initial.ignoreFilters ?? false);
   const [title, setTitle] = useState(initial.title ?? '');
   const [field, setField] = useState(initialCustom?.field ?? 'employee.count');
   const [aggregation, setAggregation] = useState<Aggregation>(initialCustom?.aggregation ?? 'count');
@@ -409,15 +410,16 @@ export function CustomCardBuilder({ widget, onApply, onClose }: Props) {
   }
 
   function handleApply() {
+    const optOut = ignoreFilters ? { ignoreFilters: true } : {};
     if (mode === 'preset') {
-      onApply({ metricKey });
+      onApply({ metricKey, ...optOut });
       return;
     }
     const metricConfig = buildMetricConfig();
     const defaultTitle = isRatio
       ? `${currentField?.label ?? field} per ${fields[denField]?.label ?? denField}`
       : `${AGGREGATION_LABELS[aggregation]} of ${currentField?.label ?? field}`;
-    onApply({ metricConfig, title: title.trim() || defaultTitle });
+    onApply({ metricConfig, title: title.trim() || defaultTitle, ...optOut });
   }
 
   const showRateFilters = aggregation === 'rate';
@@ -749,6 +751,22 @@ export function CustomCardBuilder({ widget, onApply, onClose }: Props) {
             </div>
           </div>
         )}
+
+        <label className="mt-5 flex items-start gap-2 rounded-lg border border-neutral-800 p-3">
+          <input
+            type="checkbox"
+            checked={ignoreFilters}
+            onChange={(e) => setIgnoreFilters(e.target.checked)}
+            className="mt-0.5 accent-teal-500"
+          />
+          <span>
+            <span className="block text-sm text-neutral-200">Ignore dashboard filters</span>
+            <span className="block text-xs text-neutral-500">
+              Keep this card&apos;s own period and show every department. When off, the dashboard&apos;s dates replace
+              the card&apos;s period. A badge on the card says when it ignores the filters.
+            </span>
+          </span>
+        </label>
 
         <div className="mt-6 flex gap-2">
           <button onClick={onClose} className="flex-1 rounded-lg border border-neutral-700 py-2 text-sm text-neutral-400 hover:text-neutral-200">

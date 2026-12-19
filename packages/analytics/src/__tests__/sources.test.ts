@@ -94,7 +94,7 @@ describe.skipIf(!hasTestDatabase)('describeMetricSource against fixture data', (
   });
 
   it('describes a built-in KPI with its datasets, sources and last sync', async () => {
-    const s = await describeMetricSource(orgId, { kind: 'builtin', metric: 'hires', from: daysAgo(30), to: new Date(), department: 'Engineering' });
+    const s = await describeMetricSource(orgId, { kind: 'builtin', metric: 'hires', from: daysAgo(30), to: new Date(), departments: ['Engineering'] });
     expect(s.title).toBe('Hires');
     expect(s.filters).toEqual(['Department is Engineering']);
     expect(s.datasets).toEqual([{ model: 'employee', label: 'Employees', rows: 6 }]);
@@ -104,9 +104,11 @@ describe.skipIf(!hasTestDatabase)('describeMetricSource against fixture data', (
     expect(s.lastSyncedAt).toBe(s.sources[0].lastSyncedAt);
   });
 
-  it('says when the department filter does not apply', async () => {
-    const s = await describeMetricSource(orgId, { kind: 'builtin', metric: 'offerAcceptance', department: 'Sales' });
-    expect(s.notes.join(' ')).toMatch(/does not apply/);
+  it('applies the department filter to offers, and says headcount is always as of today', async () => {
+    const s = await describeMetricSource(orgId, { kind: 'builtin', metric: 'offerAcceptance', departments: ['Sales', 'Marketing'] });
+    expect(s.filters).toEqual(['Department is one of Sales, Marketing']);
+    const headcount = await describeMetricSource(orgId, { kind: 'builtin', metric: 'headcount' });
+    expect(headcount.notes.join(' ')).toMatch(/as of today/);
     expect(s.datasets).toEqual([{ model: 'offer', label: 'Offers', rows: 4 }]);
   });
 

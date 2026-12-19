@@ -82,6 +82,10 @@ export const widgetConfigInputSchema = z.object({
   limit: z.number().int().min(1).max(50).optional().describe('table-recent-hires only: rows to show'),
   metricKey: z.string().optional().describe('custom-card: a preset or approved metric key from list_metrics'),
   metricConfig: metricConfigSchema.optional().describe('custom-card: a full metric definition (see describe_fields)'),
+  ignoreFilters: z
+    .boolean()
+    .optional()
+    .describe("custom-card: true keeps the card's own period and filters; otherwise the dashboard's dates and departments apply"),
 });
 export type WidgetConfigInput = z.infer<typeof widgetConfigInputSchema>;
 
@@ -115,6 +119,7 @@ export async function buildWidgetConfig(
   }
 
   if (widgetType === 'custom-card') {
+    if (input.ignoreFilters !== undefined) config.ignoreFilters = input.ignoreFilters;
     if (input.metricConfig) {
       const check = await executeMetric(ctx.organisationId, input.metricConfig);
       if (check.error) throw new Error(`Metric is not valid: ${check.error}`);
@@ -137,6 +142,7 @@ export async function buildWidgetConfig(
   } else {
     if (input.metricKey) ignored.push('metricKey');
     if (input.metricConfig) ignored.push('metricConfig');
+    if (input.ignoreFilters) ignored.push('ignoreFilters');
     if (input.title) config.title = input.title;
   }
 

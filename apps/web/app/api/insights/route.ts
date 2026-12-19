@@ -6,6 +6,7 @@ import { viewerForbidden } from '@/lib/agent/session';
 import { parseBody, insightsRequestSchema } from '@/lib/validation';
 import {
   executeMetric,
+  applyDashboardFilters,
   CUSTOM_CARD_PRESETS,
   detectAnomalies,
   getHeadcount,
@@ -13,6 +14,7 @@ import {
   modelLabelFor,
   metricConfigSchema,
   ANOMALY_THRESHOLD_PCT,
+  type DashboardFilters,
   type MetricConfig,
   type MetricFieldRegistry,
   type MetricFilter,
@@ -24,6 +26,7 @@ import type { ProviderName } from '@platform/ai';
 import type { ChatCompletionMessageParam } from 'openai/resources/chat/completions';
 import { createOrgRedactor } from '@/lib/ai/privacy';
 import { DATE_WINDOW_LABELS } from '@/lib/widgets/metricFieldOptions';
+import { rangeBound } from '@/lib/widgets/query';
 import type { WidgetInstance } from '@/lib/widgets/registry';
 
 // ── Shared helpers ────────────────────────────────────────────────────────────
@@ -111,6 +114,7 @@ async function buildExplainSystemPrompt(
   result: MetricResult,
   fields: MetricFieldRegistry,
   deptBreakdown?: MetricResult['breakdown'],
+  dashboard?: DashboardFilters,
 ): Promise<string> {
   const headcount = await getHeadcount(organisationId);
 
@@ -119,6 +123,15 @@ async function buildExplainSystemPrompt(
     `Definition: ${describeMetricConfig(config, fields)}`,
     `Current value: ${result.formattedValue} (raw: ${result.value})`,
   ];
+
+  // Say what the dashboard filters did, so the explanation is about the number on screen.
+  if (dashboard) {
+    const applied = applyDashboardFilters(config, fields, dashboard);
+    if (applied.config !== config) {
+      lines.push(`Period shown: ${applied.config.dateFrom?.slice(0, 10)} to ${applied.config.dateTo?.slice(0, 10)} (replaces any period in the definition)`);
+    }
+    if (applied.departments) lines.push(`Only these departments: ${applied.departments.join(', ')}`);
+  }
 
   if (result.comparison) {
     const cmp = result.comparison;
@@ -155,6 +168,7 @@ async function getDeptBreakdown(
   organisationId: string,
   config: MetricConfig,
   fields: MetricFieldRegistry,
+  dashboard?: DashboardFilters,
 ): Promise<MetricResult['breakdown']> {
   if (config.groupBy || config.dimension) return undefined;
 
@@ -162,14 +176,14 @@ async function getDeptBreakdown(
   const deptField = model === 'employee' ? 'employee.department' : model === 'pipelineRole' ? 'pipelineRole.department' : undefined;
   if (!deptField) return undefined;
 
-  const deptResult = await executeMetric(organisationId, { ...config, groupBy: deptField, comparison: undefined }, fields);
+  const deptResult = await executeMetric(organisationId, { ...config, groupBy: deptField, comparison: undefined }, fields, undefined, dashboard);
   return deptResult.error ? undefined : deptResult.breakdown;
 }
 
 async function handleExplain(
   organisationId: string,
   userId: string,
-  body: { cardId?: string; layoutId?: string },
+  body: { cardId?: string; layoutId?: string; filters?: { from: string; to: string; departments: string[] } },
 ): Promise<NextResponse> {
   if (!body.cardId) {
     return NextResponse.json({ error: 'cardId is required for "explain" mode.' }, { status: 422 });
@@ -204,12 +218,21 @@ async function handleExplain(
   }
 
   const fields = await getMetricFields(organisationId);
-  const result = await executeMetric(organisationId, config, fields);
+  // The same filters as the card, unless it opted out of them.
+  const dashboard: DashboardFilters | undefined =
+    body.filters && !widget.config?.ignoreFilters
+      ? {
+          from: rangeBound(body.filters.from, 'from') ?? undefined,
+          to: rangeBound(body.filters.to, 'to') ?? undefined,
+          departments: body.filters.departments,
+        }
+      : undefined;
+  const result = await executeMetric(organisationId, config, fields, undefined, dashboard);
   if (result.error) return NextResponse.json({ error: result.error }, { status: 400 });
 
-  const deptBreakdown = await getDeptBreakdown(organisationId, config, fields);
+  const deptBreakdown = await getDeptBreakdown(organisationId, config, fields, dashboard);
   const [systemPrompt, redactor] = await Promise.all([
-    buildExplainSystemPrompt(organisationId, title, config, result, fields, deptBreakdown),
+    buildExplainSystemPrompt(organisationId, title, config, result, fields, deptBreakdown, dashboard),
     createOrgRedactor(organisationId),
   ]);
 

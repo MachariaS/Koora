@@ -16,11 +16,12 @@ import type { DeptPoint } from '@/components/analytics/DepartmentBreakdownChart'
 import type { BreakdownPoint } from '@/components/analytics/LocationBreakdownChart';
 import type { FunnelPoint } from '@/components/analytics/PipelineFunnelChart';
 import type { MonthlyHAPoint } from '@/components/analytics/HiresVsAttritionChart';
-import type { MetricResult } from '@koora/analytics';
+import type { FilterNote, MetricResult } from '@koora/analytics';
 import { WIDGET_REGISTRY } from '@/lib/widgets/registry';
 import type { WidgetInstance, WidgetConfig } from '@/lib/widgets/registry';
 import type { FilterValues } from '@/components/analytics/FilterBar';
-import { analyticsParams } from '@/lib/widgets/query';
+import { analyticsParams, filterNotes } from '@/lib/widgets/query';
+import { FilterBadges } from '@/components/analytics/FilterBadges';
 
 // ── Data types ────────────────────────────────────────────────────────────────
 
@@ -96,7 +97,7 @@ const KPI_META: Record<string, { title: string; unit?: string; caption: string; 
   'kpi-offer-acceptance': { title: 'Offer Acceptance', unit: '%', caption: 'Offers accepted', icon: ICONS.check },
 };
 
-function KpiWidget({ widgetType, data, loading }: { widgetType: string; data: number; loading: boolean }) {
+function KpiWidget({ widgetType, data, loading, notes }: { widgetType: string; data: number; loading: boolean; notes: FilterNote[] }) {
   const m = KPI_META[widgetType] ?? { title: widgetType, caption: '', icon: null };
   return (
     <KpiCard
@@ -105,6 +106,7 @@ function KpiWidget({ widgetType, data, loading }: { widgetType: string; data: nu
       unit={m.unit}
       caption={m.caption}
       icon={m.icon}
+      badge={<FilterBadges notes={notes} />}
       loading={loading}
     />
   );
@@ -210,6 +212,7 @@ export function WidgetRenderer({ widget, filters, editMode, layoutId, onConfigur
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [widgetType, config, filters, dataUrl]);
 
+  const notes = filterNotes(widgetType, config);
   const isKpi = widgetType.startsWith('kpi-');
   const isCustom = widgetType === 'custom-card';
   const def = WIDGET_REGISTRY[widgetType];
@@ -272,7 +275,10 @@ export function WidgetRenderer({ widget, filters, editMode, layoutId, onConfigur
           <div className="flex min-w-0 items-start gap-2">
             {editMode && <span className="mt-1">{dragGrip}</span>}
             <div className="min-w-0">
-              <h3 className="truncate text-sm font-semibold text-neutral-100">{def?.name ?? widgetType}</h3>
+              <div className="flex min-w-0 items-center gap-2">
+                <h3 className="truncate text-sm font-semibold text-neutral-100">{def?.name ?? widgetType}</h3>
+                <FilterBadges notes={notes} />
+              </div>
               {def?.description && (
                 <p className="mt-0.5 truncate text-xs text-neutral-500">{def.description}</p>
               )}
@@ -293,7 +299,7 @@ export function WidgetRenderer({ widget, filters, editMode, layoutId, onConfigur
       <div className={`min-h-0 flex-1 ${isKpi ? '' : isCustom ? 'overflow-hidden p-5' : 'overflow-hidden px-5 pb-4 pt-3'}`}>
         {isKpi ? (
           editMode || readOnly ? (
-            <KpiWidget widgetType={widgetType} data={data as number} loading={loading} />
+            <KpiWidget widgetType={widgetType} data={data as number} loading={loading} notes={notes} />
           ) : (
             <button
               type="button"
@@ -301,7 +307,7 @@ export function WidgetRenderer({ widget, filters, editMode, layoutId, onConfigur
               className="block h-full w-full text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-teal-500/60"
               title="See how this number is calculated"
             >
-              <KpiWidget widgetType={widgetType} data={data as number} loading={loading} />
+              <KpiWidget widgetType={widgetType} data={data as number} loading={loading} notes={notes} />
             </button>
           )
         ) : widgetType === 'chart-headcount-trend' ? (
@@ -331,6 +337,8 @@ export function WidgetRenderer({ widget, filters, editMode, layoutId, onConfigur
             loading={loading}
             cardId={readOnly ? undefined : widget.id}
             layoutId={layoutId}
+            notes={notes}
+            filters={filters}
             onShowSource={editMode || readOnly ? undefined : () => setSourceUrl(buildSourceUrl(widgetType, config, filters, customTitle))}
           />
         ) : (

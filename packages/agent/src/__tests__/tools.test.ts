@@ -100,6 +100,17 @@ describe.skipIf(!hasTestDatabase)('agent tools', () => {
     await expect(tool(ctx, 'remove_widget')({ widgetId: 'missing' })).rejects.toThrow('No widget');
   });
 
+  it('keeps a custom card’s opt-out from the dashboard filters through an edit', async () => {
+    const ctx = makeCtx(orgId);
+    const add = tool(ctx, 'add_widget');
+    const card = await add({ widgetType: 'custom-card', config: { metricKey: 'recent-hires-30d', ignoreFilters: true } });
+    await tool(ctx, 'update_widget')({ widgetId: card.widgetId, config: { title: 'New starters' } });
+    expect(ctx.layout.widgets[0]!.config).toMatchObject({ title: 'New starters', ignoreFilters: true });
+    await tool(ctx, 'update_widget')({ widgetId: card.widgetId, config: { ignoreFilters: false } });
+    expect(ctx.layout.widgets[0]!.config.ignoreFilters).toBe(false);
+    expect((await add({ widgetType: 'kpi-hires', config: { ignoreFilters: true } })).ignoredOptions).toEqual(['ignoreFilters']);
+  });
+
   it('rejects unknown widget types and invalid custom metrics', async () => {
     const ctx = makeCtx(orgId);
     const add = tool(ctx, 'add_widget');

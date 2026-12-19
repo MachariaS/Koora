@@ -17,6 +17,7 @@ import {
   MEMBER_ACCESS,
   RESTRICTED_FIELD_ERROR,
   restrictedFieldsUsed,
+  applyDashboardFilters,
   type MetricAccess,
 } from './metrics';
 
@@ -28,19 +29,25 @@ import {
 export const BUILTIN_SOURCE_METRICS = ['headcount', 'hires', 'attrition', 'timeToFill', 'offerAcceptance'] as const;
 export type BuiltinSourceMetric = (typeof BUILTIN_SOURCE_METRICS)[number];
 
+/** The dashboard filters in force on the card. */
+const sourceFilters = {
+  from: z.coerce.date().optional(),
+  to: z.coerce.date().optional(),
+  departments: z.array(z.string().min(1).max(200)).max(50).optional(),
+};
+
 export const metricSourceRequestSchema = z.union([
   z.object({
     kind: z.literal('builtin'),
     metric: z.enum(BUILTIN_SOURCE_METRICS),
-    from: z.coerce.date().optional(),
-    to: z.coerce.date().optional(),
-    department: z.string().min(1).max(200).optional(),
+    ...sourceFilters,
   }),
   z.object({
     kind: z.literal('custom'),
     config: z.unknown().optional(),
     metricKey: z.string().max(100).optional(),
     title: z.string().max(200).optional(),
+    ...sourceFilters,
   }),
 ]);
 export type MetricSourceRequest = z.infer<typeof metricSourceRequestSchema>;
@@ -258,10 +265,14 @@ interface BuiltinDescription {
   models: MetricModel[];
 }
 
-function describeBuiltin(metric: BuiltinSourceMetric, from: Date, to: Date, department?: string): BuiltinDescription {
-  const deptFilter = department ? [`Department is ${department}`] : [];
+function departmentLine(departments?: readonly string[]): string[] {
+  if (!departments?.length) return [];
+  return [departments.length === 1 ? `Department is ${departments[0]}` : `Department is one of ${departments.join(', ')}`];
+}
+
+function describeBuiltin(metric: BuiltinSourceMetric, from: Date, to: Date, departments?: readonly string[]): BuiltinDescription {
+  const deptFilter = departmentLine(departments);
   const period = `${day(from)} to ${day(to)}`;
-  const ignoresDept = department ? [`The department filter (${department}) does not apply to this metric.`] : [];
   switch (metric) {
     case 'headcount':
       return {
@@ -270,7 +281,7 @@ function describeBuiltin(metric: BuiltinSourceMetric, from: Date, to: Date, depa
         details: [{ label: 'Aggregation', value: 'Count' }, { label: 'Field', value: 'Employees' }],
         filters: deptFilter,
         window: `As of ${day(new Date())}`,
-        notes: ['Employees without a start date are not counted.'],
+        notes: ['Always as of today: the dashboard dates do not apply.', 'Employees without a start date are not counted.'],
         models: ['employee'],
       };
     case 'hires':
@@ -298,9 +309,9 @@ function describeBuiltin(metric: BuiltinSourceMetric, from: Date, to: Date, depa
         title: 'Avg Time to Fill',
         formula: 'Average number of whole days from a role opening to it being filled.',
         details: [{ label: 'Aggregation', value: 'Average' }, { label: 'Field', value: 'Days from opened to filled' }],
-        filters: ['Role status is Filled', 'Role opened date is set'],
-        window: `Roles filled in the last 90 days: ${day(new Date(Date.now() - 90 * 86_400_000))} to ${day(new Date())}`,
-        notes: ['This metric always uses the last 90 days, whatever the dashboard dates.', ...ignoresDept],
+        filters: ['Role status is Filled', 'Role opened date is set', ...deptFilter],
+        window: `Roles filled ${period}`,
+        notes: ['Shows 0 when no roles were filled in the period.'],
         models: ['pipelineRole'],
       };
     case 'offerAcceptance':
@@ -308,9 +319,9 @@ function describeBuiltin(metric: BuiltinSourceMetric, from: Date, to: Date, depa
         title: 'Offer Acceptance',
         formula: 'Offers accepted, divided by all offers extended in the period, × 100.',
         details: [{ label: 'Aggregation', value: 'Rate' }, { label: 'Date field', value: 'Offer extended date' }],
-        filters: [],
+        filters: deptFilter,
         window: period,
-        notes: ['Shows 0 when no offers were extended in the period.', ...ignoresDept],
+        notes: ['Shows 0 when no offers were extended in the period.'],
         models: ['offer'],
       };
   }
@@ -376,7 +387,7 @@ export async function describeMetricSource(
   if (request.kind === 'builtin') {
     const to = request.to ?? new Date();
     const from = request.from ?? new Date(to.getTime() - 90 * 86_400_000);
-    described = describeBuiltin(request.metric, from, to, request.department);
+    described = describeBuiltin(request.metric, from, to, request.departments);
   } else {
     let raw = request.config;
     let title = request.title;
@@ -392,9 +403,14 @@ export async function describeMetricSource(
     if (!access.restricted && restrictedFieldsUsed(checked.config, fields).length) {
       throw new MetricSourceError(RESTRICTED_FIELD_ERROR);
     }
+    // The card's number follows the dashboard filters, so its description does too.
+    const applied = applyDashboardFilters(checked.config, fields, request, access);
+    const own = describeMetricConfig(applied.config, fields);
     described = {
       title: title ?? 'Custom metric',
-      ...describeMetricConfig(checked.config, fields),
+      ...own,
+      filters: [...own.filters, ...departmentLine(applied.departments)],
+      notes: [...own.notes.filter((n) => !(applied.departments && n.startsWith('No filters:'))), ...applied.notes.map((n) => n.detail)],
       models: [
         ...new Set([
           checked.field.model,

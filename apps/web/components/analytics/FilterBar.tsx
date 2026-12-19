@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useRef, useEffect } from 'react';
-import { presetToRange, type Preset, type FilterValues } from '@/lib/widgets/query';
+import { monthsInRange, presetToRange, type Preset, type FilterValues } from '@/lib/widgets/query';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -142,7 +142,7 @@ export function FilterBar({ departments, initial, onApply, loading = false }: Pr
   function apply(next: { preset?: Preset; from?: string; to?: string; departments?: string[] }) {
     const p = next.preset ?? preset;
     const range = p === 'custom'
-      ? { from: next.from ?? from, to: next.to ?? to, months: 3 }
+      ? { from: next.from ?? from, to: next.to ?? to, months: monthsInRange(next.from ?? from, next.to ?? to) }
       : presetToRange(p);
     onApply({ preset: p, from: range.from, to: range.to, departments: next.departments ?? selectedDepts, months: range.months });
   }

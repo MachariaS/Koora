@@ -17,6 +17,8 @@ export interface WidgetConfig {
   metricConfig?: MetricConfig;
   /** For 'custom-card': display title when metricConfig is set */
   title?: string;
+  /** For 'custom-card': keep the card's own period and filters, whatever the dashboard shows. */
+  ignoreFilters?: boolean;
 }
 
 export type ConfigFieldType = 'select' | 'toggle';
@@ -114,12 +116,12 @@ export const WIDGET_REGISTRY: Record<string, WidgetDefinition> = {
   'kpi-time-to-fill': {
     id: 'kpi-time-to-fill',
     name: 'Avg Time to Fill',
-    description: 'Average days from role opening to hire (last 90 days).',
+    description: 'Average days from role opening to hire, for roles filled in the period.',
     category: 'KPI',
     defaultSize: { w: 3, h: 2 },
     minSize: { w: 2, h: 2 },
     metricKey: 'timeToFill',
-    configSchema: {},
+    configSchema: { dateRange: DATE_RANGE_FIELD },
   },
 
   'kpi-offer-acceptance': {
@@ -148,9 +150,9 @@ export const WIDGET_REGISTRY: Record<string, WidgetDefinition> = {
           { value: 'active-headcount', label: 'Active Headcount' },
           { value: 'headcount-by-level', label: 'Headcount by Level' },
           { value: 'avg-accepted-offer-salary', label: 'Avg Accepted Offer Salary' },
-          { value: 'recent-hires-30d', label: 'Hires (Last 30 Days)' },
+          { value: 'recent-hires-30d', label: 'Hires' },
           { value: 'offer-acceptance-rate', label: 'Offer Acceptance Rate' },
-          { value: 'attrition-rate-12m', label: 'Attrition Rate (Last 12 Months)' },
+          { value: 'attrition-rate-12m', label: 'Attrition Rate' },
           { value: 'applications-per-open-role', label: 'Applications per Open Role' },
         ],
         defaultValue: 'active-headcount',

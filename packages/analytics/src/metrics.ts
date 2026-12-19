@@ -327,7 +327,15 @@ export interface MetricResult {
     changePercent: number;
     direction: 'up' | 'down' | 'flat';
   };
+  /** How the dashboard's filters were handled, when they were not simply applied. */
+  filterNotes?: FilterNote[];
   error?: string;
+}
+
+/** A short badge for a card, with a sentence that explains it. */
+export interface FilterNote {
+  badge: string;
+  detail: string;
 }
 
 function errorResult(message: string): MetricResult {
@@ -470,12 +478,11 @@ function scopeWhere(organisationId: string, model: MetricModel): Record<string, 
 }
 
 function buildWhere(
-  organisationId: string,
-  model: MetricModel,
+  scope: Record<string, unknown>,
   config: MetricConfig,
   fields: MetricFieldRegistry,
 ): Record<string, unknown> {
-  const where = scopeWhere(organisationId, model);
+  const where = { ...scope };
   applyFilters(where, config.filters, fields);
   applyDateWindow(where, config, fields);
   return where;
@@ -888,12 +895,14 @@ export function restrictedFieldsUsed(config: MetricConfig, fields: MetricFieldRe
  * Runs a metric for one organisation. Pass `fields` when the caller already
  * loaded the organisation's registry; otherwise it is loaded here only when
  * the config names a custom field. Restricted fields need `access` FULL_ACCESS.
+ * `dashboard` applies a dashboard's dates and departments on top of the card's own filters.
  */
 export async function executeMetric(
   organisationId: string,
   rawConfig: unknown,
   fields?: MetricFieldRegistry,
   access: MetricAccess = MEMBER_ACCESS,
+  dashboard?: DashboardFilters,
 ): Promise<MetricResult> {
   let registry = fields;
   if (!registry) {
@@ -907,8 +916,110 @@ export async function executeMetric(
   if (!checked.ok) return errorResult(checked.error);
   if (!access.restricted && restrictedFieldsUsed(checked.config, registry).length) return errorResult(RESTRICTED_FIELD_ERROR);
   const canonical = checked.config.dimension ? await loadCanonicaliser(organisationId, checked.config.dimension) : undefined;
-  if (checked.config.aggregation === 'ratio') return runRatio(organisationId, checked.config, registry, canonical);
-  return runSimple(organisationId, checked.config, checked.field, registry, canonical);
+  const applied = applyDashboardFilters(checked.config, registry, dashboard, access);
+  const department = applied.departments ? await departmentFilter(organisationId, applied.departments, checked.config, registry) : undefined;
+  const result =
+    applied.config.aggregation === 'ratio'
+      ? await runRatio(organisationId, applied.config, registry, canonical, department)
+      : await runSimple(organisationId, applied.config, checked.field, registry, canonical, department);
+  return applied.notes.length ? { ...result, filterNotes: applied.notes } : result;
+}
+
+// ── Dashboard filters ────────────────────────────────────────────────────────
+// A card follows the dashboard's dates and departments like a built-in one.
+// The dates replace the card's own window, on the date field it already uses.
+// The department goes by each dataset's department. A filter a card cannot
+// follow is reported, never dropped in silence.
+
+export interface DashboardFilters {
+  /** Both dates or neither; inclusive. */
+  from?: Date;
+  to?: Date;
+  departments?: readonly string[];
+}
+
+const WINDOW_NAMES: Partial<Record<NonNullable<MetricConfig['dateWindow']>, string>> = {
+  last_7: 'the last 7 days',
+  last_30: 'the last 30 days',
+  last_90: 'the last 90 days',
+  last_365: 'the last 12 months',
+  this_year: 'this year',
+  custom: 'a fixed date range',
+};
+
+/** The models a config reads: one, or two for a ratio across datasets. */
+function modelsOf(config: MetricConfig, fields: MetricFieldRegistry): MetricModel[] {
+  const keys = [config.field, ...(config.aggregation === 'ratio' && config.denominator ? [config.denominator.field] : [])];
+  return [...new Set(keys.map((k) => fields[k]!.model))];
+}
+
+/** Fits a validated config to the dashboard's filters. Pure. */
+export function applyDashboardFilters(
+  config: MetricConfig,
+  fields: MetricFieldRegistry,
+  dashboard: DashboardFilters | undefined,
+  access: MetricAccess = MEMBER_ACCESS,
+): { config: MetricConfig; departments?: readonly string[]; notes: FilterNote[] } {
+  const notes: FilterNote[] = [];
+  let next = config;
+  let departments: readonly string[] | undefined;
+
+  if (dashboard?.from && dashboard.to) {
+    if (config.dateField || config.denominator?.dateField) {
+      next = { ...config, dateWindow: 'custom', dateFrom: dashboard.from.toISOString(), dateTo: dashboard.to.toISOString() };
+      const own = config.dateWindow ? WINDOW_NAMES[config.dateWindow] : undefined;
+      if (own) notes.push({ badge: 'Dashboard dates', detail: `Shows the dashboard's dates instead of the card's own period (${own}).` });
+    } else {
+      notes.push({ badge: 'Dates not applied', detail: 'The dashboard dates do not apply: this card has no date field.' });
+    }
+  }
+
+  if (dashboard?.departments?.length) {
+    // All or nothing: filtering one side of a ratio would give a misleading number.
+    const missing = modelsOf(config, fields).filter((m) => {
+      if (!isDatasetModel(m)) return false;
+      const key = dimensionFieldFor(m, 'department', fields);
+      return !key || (!access.restricted && Boolean(fields[key]!.restricted));
+    });
+    if (missing.length) {
+      notes.push({
+        badge: 'Department not applied',
+        detail: `The department filter does not apply: ${missing.map((m) => modelLabelFor(m, fields)).join(' and ')} has no field linked to Department.`,
+      });
+    } else {
+      departments = dashboard.departments;
+    }
+  }
+  return { config: next, departments, notes };
+}
+
+interface DepartmentFilter {
+  names: string[];
+  /** For uploaded datasets, whose spelling may differ from the HR system's. */
+  matches: (value: string) => boolean;
+}
+
+async function departmentFilter(
+  organisationId: string,
+  departments: readonly string[],
+  config: MetricConfig,
+  fields: MetricFieldRegistry,
+): Promise<DepartmentFilter> {
+  const names = [...departments];
+  const canonical = modelsOf(config, fields).some(isDatasetModel)
+    ? await loadCanonicaliser(organisationId, 'department')
+    : (v: string) => v;
+  const keys = new Set(names.map((n) => dimensionValueKey(canonical(n))));
+  return { names, matches: (value) => keys.has(dimensionValueKey(canonical(value))) };
+}
+
+/** The department part of a database query. Kept under AND so a card's own department filter still holds. */
+function departmentWhere(model: MetricModel, department: DepartmentFilter | undefined): Record<string, unknown> {
+  if (!department || isDatasetModel(model)) return {};
+  const clause = { department: { in: department.names } };
+  if (model === 'application') return { AND: [{ pipelineRole: clause }] };
+  if (model === 'offer') return { AND: [{ application: { pipelineRole: clause } }] };
+  return { AND: [clause] };
 }
 
 // ── Shared dimensions (F3.3) ─────────────────────────────────────────────────
@@ -937,22 +1048,31 @@ function runSimple(
   field: MetricField,
   fields: MetricFieldRegistry,
   canonical: (value: string) => string = (v) => v.trim(),
+  department?: DepartmentFilter,
 ): Promise<MetricResult> {
   const delegate = delegateFor(field.model);
+  const scope = { ...scopeWhere(organisationId, field.model), ...departmentWhere(field.model, department) };
+  const datasetDepartment = isDatasetModel(field.model) && department ? fields[dimensionFieldFor(field.model, 'department', fields)!] : undefined;
+  const keepRow = datasetDepartment
+    ? (row: Row) => {
+        const v = readValue(row, datasetDepartment);
+        return v != null && department!.matches(String(v));
+      }
+    : undefined;
   if (config.dimension) {
     // Grouped in memory, so differently spelled values fall into one group.
     const dimension = config.dimension;
     const groupBy = dimensionFieldFor(field.model, dimension, fields)!;
-    return runAttributeMetric(delegate, field, { ...config, dimension: undefined, groupBy }, scopeWhere(organisationId, field.model), fields, {
-      canonical,
-      ...(dimension === 'month' ? { grain: 'month' as const } : {}),
+    return runAttributeMetric(delegate, field, { ...config, dimension: undefined, groupBy }, scope, fields, {
+      keepRow,
+      shared: { canonical, ...(dimension === 'month' ? { grain: 'month' as const } : {}) },
     });
   }
   // Dataset rows keep every value in JSON, so they always take the in-memory path.
   if (isDatasetModel(field.model) || fieldsUsedBy(config).some((k) => fields[k]?.attribute)) {
-    return runAttributeMetric(delegate, field, config, scopeWhere(organisationId, field.model), fields);
+    return runAttributeMetric(delegate, field, config, scope, fields, { keepRow });
   }
-  return runMetricQuery(delegate, field, config, buildWhere(organisationId, field.model, config, fields), fields);
+  return runMetricQuery(delegate, field, config, buildWhere(scope, config, fields), fields);
 }
 
 // ── Ratios (F3.4) ────────────────────────────────────────────────────────────
@@ -991,12 +1111,13 @@ async function runRatio(
   config: MetricConfig,
   fields: MetricFieldRegistry,
   canonical?: (value: string) => string,
+  department?: DepartmentFilter,
 ): Promise<MetricResult> {
   const parts = ratioParts(config);
   const run = (part: MetricConfig): Promise<MetricResult> => {
     const checked = validateMetricConfig(part, fields);
     return checked.ok
-      ? runSimple(organisationId, checked.config, checked.field, fields, canonical)
+      ? runSimple(organisationId, checked.config, checked.field, fields, canonical, department)
       : Promise.resolve(errorResult(checked.error));
   };
   const [num, den] = await Promise.all([run(parts.numerator), run(parts.denominator)]);
@@ -1044,6 +1165,8 @@ async function runRatio(
             dateTo: range.start.toISOString(),
           },
           fields,
+          undefined,
+          department,
         );
         previousValue = previous.value;
       }
@@ -1174,8 +1297,13 @@ async function runAttributeMetric(
   config: MetricConfig,
   scope: Record<string, unknown>,
   fields: MetricFieldRegistry,
-  shared?: { canonical: (value: string) => string; grain?: DatasetGrain },
+  opts: {
+    shared?: { canonical: (value: string) => string; grain?: DatasetGrain };
+    /** An extra check on each row, for filters the database cannot apply. */
+    keepRow?: (row: Row) => boolean;
+  } = {},
 ): Promise<MetricResult> {
+  const { shared, keepRow } = opts;
   const used = fieldsUsedBy(config).map((k) => fields[k]!);
   const select: Record<string, true> = { id: true, attributes: true };
   for (const f of used) if (f.column) select[f.column] = true;
@@ -1188,7 +1316,7 @@ async function runAttributeMetric(
     return errorResult(`This metric reads more than ${ATTRIBUTE_ROW_LIMIT.toLocaleString()} rows; add a filter.`);
   }
   const customFilters = config.filters.filter((f) => fields[f.field]?.attribute);
-  const base = loaded.filter((r) => customFilters.every((f) => matchesFilter(r, f, fields)));
+  const base = loaded.filter((r) => (!keepRow || keepRow(r)) && customFilters.every((f) => matchesFilter(r, f, fields)));
 
   const dateField = config.dateField ? fields[config.dateField] : undefined;
   const range = dateField ? getPeriodRange(config) : null;
@@ -1285,6 +1413,8 @@ export const CUSTOM_CARD_PRESETS: Record<string, { label: string; config: Metric
       aggregation: 'average',
       filters: [{ field: 'offer.status', operator: 'equals', value: 'ACCEPTED' }],
       rateFilters: [],
+      dateField: 'offer.extendedAt',
+      dateWindow: 'all_time',
     },
   },
   'recent-hires-30d': {
@@ -1306,6 +1436,8 @@ export const CUSTOM_CARD_PRESETS: Record<string, { label: string; config: Metric
       aggregation: 'rate',
       filters: [],
       rateFilters: [{ field: 'offer.status', operator: 'equals', value: 'ACCEPTED' }],
+      dateField: 'offer.extendedAt',
+      dateWindow: 'all_time',
     },
   },
   // Rate over a period (F3.4): leavers in the last year ÷ active headcount today.

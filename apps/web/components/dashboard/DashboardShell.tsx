@@ -179,15 +179,11 @@ export function DashboardShell({
   const handleFiltersApply = useCallback(
     async (values: FilterValues) => {
       setFilters(values);
-      const params = new URLSearchParams({
-        from: values.from,
-        to: values.to,
-        months: String(values.months),
-        ...(values.departments[0] && { department: values.departments[0] }),
-      });
+      const params = filtersToQuery(values);
+      if (currentLayoutId) params.set('layout', currentLayoutId);
       router.replace(`/dashboard?${params.toString()}`, { scroll: false });
     },
-    [router],
+    [router, currentLayoutId],
   );
 
   const handleCopilotAddWidget = useCallback(
@@ -307,7 +303,7 @@ export function DashboardShell({
   const exportActions = currentLayoutId && !preview && (
     <>
       <a
-        href={`/dashboard/print?${new URLSearchParams({ layout: currentLayoutId, ...Object.fromEntries(filtersToQuery(filters)) }).toString()}`}
+        href={`/dashboard/print?${filtersToQuery(filters).toString()}&layout=${encodeURIComponent(currentLayoutId)}`}
         target="_blank"
         rel="noopener"
         title="Opens a printable copy; choose Save as PDF in the print dialog"

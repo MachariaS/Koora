@@ -51,6 +51,14 @@ function round2(n: number): number {
   return Math.round(n * 100) / 100;
 }
 
+/** One department, several, or none for the whole organisation. */
+export type Departments = string | readonly string[] | undefined;
+
+function deptWhere(departments: Departments): { department?: { in: string[] } } {
+  const list = typeof departments === 'string' ? [departments] : [...(departments ?? [])];
+  return list.length ? { department: { in: list } } : {};
+}
+
 // ── a) getHeadcount ───────────────────────────────────────────────────────────
 // Count employees who were active on `asOf` date: started before asOf and
 // either have no end date or ended after asOf.
@@ -58,12 +66,12 @@ function round2(n: number): number {
 export async function getHeadcount(
   organisationId: string,
   asOf: Date = new Date(),
-  department?: string,
+  departments?: Departments,
 ): Promise<number> {
   return prisma.employee.count({
     where: {
       organisationId,
-      ...(department ? { department } : {}),
+      ...deptWhere(departments),
       startDate: { lte: asOf },
       OR: [{ endDate: null }, { endDate: { gt: asOf } }],
     },
@@ -72,18 +80,21 @@ export async function getHeadcount(
 
 // ── b) getHeadcountTrend ──────────────────────────────────────────────────────
 // Single query: fetch all employees whose tenure overlaps the window, then
-// calculate headcount at each month-end in-memory — O(1) queries regardless
+// calculate headcount at each month-end (the last month is `until`'s) in-memory — O(1) queries regardless
 // of how many months are requested.
 
 export async function getHeadcountTrend(
   organisationId: string,
   months: number,
+  departments?: Departments,
+  until: Date = new Date(),
 ): Promise<TrendPoint[]> {
-  const now = new Date();
+  const now = until;
 
   const employees = await prisma.employee.findMany({
     where: {
       organisationId,
+      ...deptWhere(departments),
       startDate: { not: null, lte: endOfMonth(now.getFullYear(), now.getMonth()) },
     },
     select: { startDate: true, endDate: true },
@@ -110,21 +121,19 @@ export async function getAttritionRate(
   organisationId: string,
   fromDate: Date,
   toDate: Date,
-  department?: string,
+  departments?: Departments,
 ): Promise<number> {
-  const deptFilter = department ? { department } : {};
-
   const departures = await prisma.employee.count({
     where: {
       organisationId,
-      ...deptFilter,
+      ...deptWhere(departments),
       endDate: { gte: fromDate, lte: toDate },
     },
   });
 
   const [startCount, endCount] = await Promise.all([
-    getHeadcount(organisationId, fromDate, department),
-    getHeadcount(organisationId, toDate, department),
+    getHeadcount(organisationId, fromDate, departments),
+    getHeadcount(organisationId, toDate, departments),
   ]);
 
   const avgHeadcount = (startCount + endCount) / 2;
@@ -139,12 +148,12 @@ export async function getHiresByPeriod(
   organisationId: string,
   fromDate: Date,
   toDate: Date,
-  department?: string,
+  departments?: Departments,
 ): Promise<number> {
   return prisma.employee.count({
     where: {
       organisationId,
-      ...(department ? { department } : {}),
+      ...deptWhere(departments),
       startDate: { gte: fromDate, lte: toDate },
     },
   });
@@ -152,15 +161,22 @@ export async function getHiresByPeriod(
 
 // ── e) getTimeToFill ──────────────────────────────────────────────────────────
 
-export async function getTimeToFill(organisationId: string): Promise<number> {
+// Roles filled in the period, or in the last 90 days when no period is given.
+
+export async function getTimeToFill(
+  organisationId: string,
+  period?: { from: Date; to: Date },
+  departments?: Departments,
+): Promise<number> {
   const cutoff = new Date();
   cutoff.setDate(cutoff.getDate() - 90);
 
   const roles = await prisma.pipelineRole.findMany({
     where: {
       organisationId,
+      ...deptWhere(departments),
       status: 'FILLED',
-      filledAt: { gte: cutoff },
+      filledAt: period ? { gte: period.from, lte: period.to } : { gte: cutoff },
       openedAt: { not: null },
     },
     select: { openedAt: true, filledAt: true },
@@ -184,21 +200,18 @@ export async function getOfferAcceptanceRate(
   organisationId: string,
   fromDate: Date,
   toDate: Date,
+  departments?: Departments,
 ): Promise<number> {
+  const dept = deptWhere(departments);
+  const where = {
+    organisationId,
+    extendedAt: { gte: fromDate, lte: toDate },
+    // An offer's department is its role's.
+    ...(dept.department ? { application: { pipelineRole: dept } } : {}),
+  };
   const [total, accepted] = await Promise.all([
-    prisma.offer.count({
-      where: {
-        organisationId,
-        extendedAt: { gte: fromDate, lte: toDate },
-      },
-    }),
-    prisma.offer.count({
-      where: {
-        organisationId,
-        status: 'ACCEPTED',
-        extendedAt: { gte: fromDate, lte: toDate },
-      },
-    }),
+    prisma.offer.count({ where }),
+    prisma.offer.count({ where: { ...where, status: 'ACCEPTED' } }),
   ]);
 
   if (total === 0) return 0;
@@ -210,10 +223,11 @@ export async function getOfferAcceptanceRate(
 
 export async function getPipelineFunnel(
   organisationId: string,
+  departments?: Departments,
 ): Promise<FunnelPoint[]> {
   const rows = await prisma.application.groupBy({
     by: ['stage'],
-    where: { pipelineRole: { organisationId } },
+    where: { pipelineRole: { organisationId, ...deptWhere(departments) } },
     _count: { id: true },
     orderBy: { _count: { id: 'desc' } },
   });
@@ -225,12 +239,13 @@ export async function getPipelineFunnel(
 
 export async function getHeadcountByDepartment(
   organisationId: string,
+  departments?: Departments,
 ): Promise<DeptPoint[]> {
   const rows = await prisma.employee.groupBy({
     by: ['department'],
     where: {
       organisationId,
-      department: { not: null },
+      department: { not: null, ...deptWhere(departments).department },
       startDate: { lte: new Date() },
       OR: [{ endDate: null }, { endDate: { gt: new Date() } }],
     },
@@ -266,11 +281,13 @@ export async function getDepartmentAttrition(
 
 export async function getHeadcountByLocation(
   organisationId: string,
+  departments?: Departments,
 ): Promise<BreakdownPoint[]> {
   const rows = await prisma.employee.groupBy({
     by: ['location'],
     where: {
       organisationId,
+      ...deptWhere(departments),
       location: { not: null },
       startDate: { lte: new Date() },
       OR: [{ endDate: null }, { endDate: { gt: new Date() } }],
@@ -288,11 +305,13 @@ export async function getHeadcountByLocation(
 
 export async function getHeadcountByEmploymentType(
   organisationId: string,
+  departments?: Departments,
 ): Promise<BreakdownPoint[]> {
   const rows = await prisma.employee.groupBy({
     by: ['employmentType'],
     where: {
       organisationId,
+      ...deptWhere(departments),
       employmentType: { not: null },
       startDate: { lte: new Date() },
       OR: [{ endDate: null }, { endDate: { gt: new Date() } }],
@@ -310,11 +329,13 @@ export async function getHeadcountByEmploymentType(
 
 export async function getHeadcountByLevel(
   organisationId: string,
+  departments?: Departments,
 ): Promise<BreakdownPoint[]> {
   const rows = await prisma.employee.groupBy({
     by: ['level'],
     where: {
       organisationId,
+      ...deptWhere(departments),
       level: { not: null },
       startDate: { lte: new Date() },
       OR: [{ endDate: null }, { endDate: { gt: new Date() } }],
@@ -335,14 +356,17 @@ export async function getHeadcountByLevel(
 export async function getMonthlyHiresAndAttrition(
   organisationId: string,
   months: number,
+  departments?: Departments,
+  until: Date = new Date(),
 ): Promise<MonthlyHAPoint[]> {
-  const now = new Date();
+  const now = until;
   const windowStart = startOfMonth(now.getFullYear(), now.getMonth() - (months - 1));
   const windowEnd = endOfMonth(now.getFullYear(), now.getMonth());
 
   const employees = await prisma.employee.findMany({
     where: {
       organisationId,
+      ...deptWhere(departments),
       OR: [
         { startDate: { gte: windowStart, lte: windowEnd } },
         { endDate: { gte: windowStart, lte: windowEnd } },

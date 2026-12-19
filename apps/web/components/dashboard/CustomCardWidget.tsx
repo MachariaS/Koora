@@ -1,7 +1,9 @@
 'use client';
 
-import { useState } from 'react';
-import type { MetricResult } from '@koora/analytics';
+import { useEffect, useState } from 'react';
+import type { FilterNote, MetricResult } from '@koora/analytics';
+import { FilterBadges } from '@/components/analytics/FilterBadges';
+import type { FilterValues } from '@/lib/widgets/query';
 import { CustomCardTimeChart } from './CustomCardTimeChart';
 
 interface Props {
@@ -14,6 +16,10 @@ interface Props {
   layoutId?: string | null;
   /** Opens the source drawer; omitted in edit mode. */
   onShowSource?: () => void;
+  /** Badges known before the data arrives, e.g. "Ignores dashboard filters". */
+  notes?: FilterNote[];
+  /** The dashboard filters, so "Explain this" explains the number on screen. */
+  filters?: FilterValues;
 }
 
 const TEAL_GRADIENT = ['#14B8A6', '#0D9488', '#0F766E', '#115E59', '#134E4A'];
@@ -30,10 +36,16 @@ function SourceButton({ onClick }: { onClick: () => void }) {
   );
 }
 
-export function CustomCardWidget({ title, data, loading = false, cardId, layoutId, onShowSource }: Props) {
+export function CustomCardWidget({ title, data, loading = false, cardId, layoutId, onShowSource, notes = [], filters }: Props) {
   const [explanation, setExplanation] = useState<string | null>(null);
   const [explaining, setExplaining] = useState(false);
   const [explainError, setExplainError] = useState<string | null>(null);
+
+  // An explanation is about one number: new filters make it out of date.
+  useEffect(() => {
+    setExplanation(null);
+    setExplainError(null);
+  }, [filters]);
 
   async function handleExplain() {
     if (!cardId || explaining) return;
@@ -43,7 +55,12 @@ export function CustomCardWidget({ title, data, loading = false, cardId, layoutI
       const res = await fetch('/api/insights', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ type: 'explain', cardId, layoutId: layoutId ?? undefined }),
+        body: JSON.stringify({
+          type: 'explain',
+          cardId,
+          layoutId: layoutId ?? undefined,
+          ...(filters ? { filters: { from: filters.from, to: filters.to, departments: filters.departments } } : {}),
+        }),
       });
       const json = (await res.json()) as { explanation?: string; error?: string };
       if (!res.ok) throw new Error(json.error ?? 'Failed to generate explanation.');
@@ -76,6 +93,7 @@ export function CustomCardWidget({ title, data, loading = false, cardId, layoutI
     );
   }
 
+  const allNotes = [...notes, ...(data.filterNotes ?? [])];
   const breakdown = data.breakdown ?? [];
   const maxBreakdownValue = breakdown.length ? Math.max(...breakdown.map((b) => b.value)) : 0;
 
@@ -98,6 +116,11 @@ export function CustomCardWidget({ title, data, loading = false, cardId, layoutI
           )}
         </div>
       </div>
+      {allNotes.length > 0 && (
+        <div className="mt-1.5">
+          <FilterBadges notes={allNotes} />
+        </div>
+      )}
       <p className="mt-3 text-4xl font-bold tracking-tight text-white">{data.formattedValue}</p>
 
       {comparison && (

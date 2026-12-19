@@ -8,6 +8,7 @@ import { DepartmentBreakdownChart, type DeptPoint } from './DepartmentBreakdownC
 import { PipelineFunnelChart, type FunnelPoint } from './PipelineFunnelChart';
 import { HiresVsAttritionChart, type MonthlyHAPoint } from './HiresVsAttritionChart';
 import { FilterBar, type FilterValues } from './FilterBar';
+import { filtersToQuery } from '@/lib/widgets/query';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -72,12 +73,7 @@ export function DashboardClient({ initial, initialFilters, departments, updatedA
       setLoading(true);
 
       // Update URL so the current view is bookmarkable
-      const params = new URLSearchParams({
-        from: values.from,
-        to: values.to,
-        months: String(values.months),
-        ...(values.departments.length > 0 && { department: values.departments[0] }),
-      });
+      const params = filtersToQuery(values);
       router.replace(`/dashboard?${params.toString()}`, { scroll: false });
 
       try {
