@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { DashboardCanvas } from './DashboardCanvas';
 import { AICopilot } from './AICopilot';
 import { DashboardSidebar } from './DashboardSidebar';
+import type { FilterField } from '@/lib/filterFields';
 import type { SidebarLayout } from './DashboardSidebar';
 import { FilterBar } from '@/components/analytics/FilterBar';
 import type { WidgetInstance, LayoutConfig } from '@/lib/widgets/registry';
@@ -30,6 +31,8 @@ interface Props {
   layoutId: string | null;
   initialFilters: FilterValues;
   departments: string[];
+  /** Fields the dashboard can be filtered by, besides department. */
+  filterFields?: FilterField[];
   organisationId: string;
   updatedAt: string;
   layouts: SidebarLayout[];
@@ -48,6 +51,7 @@ export function DashboardShell({
   layoutId,
   initialFilters,
   departments,
+  filterFields = [],
   organisationId,
   updatedAt,
   layouts,
@@ -198,7 +202,7 @@ export function DashboardShell({
   const isEmpty = widgets.length === 0 && !preview;
   const currentName = layouts.find((l) => l.id === currentLayoutId)?.name ?? 'My Dashboard';
 
-  const filterBar = <FilterBar departments={departments} initial={filters} onApply={handleFiltersApply} />;
+  const filterBar = <FilterBar departments={departments} initial={filters} fields={filterFields} onApply={handleFiltersApply} />;
 
   const header = (
     <div className="flex flex-wrap items-end justify-between gap-4">
@@ -422,6 +426,7 @@ export function DashboardShell({
             layoutId={currentLayoutId}
             onLayoutIdChange={setCurrentLayoutId}
             filters={filters}
+            onFiltersChange={handleFiltersApply}
             toolbar={filterBar}
             preview={preview}
             actions={exportActions}
@@ -436,6 +441,7 @@ export function DashboardShell({
             layoutId={currentLayoutId}
             dashboardName={layouts.find((l) => l.id === currentLayoutId)?.name ?? 'Dashboard'}
             filters={filters}
+            filterFields={filterFields}
             onClose={() => setShareOpen(false)}
           />
         )}

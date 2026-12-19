@@ -4,10 +4,14 @@ import { useEffect, useState } from 'react';
 import type { FilterNote, MetricResult } from '@koora/analytics';
 import { FilterBadges } from '@/components/analytics/FilterBadges';
 import type { FilterValues } from '@/lib/widgets/query';
-import { formatVisualValue, resolveVisual, type VisualSpec } from '@koora/agent/visual';
+import { chartsFor, formatVisualValue, resolveVisual, type ChartType, type VisualSpec } from '@koora/agent/visual';
+import { addsToSelection, partOpacity, type ChartSelection } from '@/components/analytics/chartSelection';
+import { filterValueLabel } from '@/lib/widgets/query';
+import { CHART_LABELS } from './CardAppearance';
 import { CustomCardChart } from './CustomCardChart';
+import { PartsChart } from './PartsChart';
 
-interface Props {
+interface Props extends ChartSelection {
   title: string;
   data: MetricResult | null;
   loading?: boolean;
@@ -23,6 +27,8 @@ interface Props {
   filters?: FilterValues;
   /** The card's chart settings; the defaults apply when left out. */
   visual?: VisualSpec;
+  /** Switches the chart from the card itself. Left out in edit mode and static copies. */
+  onChartChange?: (chart: ChartType) => void;
 }
 
 function SourceButton({ onClick }: { onClick: () => void }) {
@@ -37,7 +43,7 @@ function SourceButton({ onClick }: { onClick: () => void }) {
   );
 }
 
-export function CustomCardWidget({ title, data, loading = false, cardId, layoutId, onShowSource, notes = [], filters, visual: visualSpec }: Props) {
+export function CustomCardWidget({ title, data, loading = false, cardId, layoutId, onShowSource, notes = [], filters, visual: visualSpec, selected, onSelect, onChartChange }: Props) {
   const [explanation, setExplanation] = useState<string | null>(null);
   const [explaining, setExplaining] = useState(false);
   const [explainError, setExplainError] = useState<string | null>(null);
@@ -60,7 +66,7 @@ export function CustomCardWidget({ title, data, loading = false, cardId, layoutI
           type: 'explain',
           cardId,
           layoutId: layoutId ?? undefined,
-          ...(filters ? { filters: { from: filters.from, to: filters.to, departments: filters.departments } } : {}),
+          ...(filters ? { filters: { from: filters.from, to: filters.to, departments: filters.departments, ...(filters.filters ? { filters: filters.filters } : {}) } } : {}),
         }),
       });
       const json = (await res.json()) as { explanation?: string; error?: string };
@@ -102,6 +108,9 @@ export function CustomCardWidget({ title, data, loading = false, cardId, layoutI
   // One width for every value, so all the bars are drawn to the same scale.
   const valueWidth = `${Math.max(4, ...valueLabels.map((l) => l.length + 1))}ch`;
 
+  const opacity = partOpacity(points.map((p) => p.label), selected);
+  const charts = chartsFor(data);
+
   const comparison = data.comparison;
 
   return (
@@ -109,6 +118,19 @@ export function CustomCardWidget({ title, data, loading = false, cardId, layoutI
       <div className="flex items-start justify-between gap-2">
         <p className="text-sm font-medium text-neutral-400">{title}</p>
         <div className="flex shrink-0 items-center gap-1">
+          {onChartChange && charts.length > 1 && (
+            <select
+              value={visual.chart}
+              onChange={(e) => onChartChange(e.target.value as ChartType)}
+              aria-label={`Chart type for ${title}`}
+              title="Change the chart"
+              className="cursor-pointer rounded-full border border-neutral-700 bg-neutral-900 px-1.5 py-0.5 text-[10px] font-medium text-neutral-400 transition [color-scheme:dark] hover:border-teal-500 hover:text-teal-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500/60"
+            >
+              {charts.map((c) => (
+                <option key={c} value={c}>{CHART_LABELS[c]}</option>
+              ))}
+            </select>
+          )}
           {onShowSource && <SourceButton onClick={onShowSource} />}
           {cardId && (
             <button
@@ -149,15 +171,27 @@ export function CustomCardWidget({ title, data, loading = false, cardId, layoutI
         </div>
       )}
 
-      {(visual.chart === 'column' || visual.chart === 'line') && (
-        <CustomCardChart visual={visual} format={data.valueFormat} />
+      {(visual.chart === 'column' || visual.chart === 'line' || visual.chart === 'area') && (
+        <CustomCardChart visual={visual} format={data.valueFormat} selected={selected} onSelect={onSelect} />
+      )}
+      {(visual.chart === 'donut' || visual.chart === 'share') && (
+        <PartsChart visual={visual} format={data.valueFormat} selected={selected} onSelect={onSelect} />
       )}
 
       {visual.chart === 'bar' && (
         <div className="mt-4 flex-1 space-y-2 overflow-auto">
           {points.map((b, i) => (
-            <div key={b.label} className="flex items-center gap-2">
-              <span className="w-20 truncate text-xs text-neutral-400" title={b.label}>{b.label}</span>
+            <button
+              key={b.label}
+              type="button"
+              disabled={!onSelect}
+              aria-pressed={onSelect ? (selected?.includes(b.label) ?? false) : undefined}
+              onClick={(e) => onSelect?.(b.label, addsToSelection(e))}
+              // Names stay readable when another bar is chosen; only the bar itself fades right down.
+              style={{ opacity: opacity(b.label) < 1 ? 0.6 : 1 }}
+              className="flex w-full items-center gap-2 rounded text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500/60 enabled:hover:bg-white/[0.04]"
+            >
+              <span className="w-20 shrink-0 truncate text-xs text-neutral-400" title={filterValueLabel(b.label)}>{filterValueLabel(b.label)}</span>
               <div
                 className="h-2 flex-1 overflow-hidden rounded-full bg-neutral-800"
                 title={formatVisualValue(b.value, data.valueFormat)}
@@ -167,6 +201,7 @@ export function CustomCardWidget({ title, data, loading = false, cardId, layoutI
                   style={{
                     width: maxValue ? `${(Math.max(0, b.value) / maxValue) * 100}%` : '0%',
                     backgroundColor: colors[Math.min(i, colors.length - 1)],
+                    opacity: opacity(b.label) < 1 ? 0.5 : 1,
                   }}
                 />
               </div>
@@ -175,7 +210,7 @@ export function CustomCardWidget({ title, data, loading = false, cardId, layoutI
                   {valueLabels[i]}
                 </span>
               )}
-            </div>
+            </button>
           ))}
         </div>
       )}

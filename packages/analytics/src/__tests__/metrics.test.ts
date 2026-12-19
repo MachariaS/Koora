@@ -69,6 +69,7 @@ describe.skipIf(!hasTestDatabase)('executeMetric against fixture data', () => {
     // Expected values for each [field, aggregation] the registry allows.
     const expected: Record<string, Record<string, number>> = {
       'employee.count': { count: 6, rate: 100 },
+      'employee.headcount': { count: 5 },
       'pipelineRole.count': { count: 4, rate: 100 },
       'application.count': { count: 5, rate: 100 },
       'offer.count': { count: 4, rate: 100 },
@@ -202,12 +203,12 @@ describe.skipIf(!hasTestDatabase)('executeMetric against fixture data', () => {
       await Promise.all(Object.entries(CUSTOM_CARD_PRESETS).map(async ([k, p]) => [k, await run(p.config)] as const)),
     );
 
-    expect(results['active-headcount']).toMatchObject({ value: 4, formattedValue: '4' });
+    expect(results['active-headcount']).toMatchObject({ value: 5, formattedValue: '5' });
     expect(asMap(results['headcount-by-level']!.breakdown)).toEqual({ L3: 2, L4: 1, L1: 1 });
     expect(results['avg-accepted-offer-salary']).toMatchObject({ value: 110_000, formattedValue: '$110,000' });
     expect(results['offer-acceptance-rate']).toMatchObject({ value: 50, formattedValue: '50%' });
-    // 1 leaver in the last year over 4 active people.
-    expect(results['attrition-rate-12m']).toMatchObject({ value: 25, formattedValue: '25%' });
+    // 1 leaver in the last year over an average of 1 person then and 5 now.
+    expect(results['attrition-rate-12m']).toMatchObject({ value: 33.33, formattedValue: '33.33%' });
     // 2 active applications over 1 open role; the noise org's open role must not count.
     expect(results['applications-per-open-role']).toMatchObject({ value: 2, formattedValue: '2' });
     // 2 hires in the last 30 days against 1 in the 30 before.

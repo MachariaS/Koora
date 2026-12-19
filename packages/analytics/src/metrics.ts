@@ -10,6 +10,14 @@ import {
   type DatasetGrain,
   type Dimension,
 } from '@koora/db';
+import {
+  filterKeyFor,
+  fitFieldFilters,
+  isCustomFieldKey,
+  loadFilterScope,
+  type FieldFilter,
+  type FilterScope,
+} from './filters';
 
 // ── Field registry ───────────────────────────────────────────────────────────
 // Whitelist of fields that the custom-card metric engine is allowed to query.
@@ -49,6 +57,8 @@ export interface MetricField {
   grain?: DatasetGrain;
   /** The shared dimension this field carries (F3.3), e.g. a clinic column is the location. */
   dimension?: Dimension;
+  /** Counts people employed on a date (started, not yet left), like the built-in headcount. */
+  headcount?: boolean;
 }
 
 /** A registry of fields: the built-in METRIC_FIELDS plus an organisation's custom fields. */
@@ -67,6 +77,7 @@ export const BUILTIN_DIMENSION_LINKS: Record<string, Dimension> = {
 
 export const METRIC_FIELDS: Record<string, MetricField> = withBuiltinDimensions(withDistinctCount({
   'employee.count': { label: 'Employee count', model: 'employee', column: null, type: 'number', aggregations: ['count', 'rate'], groupable: false, filterable: false, format: 'number' },
+  'employee.headcount': { label: 'Headcount', model: 'employee', column: null, type: 'number', aggregations: ['count'], groupable: false, filterable: false, format: 'number', headcount: true },
   'employee.department': { label: 'Department', model: 'employee', column: 'department', type: 'string', aggregations: [], groupable: true, filterable: true },
   'employee.level': { label: 'Level', model: 'employee', column: 'level', type: 'string', aggregations: [], groupable: true, filterable: true },
   'employee.location': { label: 'Location', model: 'employee', column: 'location', type: 'string', aggregations: [], groupable: true, filterable: true },
@@ -321,6 +332,10 @@ export interface MetricResult {
   breakdown?: Array<{ label: string; value: number }>;
   /** "time" when the breakdown is by period, oldest first (F3.2). */
   breakdownKind?: 'time';
+  /** Set when the breakdown's values are parts that add up to a whole, so shares of it mean something. */
+  additive?: true;
+  /** What clicking a breakdown value filters by: "department" or a field key (see filterKeyFor). */
+  filterKey?: string;
   /** The unit of `value` and of each breakdown value. */
   valueFormat?: 'number' | 'currency' | 'percent';
   comparison?: {
@@ -767,6 +782,12 @@ export function validateMetricConfig(
     }
   }
 
+  if (config.dateField && field.headcount) {
+    return errorResult('Headcount is counted as of today, so it takes no date field.');
+  }
+  if (config.denominator?.dateField && fields[config.denominator.field]?.headcount) {
+    return errorResult('Headcount takes no date field: as a divisor it is averaged over the period.');
+  }
   if (config.dateField) {
     const dateField = fields[config.dateField];
     if (!dateField || dateField.type !== 'date' || dateField.model !== field.model) {
@@ -905,7 +926,7 @@ export function restrictedFieldsUsed(config: MetricConfig, fields: MetricFieldRe
  * Runs a metric for one organisation. Pass `fields` when the caller already
  * loaded the organisation's registry; otherwise it is loaded here only when
  * the config names a custom field. Restricted fields need `access` FULL_ACCESS.
- * `dashboard` applies a dashboard's dates and departments on top of the card's own filters.
+ * `dashboard` applies a dashboard's dates and filters on top of the card's own filters.
  */
 export async function executeMetric(
   organisationId: string,
@@ -919,7 +940,8 @@ export async function executeMetric(
     const parsed = metricConfigSchema.safeParse(rawConfig);
     const needsCustom =
       parsed.success &&
-      (Boolean(parsed.data.dimension) || fieldsUsedBy(parsed.data).some((k) => k.includes('.attr.') || isDatasetModel(k.split('.')[0]!)));
+      (Boolean(parsed.data.dimension) || fieldsUsedBy(parsed.data).some(isCustomFieldKey) ||
+        Boolean(dashboard?.filters?.some((f) => isCustomFieldKey(f.field))));
     registry = needsCustom ? await getMetricFields(organisationId) : METRIC_FIELDS;
   }
   const checked = validateMetricConfig(rawConfig, registry);
@@ -927,16 +949,23 @@ export async function executeMetric(
   if (!access.restricted && restrictedFieldsUsed(checked.config, registry).length) return errorResult(RESTRICTED_FIELD_ERROR);
   const canonical = checked.config.dimension ? await loadCanonicaliser(organisationId, checked.config.dimension) : undefined;
   const applied = applyDashboardFilters(checked.config, registry, dashboard, access);
-  const department = applied.departments ? await departmentFilter(organisationId, applied.departments, checked.config, registry) : undefined;
+  const filters = await loadFilterScope(organisationId, applied.departments, applied.filters ?? [], registry);
   const result =
     applied.config.aggregation === 'ratio'
-      ? await runRatio(organisationId, applied.config, registry, canonical, department)
-      : await runSimple(organisationId, applied.config, checked.field, registry, canonical, department);
+      ? await runRatio(organisationId, applied.config, registry, canonical, filters)
+      : await runSimple(organisationId, applied.config, checked.field, registry, canonical, filters);
+  if (result.breakdown && result.breakdownKind !== 'time') {
+    const { aggregation, groupBy, dimension } = applied.config;
+    const key = groupBy ?? (dimension ? dimensionFieldFor(checked.field.model, dimension, registry) : null);
+    const filterKey = key ? filterKeyFor(key, registry) : null;
+    if (filterKey) result.filterKey = filterKey;
+    if ((aggregation === 'count' || aggregation === 'sum') && result.breakdown.every((b) => b.value >= 0)) result.additive = true;
+  }
   return applied.notes.length ? { ...result, filterNotes: applied.notes } : result;
 }
 
 // ── Dashboard filters ────────────────────────────────────────────────────────
-// A card follows the dashboard's dates and departments like a built-in one.
+// A card follows the dashboard's dates, departments and field filters like a built-in one.
 // The dates replace the card's own window, on the date field it already uses.
 // The department goes by each dataset's department. A filter a card cannot
 // follow is reported, never dropped in silence.
@@ -946,6 +975,8 @@ export interface DashboardFilters {
   from?: Date;
   to?: Date;
   departments?: readonly string[];
+  /** Filters on other fields, all of which must hold. */
+  filters?: readonly FieldFilter[];
 }
 
 const WINDOW_NAMES: Partial<Record<NonNullable<MetricConfig['dateWindow']>, string>> = {
@@ -969,7 +1000,7 @@ export function applyDashboardFilters(
   fields: MetricFieldRegistry,
   dashboard: DashboardFilters | undefined,
   access: MetricAccess = MEMBER_ACCESS,
-): { config: MetricConfig; departments?: readonly string[]; notes: FilterNote[] } {
+): { config: MetricConfig; departments?: readonly string[]; filters?: FieldFilter[]; notes: FilterNote[] } {
   const notes: FilterNote[] = [];
   let next = config;
   let departments: readonly string[] | undefined;
@@ -980,7 +1011,7 @@ export function applyDashboardFilters(
       const own = config.dateWindow ? WINDOW_NAMES[config.dateWindow] : undefined;
       if (own) notes.push({ badge: 'Dashboard dates', detail: `Shows the dashboard's dates instead of the card's own period (${own}).` });
     } else {
-      notes.push({ badge: 'Dates not applied', detail: 'The dashboard dates do not apply: this card has no date field.' });
+      notes.push({ badge: 'Dates not applied', detail: fields[config.field]?.headcount ? 'The dashboard dates do not apply: headcount is always as of today.' : 'The dashboard dates do not apply: this card has no date field.' });
     }
   }
 
@@ -1000,36 +1031,15 @@ export function applyDashboardFilters(
       departments = dashboard.departments;
     }
   }
-  return { config: next, departments, notes };
+
+  const fitted = fitFieldFilters(modelsOf(config, fields), dashboard?.filters, fields, access);
+  notes.push(...fitted.notes);
+  return { config: next, departments, filters: fitted.filters.length ? fitted.filters : undefined, notes };
 }
 
-interface DepartmentFilter {
-  names: string[];
-  /** For uploaded datasets, whose spelling may differ from the HR system's. */
-  matches: (value: string) => boolean;
-}
-
-async function departmentFilter(
-  organisationId: string,
-  departments: readonly string[],
-  config: MetricConfig,
-  fields: MetricFieldRegistry,
-): Promise<DepartmentFilter> {
-  const names = [...departments];
-  const canonical = modelsOf(config, fields).some(isDatasetModel)
-    ? await loadCanonicaliser(organisationId, 'department')
-    : (v: string) => v;
-  const keys = new Set(names.map((n) => dimensionValueKey(canonical(n))));
-  return { names, matches: (value) => keys.has(dimensionValueKey(canonical(value))) };
-}
-
-/** The department part of a database query. Kept under AND so a card's own department filter still holds. */
-function departmentWhere(model: MetricModel, department: DepartmentFilter | undefined): Record<string, unknown> {
-  if (!department || isDatasetModel(model)) return {};
-  const clause = { department: { in: department.names } };
-  if (model === 'application') return { AND: [{ pipelineRole: clause }] };
-  if (model === 'offer') return { AND: [{ application: { pipelineRole: clause } }] };
-  return { AND: [clause] };
+/** Employees who have started and not left on a date. The same rule as the built-in headcount. */
+export function employedOn(date: Date): Array<Record<string, unknown>> {
+  return [{ startDate: { lte: date } }, { OR: [{ endDate: null }, { endDate: { gt: date } }] }];
 }
 
 // ── Shared dimensions (F3.3) ─────────────────────────────────────────────────
@@ -1058,17 +1068,18 @@ function runSimple(
   field: MetricField,
   fields: MetricFieldRegistry,
   canonical: (value: string) => string = (v) => v.trim(),
-  department?: DepartmentFilter,
+  filters?: FilterScope,
+  /** For headcount: the date to count on. */
+  asOf: Date = new Date(),
 ): Promise<MetricResult> {
   const delegate = delegateFor(field.model);
-  const scope = { ...scopeWhere(organisationId, field.model), ...departmentWhere(field.model, department) };
-  const datasetDepartment = isDatasetModel(field.model) && department ? fields[dimensionFieldFor(field.model, 'department', fields)!] : undefined;
-  const keepRow = datasetDepartment
-    ? (row: Row) => {
-        const v = readValue(row, datasetDepartment);
-        return v != null && department!.matches(String(v));
-      }
-    : undefined;
+  // Kept under AND, so a card's own filter on the same field still holds.
+  const extra = [
+    ...(filters && !isDatasetModel(field.model) ? filters.clauses(field.model) : []),
+    ...(field.headcount ? employedOn(asOf) : []),
+  ];
+  const scope = { ...scopeWhere(organisationId, field.model), ...(extra.length ? { AND: extra } : {}) };
+  const keepRow = filters?.keepRow(field.model);
   if (config.dimension) {
     // Grouped in memory, so differently spelled values fall into one group.
     const dimension = config.dimension;
@@ -1116,21 +1127,44 @@ export function ratioParts(config: MetricConfig): { numerator: MetricConfig; den
   return { numerator, denominator };
 }
 
+/** The average of two results, value by value. A group missing from one counts as zero there. */
+function averageOf(a: MetricResult, b: MetricResult, match: (label: string) => string): MetricResult {
+  const groups = new Map<string, { label: string; value: number }>();
+  for (const point of [...(b.breakdown ?? []), ...(a.breakdown ?? [])]) {
+    const key = match(point.label);
+    const group = groups.get(key);
+    if (group) group.value += point.value / 2;
+    else groups.set(key, { label: point.label, value: point.value / 2 });
+  }
+  return {
+    ...b,
+    value: ((a.value ?? 0) + (b.value ?? 0)) / 2,
+    ...(b.breakdown ? { breakdown: [...groups.values()] } : {}),
+  };
+}
+
 async function runRatio(
   organisationId: string,
   config: MetricConfig,
   fields: MetricFieldRegistry,
   canonical?: (value: string) => string,
-  department?: DepartmentFilter,
+  filters?: FilterScope,
 ): Promise<MetricResult> {
   const parts = ratioParts(config);
-  const run = (part: MetricConfig): Promise<MetricResult> => {
+  const run = (part: MetricConfig, asOf?: Date): Promise<MetricResult> => {
     const checked = validateMetricConfig(part, fields);
     return checked.ok
-      ? runSimple(organisationId, checked.config, checked.field, fields, canonical, department)
+      ? runSimple(organisationId, checked.config, checked.field, fields, canonical, filters, asOf)
       : Promise.resolve(errorResult(checked.error));
   };
-  const [num, den] = await Promise.all([run(parts.numerator), run(parts.denominator)]);
+  // Over a period, a headcount divisor is the average of the headcount at its start and its end.
+  const period = fields[config.denominator!.field]?.headcount ? resolveMetricWindow(config) : null;
+  const divisor = async (): Promise<MetricResult> => {
+    if (!period) return run(parts.denominator);
+    const [start, end] = await Promise.all([run(parts.denominator, period.start), run(parts.denominator, period.end)]);
+    return start.error ? start : end.error ? end : averageOf(start, end, config.dimension ? dimensionValueKey : (label) => label);
+  };
+  const [num, den] = await Promise.all([run(parts.numerator), divisor()]);
   if (num.error) return num;
   if (den.error) return den;
 
@@ -1176,7 +1210,7 @@ async function runRatio(
           },
           fields,
           undefined,
-          department,
+          filters,
         );
         previousValue = previous.value;
       }
@@ -1211,9 +1245,9 @@ async function runRatio(
 /** Most rows a custom-field metric reads; HR datasets sit far below this. */
 export const ATTRIBUTE_ROW_LIMIT = 50_000;
 
-type Row = Record<string, any> & { attributes?: unknown };
+export type Row = Record<string, any> & { attributes?: unknown };
 
-function readValue(row: Row, field: MetricField): unknown {
+export function readValue(row: Row, field: MetricField): unknown {
   if (field.attribute) {
     const attrs = row.attributes && typeof row.attributes === 'object' ? (row.attributes as Record<string, unknown>) : {};
     const v = attrs[field.attribute];
@@ -1399,21 +1433,22 @@ async function runAttributeMetric(
 // in apps/web/lib/widgets/registry.ts (WIDGET_REGISTRY['custom-card']).
 
 export const CUSTOM_CARD_PRESETS: Record<string, { label: string; config: MetricConfig }> = {
+  // Everyone employed today, people on leave included: the same number as the Total Headcount card.
   'active-headcount': {
     label: 'Active Headcount',
     config: {
-      field: 'employee.count',
+      field: 'employee.headcount',
       aggregation: 'count',
-      filters: [{ field: 'employee.status', operator: 'equals', value: 'ACTIVE' }],
+      filters: [],
       rateFilters: [],
     },
   },
   'headcount-by-level': {
     label: 'Headcount by Level',
     config: {
-      field: 'employee.count',
+      field: 'employee.headcount',
       aggregation: 'count',
-      filters: [{ field: 'employee.status', operator: 'equals', value: 'ACTIVE' }],
+      filters: [],
       rateFilters: [],
       groupBy: 'employee.level',
     },
@@ -1452,7 +1487,7 @@ export const CUSTOM_CARD_PRESETS: Record<string, { label: string; config: Metric
       dateWindow: 'all_time',
     },
   },
-  // Rate over a period (F3.4): leavers in the last year ÷ active headcount today.
+  // Rate over a period (F3.4): leavers in the last year ÷ average headcount, like the Attrition Rate card.
   'attrition-rate-12m': {
     label: 'Attrition Rate (Last 12 Months)',
     config: {
@@ -1464,9 +1499,9 @@ export const CUSTOM_CARD_PRESETS: Record<string, { label: string; config: Metric
       dateField: 'employee.endDate',
       dateWindow: 'last_365',
       denominator: {
-        field: 'employee.count',
+        field: 'employee.headcount',
         aggregation: 'count',
-        filters: [{ field: 'employee.status', operator: 'equals', value: 'ACTIVE' }],
+        filters: [],
       },
       percent: true,
     },

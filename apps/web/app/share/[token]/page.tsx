@@ -1,10 +1,12 @@
 import type { Metadata } from 'next';
 import { cookies } from 'next/headers';
+import { MEMBER_ACCESS } from '@koora/analytics';
 import { prisma, recordAudit } from '@koora/db';
 import { StaticDashboard } from '@/components/dashboard/StaticDashboard';
 import { PrintButton } from '@/components/dashboard/PrintButton';
 import { SharePasswordForm } from '@/components/dashboard/SharePasswordForm';
 import { resolveShare, shareUnlocked, unlockCookieName } from '@/lib/shares';
+import { filterLabels } from '@/lib/filterFields';
 import { currentFilters, describeFilters } from '@/lib/widgets/query';
 
 // A read-only shared dashboard (F4.3), open to anyone with the link and, when
@@ -79,6 +81,7 @@ export default async function SharedDashboardPage({ params }: { params: Promise<
   });
 
   const filters = currentFilters(share.filters);
+  const labels = await filterLabels(share.organisationId, filters.filters, MEMBER_ACCESS);
   const expires = share.expiresAt.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
 
   return (
@@ -89,7 +92,7 @@ export default async function SharedDashboardPage({ params }: { params: Promise<
             <p className="text-xs font-medium uppercase tracking-wide text-teal-400">{share.organisationName}</p>
             <h1 className="mt-1 text-2xl font-semibold text-white">{share.layoutName}</h1>
             <p className="mt-1 text-sm text-neutral-400">
-              {describeFilters(filters)} · Read-only view shared from Koora
+              {describeFilters(filters, labels)} · Read-only view shared from Koora
             </p>
           </div>
           <div className="flex items-center gap-3 print:hidden">

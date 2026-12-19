@@ -10,13 +10,15 @@ import {
   ResponsiveContainer,
   Cell,
 } from 'recharts';
+import { KeyboardParts, chartClick, partOpacity, type ChartSelection } from './chartSelection';
+import { MAX_CHART_GROUPS } from '@/lib/widgets/parts';
 
 export interface DeptPoint {
   department: string;
   count: number;
 }
 
-interface Props {
+interface Props extends ChartSelection {
   data: DeptPoint[];
   loading?: boolean;
 }
@@ -42,13 +44,15 @@ function CustomTooltip({ active, payload, label }: TooltipPayload) {
   );
 }
 
-export function DepartmentBreakdownChart({ data, loading = false }: Props) {
+export function DepartmentBreakdownChart({ data, loading = false, selected, onSelect }: Props) {
   if (loading) {
     return <div className="h-full min-h-[160px] animate-pulse rounded-xl bg-neutral-800" />;
   }
 
   // Sort descending for visual hierarchy
-  const sorted = [...data].sort((a, b) => b.count - a.count).slice(0, 10);
+  const sorted = [...data].sort((a, b) => b.count - a.count).slice(0, MAX_CHART_GROUPS);
+  const labels = sorted.map((d) => d.department);
+  const opacity = partOpacity(labels, selected);
 
   return (
     <div className="h-full min-h-[160px] w-full">
@@ -56,6 +60,8 @@ export function DepartmentBreakdownChart({ data, loading = false }: Props) {
         <BarChart
           data={sorted}
           layout="vertical"
+          onClick={chartClick(onSelect)}
+          style={onSelect ? { cursor: 'pointer' } : undefined}
           margin={{ top: 0, right: 16, bottom: 0, left: 0 }}
         >
           <CartesianGrid strokeDasharray="3 3" stroke="#262626" horizontal={false} />
@@ -75,15 +81,17 @@ export function DepartmentBreakdownChart({ data, loading = false }: Props) {
           />
           <Tooltip content={<CustomTooltip />} cursor={{ fill: 'rgba(255,255,255,0.04)' }} />
           <Bar dataKey="count" radius={[0, 4, 4, 0]}>
-            {sorted.map((_, i) => (
+            {sorted.map((d, i) => (
               <Cell
-                key={i}
+                key={d.department}
+                fillOpacity={opacity(d.department)}
                 fill={TEAL_GRADIENT[Math.min(i, TEAL_GRADIENT.length - 1)]}
               />
             ))}
           </Bar>
         </BarChart>
       </ResponsiveContainer>
+      <KeyboardParts labels={labels} selected={selected} onSelect={onSelect} />
     </div>
   );
 }

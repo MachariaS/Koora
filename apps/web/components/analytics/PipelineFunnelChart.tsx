@@ -11,13 +11,14 @@ import {
   Cell,
   LabelList,
 } from 'recharts';
+import { KeyboardParts, chartClick, partOpacity, type ChartSelection } from './chartSelection';
 
 export interface FunnelPoint {
   stage: string;
   count: number;
 }
 
-interface Props {
+interface Props extends ChartSelection {
   data: FunnelPoint[];
   loading?: boolean;
 }
@@ -48,7 +49,7 @@ function dropOffLabel(count: number, max: number): string {
   return `${pct}%`;
 }
 
-export function PipelineFunnelChart({ data, loading = false }: Props) {
+export function PipelineFunnelChart({ data, loading = false, selected, onSelect }: Props) {
   if (loading) {
     return <div className="h-full min-h-[160px] animate-pulse rounded-xl bg-neutral-800" />;
   }
@@ -66,6 +67,8 @@ export function PipelineFunnelChart({ data, loading = false }: Props) {
   });
 
   const withPct = sorted.map((d) => ({ ...d, pct: dropOffLabel(d.count, max) }));
+  const labels = sorted.map((d) => d.stage);
+  const opacity = partOpacity(labels, selected);
 
   return (
     <div className="h-full min-h-[160px] w-full">
@@ -73,6 +76,8 @@ export function PipelineFunnelChart({ data, loading = false }: Props) {
         <BarChart
           data={withPct}
           layout="vertical"
+          onClick={chartClick(onSelect)}
+          style={onSelect ? { cursor: 'pointer' } : undefined}
           margin={{ top: 0, right: 60, bottom: 0, left: 0 }}
         >
           <CartesianGrid strokeDasharray="3 3" stroke="#262626" horizontal={false} />
@@ -92,8 +97,8 @@ export function PipelineFunnelChart({ data, loading = false }: Props) {
           />
           <Tooltip content={<CustomTooltip />} cursor={{ fill: 'rgba(255,255,255,0.04)' }} />
           <Bar dataKey="count" radius={[0, 4, 4, 0]}>
-            {withPct.map((_, i) => (
-              <Cell key={i} fill={fills[i]} />
+            {withPct.map((d, i) => (
+              <Cell key={d.stage} fill={fills[i]} fillOpacity={opacity(d.stage)} />
             ))}
             <LabelList
               dataKey="pct"
@@ -103,6 +108,7 @@ export function PipelineFunnelChart({ data, loading = false }: Props) {
           </Bar>
         </BarChart>
       </ResponsiveContainer>
+      <KeyboardParts labels={labels} selected={selected} onSelect={onSelect} />
     </div>
   );
 }

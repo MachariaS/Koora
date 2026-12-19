@@ -18,6 +18,8 @@ export interface TrendPoint {
 interface Props {
   data: TrendPoint[];
   loading?: boolean;
+  /** Off for printed pages, which must not catch the line mid-way. */
+  animate?: boolean;
 }
 
 interface TooltipPayload {
@@ -39,7 +41,7 @@ function CustomTooltip({ active, payload, label }: TooltipPayload) {
   );
 }
 
-export function HeadcountTrendChart({ data, loading = false }: Props) {
+export function HeadcountTrendChart({ data, loading = false, animate = true }: Props) {
   if (loading) {
     return <div className="h-full min-h-[160px] animate-pulse rounded-xl bg-neutral-800/60" />;
   }
@@ -91,6 +93,7 @@ export function HeadcountTrendChart({ data, loading = false }: Props) {
             strokeWidth={2}
             fill="url(#headcountFill)"
             dot={false}
+            isAnimationActive={animate}
             activeDot={{ r: 5, fill: '#2DD4BF', stroke: '#0a0a0a', strokeWidth: 2 }}
           />
         </AreaChart>

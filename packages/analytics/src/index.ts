@@ -1,4 +1,6 @@
 import { prisma } from '@koora/db';
+import { buildFilterScope, type FilterScope } from './filters';
+import type { CoreModel } from './metrics';
 
 // ── Shared types ──────────────────────────────────────────────────────────────
 
@@ -51,12 +53,16 @@ function round2(n: number): number {
   return Math.round(n * 100) / 100;
 }
 
-/** One department, several, or none for the whole organisation. */
-export type Departments = string | readonly string[] | undefined;
+/** One department, several, a set of dashboard filters, or none for the whole organisation. */
+export type Departments = string | readonly string[] | FilterScope | undefined;
 
-function deptWhere(departments: Departments): { department?: { in: string[] } } {
-  const list = typeof departments === 'string' ? [departments] : [...(departments ?? [])];
-  return list.length ? { department: { in: list } } : {};
+/** The filters as conditions on one record type. Under AND, so they only narrow the query they join. */
+function narrow(filters: Departments, model: CoreModel): { AND?: Array<Record<string, unknown>> } {
+  if (filters === undefined) return {};
+  const scope =
+    typeof filters === 'string' ? buildFilterScope([filters]) : 'clauses' in filters ? filters : buildFilterScope(filters);
+  const clauses = scope.clauses(model);
+  return clauses.length ? { AND: clauses } : {};
 }
 
 // ── a) getHeadcount ───────────────────────────────────────────────────────────
@@ -71,7 +77,7 @@ export async function getHeadcount(
   return prisma.employee.count({
     where: {
       organisationId,
-      ...deptWhere(departments),
+      ...narrow(departments, 'employee'),
       startDate: { lte: asOf },
       OR: [{ endDate: null }, { endDate: { gt: asOf } }],
     },
@@ -94,7 +100,7 @@ export async function getHeadcountTrend(
   const employees = await prisma.employee.findMany({
     where: {
       organisationId,
-      ...deptWhere(departments),
+      ...narrow(departments, 'employee'),
       startDate: { not: null, lte: endOfMonth(now.getFullYear(), now.getMonth()) },
     },
     select: { startDate: true, endDate: true },
@@ -126,7 +132,7 @@ export async function getAttritionRate(
   const departures = await prisma.employee.count({
     where: {
       organisationId,
-      ...deptWhere(departments),
+      ...narrow(departments, 'employee'),
       endDate: { gte: fromDate, lte: toDate },
     },
   });
@@ -153,7 +159,7 @@ export async function getHiresByPeriod(
   return prisma.employee.count({
     where: {
       organisationId,
-      ...deptWhere(departments),
+      ...narrow(departments, 'employee'),
       startDate: { gte: fromDate, lte: toDate },
     },
   });
@@ -174,7 +180,7 @@ export async function getTimeToFill(
   const roles = await prisma.pipelineRole.findMany({
     where: {
       organisationId,
-      ...deptWhere(departments),
+      ...narrow(departments, 'pipelineRole'),
       status: 'FILLED',
       filledAt: period ? { gte: period.from, lte: period.to } : { gte: cutoff },
       openedAt: { not: null },
@@ -202,12 +208,10 @@ export async function getOfferAcceptanceRate(
   toDate: Date,
   departments?: Departments,
 ): Promise<number> {
-  const dept = deptWhere(departments);
   const where = {
     organisationId,
     extendedAt: { gte: fromDate, lte: toDate },
-    // An offer's department is its role's.
-    ...(dept.department ? { application: { pipelineRole: dept } } : {}),
+    ...narrow(departments, 'offer'),
   };
   const [total, accepted] = await Promise.all([
     prisma.offer.count({ where }),
@@ -227,7 +231,7 @@ export async function getPipelineFunnel(
 ): Promise<FunnelPoint[]> {
   const rows = await prisma.application.groupBy({
     by: ['stage'],
-    where: { pipelineRole: { organisationId, ...deptWhere(departments) } },
+    where: { pipelineRole: { organisationId }, ...narrow(departments, 'application') },
     _count: { id: true },
     orderBy: { _count: { id: 'desc' } },
   });
@@ -245,7 +249,8 @@ export async function getHeadcountByDepartment(
     by: ['department'],
     where: {
       organisationId,
-      department: { not: null, ...deptWhere(departments).department },
+      ...narrow(departments, 'employee'),
+      department: { not: null },
       startDate: { lte: new Date() },
       OR: [{ endDate: null }, { endDate: { gt: new Date() } }],
     },
@@ -287,7 +292,7 @@ export async function getHeadcountByLocation(
     by: ['location'],
     where: {
       organisationId,
-      ...deptWhere(departments),
+      ...narrow(departments, 'employee'),
       location: { not: null },
       startDate: { lte: new Date() },
       OR: [{ endDate: null }, { endDate: { gt: new Date() } }],
@@ -311,7 +316,7 @@ export async function getHeadcountByEmploymentType(
     by: ['employmentType'],
     where: {
       organisationId,
-      ...deptWhere(departments),
+      ...narrow(departments, 'employee'),
       employmentType: { not: null },
       startDate: { lte: new Date() },
       OR: [{ endDate: null }, { endDate: { gt: new Date() } }],
@@ -335,7 +340,7 @@ export async function getHeadcountByLevel(
     by: ['level'],
     where: {
       organisationId,
-      ...deptWhere(departments),
+      ...narrow(departments, 'employee'),
       level: { not: null },
       startDate: { lte: new Date() },
       OR: [{ endDate: null }, { endDate: { gt: new Date() } }],
@@ -366,7 +371,7 @@ export async function getMonthlyHiresAndAttrition(
   const employees = await prisma.employee.findMany({
     where: {
       organisationId,
-      ...deptWhere(departments),
+      ...narrow(departments, 'employee'),
       OR: [
         { startDate: { gte: windowStart, lte: windowEnd } },
         { endDate: { gte: windowStart, lte: windowEnd } },
@@ -396,6 +401,8 @@ export async function getMonthlyHiresAndAttrition(
 // ── Metric registry / executeMetric ─────────────────────────────────────────
 
 export * from './metrics';
+export * from './filters';
+export * from './reports';
 export * from './insights';
 export * from './sources';
 export * from './quality';

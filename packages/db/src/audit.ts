@@ -18,6 +18,7 @@ export const AUDIT_ACTIONS = {
   'dashboard.copy': { label: 'Copied a dashboard to another organisation', category: 'export' },
   'dashboard.copy_undo': { label: 'Removed a copied dashboard', category: 'delete' },
   'dashboard.export_pdf': { label: 'Exported a dashboard as PDF', category: 'export' },
+  'report.export_pdf': { label: 'Exported a report as PDF', category: 'export' },
   'share.create': { label: 'Created a share link', category: 'share' },
   'share.update': { label: 'Changed a share link', category: 'share' },
   'share.view': { label: 'Shared dashboard opened', category: 'view' },

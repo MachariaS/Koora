@@ -1,10 +1,12 @@
 import { auth } from '@clerk/nextjs/server';
 import { notFound, redirect } from 'next/navigation';
+import { accessForRole } from '@koora/analytics';
 import { prisma } from '@koora/db';
 import { audit } from '@/lib/audit';
 import { StaticDashboard } from '@/components/dashboard/StaticDashboard';
 import { PrintButton } from '@/components/dashboard/PrintButton';
 import type { LayoutConfig } from '@/lib/widgets/registry';
+import { filterLabels } from '@/lib/filterFields';
 import { describeFilters, filtersFromQuery } from '@/lib/widgets/query';
 
 // PDF export (F4.3): one saved dashboard drawn without editing, which opens the
@@ -18,7 +20,7 @@ export default async function DashboardPrintPage({
 }) {
   const { userId: clerkId } = await auth();
   if (!clerkId) redirect('/sign-in');
-  const user = await prisma.user.findUnique({ where: { clerkId }, select: { id: true, organisationId: true } });
+  const user = await prisma.user.findUnique({ where: { clerkId }, select: { id: true, organisationId: true, role: true } });
   if (!user?.organisationId) notFound();
 
   const sp = await searchParams;
@@ -39,6 +41,7 @@ export default async function DashboardPrintPage({
   );
 
   const filters = filtersFromQuery(sp);
+  const labels = await filterLabels(user.organisationId, filters.filters, accessForRole(user.role));
   const widgets = (layout.layoutConfig as unknown as LayoutConfig | null)?.widgets ?? [];
   const printedOn = new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
 
@@ -49,7 +52,7 @@ export default async function DashboardPrintPage({
           <p className="text-xs font-medium uppercase tracking-wide text-teal-400">{organisation?.name}</p>
           <h1 className="mt-1 text-2xl font-semibold text-white">{layout.name}</h1>
           <p className="mt-1 text-sm text-neutral-400">
-            {describeFilters(filters)} · Exported {printedOn} from Koora
+            {describeFilters(filters, labels)} · Exported {printedOn} from Koora
           </p>
         </div>
         <div className="flex items-center gap-2 print:hidden">

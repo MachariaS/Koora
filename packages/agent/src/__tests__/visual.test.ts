@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CUSTOM_CARD_PRESETS } from '@koora/analytics';
-import { compactVisual, formatVisualValue, PRESETS_WITH_BREAKDOWN, resolveVisual, visualSpecSchema } from '../visual';
+import { chartsFor, compactVisual, formatVisualValue, PRESETS_WITH_BREAKDOWN, resolveVisual, visualSpecSchema } from '../visual';
 
 const groups = [8, 7, 6, 5, 4, 3, 2].map((value, i) => ({ label: `Team ${10 - i}`, value }));
 const periods = Array.from({ length: 30 }, (_, i) => ({ label: `P${String(i).padStart(2, '0')}`, value: i }));
@@ -32,6 +32,26 @@ describe('visual spec', () => {
     expect(resolveVisual({ chart: 'column', showTotal: false }, {})).toMatchObject({ chart: 'number', showTotal: true });
     expect(resolveVisual({ chart: 'number', showTotal: false }, { breakdown: groups })).toMatchObject({ showTotal: true, leftOut: null });
     expect(resolveVisual({ chart: 'hologram' }, { breakdown: groups }).chart).toBe('bar');
+  });
+
+  it('offers parts of a whole only for values that add up to one', () => {
+    expect(chartsFor({ breakdown: groups, additive: true })).toEqual(['bar', 'column', 'donut', 'share', 'number']);
+    expect(chartsFor({ breakdown: groups })).toEqual(['bar', 'column', 'number']);
+    expect(chartsFor({ breakdown: [{ label: 'A', value: -1 }, { label: 'B', value: 2 }], additive: true })).not.toContain('donut');
+    expect(chartsFor({ breakdown: periods, breakdownKind: 'time', additive: true })).toEqual(['column', 'line', 'area', 'bar', 'number']);
+    expect(chartsFor({})).toEqual(['number']);
+    expect(resolveVisual({ chart: 'donut' }, { breakdown: groups }).chart).toBe('bar');
+    expect(resolveVisual({ chart: 'area' }, { breakdown: groups }).chart).toBe('bar');
+  });
+
+  it('folds small parts into Other without losing any of the total', () => {
+    const { points, leftOut } = resolveVisual({ chart: 'donut', limit: 2 }, { breakdown: groups, additive: true });
+    expect(points).toHaveLength(6);
+    expect(points[5]).toEqual({ label: 'Other (2)', value: 5, other: true });
+    expect(points.reduce((n, p) => n + p.value, 0)).toBe(groups.reduce((n, g) => n + g.value, 0));
+    expect(leftOut).toBeNull();
+    // Six groups are all named: an "Other" of one would hide a name for nothing.
+    expect(resolveVisual({ chart: 'share' }, { breakdown: groups.slice(0, 6), additive: true }).points.some((p) => p.other)).toBe(false);
   });
 
   it('saves only what differs from the defaults', () => {

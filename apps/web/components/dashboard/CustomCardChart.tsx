@@ -1,9 +1,12 @@
 'use client';
 
 import {
+  Area,
+  AreaChart,
   Bar,
   BarChart,
   CartesianGrid,
+  Cell,
   LabelList,
   Line,
   LineChart,
@@ -14,6 +17,8 @@ import {
 } from 'recharts';
 import type { MetricResult } from '@koora/analytics';
 import { formatVisualValue, type ResolvedVisual } from '@koora/agent/visual';
+import { KeyboardParts, chartClick, partOpacity, type ChartSelection } from '@/components/analytics/chartSelection';
+import { filterValueLabel } from '@/lib/widgets/query';
 
 type ValueFormat = MetricResult['valueFormat'];
 
@@ -29,22 +34,27 @@ function PointTooltip({ active, payload, label, format }: TooltipPayload) {
   if (!active || value === undefined) return null;
   return (
     <div className="rounded-lg border border-neutral-700/80 bg-neutral-900/95 px-3 py-2 shadow-xl backdrop-blur">
-      <p className="text-xs text-neutral-400">{label}</p>
+      <p className="text-xs text-neutral-400">{filterValueLabel(String(label ?? ''))}</p>
       <p className="mt-0.5 text-base font-semibold text-neutral-100">{formatVisualValue(value, format)}</p>
     </div>
   );
 }
 
 /** Every group is named, so long names are cut; the tooltip has them in full. */
-const shortName = (name: string) => (name.length > 12 ? `${name.slice(0, 11)}…` : name);
+const shortName = (raw: string) => {
+  const name = filterValueLabel(raw);
+  return name.length > 12 ? `${name.slice(0, 11)}…` : name;
+};
 
 const TICK = { fill: '#737373', fontSize: 10 };
 
-/** A custom card's breakdown as columns or a line (F3.2, D2.1). */
-export function CustomCardChart({ visual, format }: { visual: ResolvedVisual; format: ValueFormat }) {
+/** A custom card's breakdown as columns, a line or an area (F3.2, D2.1). */
+export function CustomCardChart({ visual, format, selected, onSelect }: { visual: ResolvedVisual; format: ValueFormat } & ChartSelection) {
   const { points, showValues, isTime } = visual;
   const slant = !isTime && points.length > 3;
   const color = visual.colors[0]!;
+  const names = points.map((p) => p.label);
+  const opacity = partOpacity(names, selected);
   const margin = { top: showValues ? 18 : 4, right: showValues ? 12 : 4, bottom: 0, left: -8 };
   const short = (value: unknown) => formatVisualValue(Number(value), format, true);
 
@@ -86,16 +96,42 @@ export function CustomCardChart({ visual, format }: { visual: ResolvedVisual; fo
               {labels}
             </Line>
           </LineChart>
+        ) : visual.chart === 'area' ? (
+          <AreaChart data={points} margin={margin}>
+            {frame}
+            <Tooltip content={<PointTooltip format={format} />} cursor={{ stroke: '#525252' }} />
+            <Area
+              type="linear"
+              dataKey="value"
+              stroke={color}
+              strokeWidth={2}
+              fill={color}
+              fillOpacity={0.18}
+              isAnimationActive={false}
+              activeDot={{ r: 5 }}
+            >
+              {labels}
+            </Area>
+          </AreaChart>
         ) : (
-          <BarChart data={points} margin={margin}>
+          <BarChart
+            data={points}
+            margin={margin}
+            onClick={chartClick(onSelect)}
+            style={onSelect ? { cursor: 'pointer' } : undefined}
+          >
             {frame}
             <Tooltip content={<PointTooltip format={format} />} cursor={{ fill: 'rgba(163,163,163,0.08)' }} />
             <Bar dataKey="value" fill={color} radius={[3, 3, 0, 0]} maxBarSize={28} isAnimationActive={false}>
+              {points.map((p) => (
+                <Cell key={p.label} fillOpacity={opacity(p.label)} />
+              ))}
               {labels}
             </Bar>
           </BarChart>
         )}
       </ResponsiveContainer>
+      <KeyboardParts labels={names} selected={selected} onSelect={onSelect} />
     </div>
   );
 }

@@ -20,6 +20,10 @@ export interface MonthlyHAPoint {
 interface Props {
   data: MonthlyHAPoint[];
   loading?: boolean;
+  /** What the second series is called. */
+  leaversLabel?: string;
+  /** Off for printed pages, which must not catch the bars mid-way. */
+  animate?: boolean;
 }
 
 interface PayloadEntry {
@@ -49,7 +53,7 @@ function CustomTooltip({ active, payload, label }: TooltipPayload) {
   );
 }
 
-function CustomLegend() {
+function CustomLegend({ leaversLabel }: { leaversLabel: string }) {
   return (
     <div className="flex items-center justify-end gap-5 text-xs text-neutral-400">
       <span className="flex items-center gap-1.5">
@@ -58,13 +62,13 @@ function CustomLegend() {
       </span>
       <span className="flex items-center gap-1.5">
         <span className="h-2.5 w-2.5 rounded-sm bg-red-400" />
-        Departures
+        {leaversLabel}
       </span>
     </div>
   );
 }
 
-export function HiresVsAttritionChart({ data, loading = false }: Props) {
+export function HiresVsAttritionChart({ data, loading = false, leaversLabel = 'Departures', animate = true }: Props) {
   if (loading) {
     return <div className="h-full min-h-[160px] animate-pulse rounded-xl bg-neutral-800" />;
   }
@@ -87,14 +91,15 @@ export function HiresVsAttritionChart({ data, loading = false }: Props) {
             width={36}
           />
           <Tooltip content={<CustomTooltip />} cursor={{ fill: 'rgba(255,255,255,0.04)' }} />
-          <Legend content={<CustomLegend />} verticalAlign="top" />
-          <Bar dataKey="hires" name="Hires" fill="#10B981" radius={[4, 4, 0, 0]} maxBarSize={24} />
+          <Legend content={<CustomLegend leaversLabel={leaversLabel} />} verticalAlign="top" />
+          <Bar dataKey="hires" name="Hires" fill="#10B981" radius={[4, 4, 0, 0]} maxBarSize={24} isAnimationActive={animate} />
           <Bar
             dataKey="departures"
-            name="Departures"
+            name={leaversLabel}
             fill="#F87171"
             radius={[4, 4, 0, 0]}
             maxBarSize={24}
+            isAnimationActive={animate}
           />
         </BarChart>
       </ResponsiveContainer>

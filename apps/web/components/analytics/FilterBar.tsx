@@ -1,6 +1,8 @@
 'use client';
 
 import { useState, useRef, useEffect } from 'react';
+import { FieldFilters } from './FieldFilters';
+import type { FilterField } from '@/lib/filterFields';
 import { monthsInRange, presetToRange, type Preset, type FilterValues } from '@/lib/widgets/query';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -9,7 +11,10 @@ export type { FilterValues };
 
 interface Props {
   departments: string[];
+  /** The filters in force. Dates, departments and field filters follow it, e.g. after a click on a chart. */
   initial: FilterValues;
+  /** Fields "Add filter" offers. Left out, only dates and departments can be filtered. */
+  fields?: FilterField[];
   onApply: (values: FilterValues) => void;
   loading?: boolean;
 }
@@ -131,20 +136,26 @@ function DeptDropdown({
 
 // ── FilterBar ─────────────────────────────────────────────────────────────────
 
-export function FilterBar({ departments, initial, onApply, loading = false }: Props) {
+export function FilterBar({ departments, initial, fields = [], onApply, loading = false }: Props) {
   const [preset, setPreset] = useState<Preset>(initial.preset);
   const [from, setFrom] = useState(initial.from);
   const [to, setTo] = useState(initial.to);
-  const [selectedDepts, setSelectedDepts] = useState<string[]>(initial.departments);
 
-  // Presets and departments apply immediately; only a custom range waits for
+  // Only the dates have a draft: half a custom range cannot apply yet.
+  useEffect(() => {
+    setPreset(initial.preset);
+    setFrom(initial.from);
+    setTo(initial.to);
+  }, [initial.preset, initial.from, initial.to]);
+
+  // Presets apply immediately; only a custom range waits for
   // an explicit Apply, since it takes two inputs.
-  function apply(next: { preset?: Preset; from?: string; to?: string; departments?: string[] }) {
+  function apply(next: { preset?: Preset }) {
     const p = next.preset ?? preset;
     const range = p === 'custom'
-      ? { from: next.from ?? from, to: next.to ?? to, months: monthsInRange(next.from ?? from, next.to ?? to) }
+      ? { from, to, months: monthsInRange(from, to) }
       : presetToRange(p);
-    onApply({ preset: p, from: range.from, to: range.to, departments: next.departments ?? selectedDepts, months: range.months });
+    onApply({ ...initial, preset: p, from: range.from, to: range.to, months: range.months });
   }
 
   function handlePresetChange(p: Preset) {
@@ -155,11 +166,6 @@ export function FilterBar({ departments, initial, onApply, loading = false }: Pr
       setTo(range.to);
       apply({ preset: p });
     }
-  }
-
-  function handleDeptChange(depts: string[]) {
-    setSelectedDepts(depts);
-    apply({ departments: depts });
   }
 
   const inputClass =
@@ -205,7 +211,19 @@ export function FilterBar({ departments, initial, onApply, loading = false }: Pr
       )}
 
       {/* Department filter */}
-      <DeptDropdown options={departments} selected={selectedDepts} onChange={handleDeptChange} />
+      <DeptDropdown options={departments} selected={initial.departments} onChange={(d) => onApply({ ...initial, departments: d })} />
+
+      {(fields.length > 0 || Boolean(initial.filters?.length)) && <FieldFilters fields={fields} value={initial} onChange={onApply} />}
+
+      {initial.departments.length + (initial.filters?.length ?? 0) > 0 && (
+        <button
+          type="button"
+          onClick={() => onApply({ ...initial, departments: [], filters: undefined })}
+          className="rounded-lg px-2 py-1.5 text-xs font-medium text-neutral-500 hover:text-white focus:outline-none focus-visible:ring-1 focus-visible:ring-teal-500"
+        >
+          Clear filters
+        </button>
+      )}
     </div>
   );
 }

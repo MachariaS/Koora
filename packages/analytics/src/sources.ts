@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { prisma, DIMENSION_LABELS } from '@koora/db';
+import { builtinFilterScope, fieldFiltersSchema, type FieldFilter } from './filters';
 import {
   CUSTOM_CARD_PRESETS,
   METRIC_FIELDS,
@@ -14,6 +15,7 @@ import {
   type MetricConfig,
   type MetricFilter,
   type MetricModel,
+  type CoreModel,
   MEMBER_ACCESS,
   RESTRICTED_FIELD_ERROR,
   restrictedFieldsUsed,
@@ -34,6 +36,7 @@ const sourceFilters = {
   from: z.coerce.date().optional(),
   to: z.coerce.date().optional(),
   departments: z.array(z.string().min(1).max(200)).max(50).optional(),
+  filters: fieldFiltersSchema.optional(),
 };
 
 export const metricSourceRequestSchema = z.union([
@@ -131,8 +134,13 @@ function describePart(
   fieldKey: string,
   filters: MetricFilter[],
   fields: MetricFieldRegistry,
+  averaged = false,
 ): string {
   const field = fields[fieldKey];
+  if (field?.headcount) {
+    const who = filters.length ? ` of employees where ${filters.map((f) => describeFilter(f, fields)).join(' and ')}` : '';
+    return averaged ? `average of headcount${who} at the start and at the end of the period` : `headcount${who} today`;
+  }
   const rows = field ? modelLabelFor(field.model, fields).toLowerCase() : fieldKey;
   const where = filters.length ? ` where ${filters.map((f) => describeFilter(f, fields)).join(' and ')}` : '';
   switch (aggregation) {
@@ -164,7 +172,7 @@ export function describeFilter(filter: MetricFilter, fields: MetricFieldRegistry
   if (filter.operator === 'between' && Array.isArray(filter.value)) {
     return `${label} is between ${humanValue(filter.value[0])} and ${humanValue(filter.value[1])}`;
   }
-  const value = field?.type === 'string' ? String(filter.value) : humanValue(filter.value);
+  const value = field?.type === 'string' ? (Array.isArray(filter.value) ? filter.value.join(', ') : String(filter.value)) : humanValue(filter.value);
   return `${label} ${op} ${value}`;
 }
 
@@ -181,7 +189,9 @@ export function describeMetricConfig(
   let formula: string;
   switch (config.aggregation) {
     case 'count':
-      formula = `Number of ${rows}${scope}.`;
+      formula = field.headcount
+        ? `Number of employees${scope} whose start date is on or before today and who have no end date, or an end date after today.`
+        : `Number of ${rows}${scope}.`;
       break;
     case 'rate': {
       const num = config.rateFilters.map((f) => describeFilter(f, fields)).join(' and ') || 'all rows';
@@ -194,7 +204,7 @@ export function describeMetricConfig(
     case 'ratio': {
       const den = config.denominator!;
       const top = describePart(config.measure ?? 'count', config.field, config.filters, fields);
-      const bottom = describePart(den.aggregation, den.field, den.filters, fields);
+      const bottom = describePart(den.aggregation, den.field, den.filters, fields, Boolean(config.dateField));
       const sentence = `${top.charAt(0).toUpperCase()}${top.slice(1)}, divided by the ${bottom}${config.percent ? ', × 100' : ''}.`;
       formula = sentence;
       break;
@@ -211,6 +221,8 @@ export function describeMetricConfig(
     details.push({ label: 'Divided by', value: fields[config.denominator.field]?.label ?? config.denominator.field });
     if (config.denominator.dateField) {
       details.push({ label: 'Divisor date field', value: fields[config.denominator.dateField]?.label ?? config.denominator.dateField });
+    } else if (config.dateField && fields[config.denominator.field]?.headcount) {
+      details.push({ label: 'Divisor window', value: 'Headcount at the start and at the end of the period, averaged' });
     } else if (config.dateField) {
       details.push({ label: 'Divisor window', value: 'Not limited by date: the divisor counts every matching row today' });
     }
@@ -238,6 +250,8 @@ export function describeMetricConfig(
     window = `${label}${day(range.start)} to ${day(range.end)}`;
   } else if (config.dateField) {
     window = 'All time';
+  } else if (field.headcount) {
+    window = `As of ${day(new Date())}`;
   }
 
   const notes: string[] = [];
@@ -245,7 +259,10 @@ export function describeMetricConfig(
     filters.push(...config.denominator.filters.map((f) => `Divisor: ${describeFilter(f, fields)}`));
   }
   if (config.aggregation === 'ratio') notes.push('When the divisor is zero the result is shown as —.');
-  if (config.aggregation !== 'rate' && config.aggregation !== 'ratio' && filters.length === 0) notes.push('No filters: every row in the dataset counts.');
+  if (config.aggregation !== 'rate' && config.aggregation !== 'ratio' && filters.length === 0 && !field.headcount) notes.push('No filters: every row in the dataset counts.');
+  if (field.headcount || (config.aggregation === 'ratio' && fields[config.denominator!.field]?.headcount)) {
+    notes.push('People on leave count. Employees without a start date do not.');
+  }
   const custom = [...new Set(fieldsUsedBy(config))].map((k) => fields[k]).filter((f) => f?.attribute);
   if (custom.length) {
     notes.push(
@@ -268,6 +285,18 @@ interface BuiltinDescription {
 function departmentLine(departments?: readonly string[]): string[] {
   if (!departments?.length) return [];
   return [departments.length === 1 ? `Department is ${departments[0]}` : `Department is one of ${departments.join(', ')}`];
+}
+
+/** Dashboard filters on other fields, worded like the department line. */
+function fieldFilterLines(filters: readonly FieldFilter[] | undefined, fields: MetricFieldRegistry): string[] {
+  return (filters ?? []).map((f) =>
+    describeFilter(
+      f.values.length === 1
+        ? { field: f.field, operator: 'equals', value: f.values[0] }
+        : { field: f.field, operator: 'in', value: f.values },
+      fields,
+    ),
+  );
 }
 
 function describeBuiltin(metric: BuiltinSourceMetric, from: Date, to: Date, departments?: readonly string[]): BuiltinDescription {
@@ -388,6 +417,9 @@ export async function describeMetricSource(
     const to = request.to ?? new Date();
     const from = request.from ?? new Date(to.getTime() - 90 * 86_400_000);
     described = describeBuiltin(request.metric, from, to, request.departments);
+    const fitted = await builtinFilterScope(organisationId, described.models[0] as CoreModel, request, access);
+    described.filters.push(...fieldFilterLines(fitted.filters, fitted.fields));
+    described.notes.push(...fitted.notes.map((n) => n.detail));
   } else {
     let raw = request.config;
     let title = request.title;
@@ -409,8 +441,8 @@ export async function describeMetricSource(
     described = {
       title: title ?? 'Custom metric',
       ...own,
-      filters: [...own.filters, ...departmentLine(applied.departments)],
-      notes: [...own.notes.filter((n) => !(applied.departments && n.startsWith('No filters:'))), ...applied.notes.map((n) => n.detail)],
+      filters: [...own.filters, ...departmentLine(applied.departments), ...fieldFilterLines(applied.filters, fields)],
+      notes: [...own.notes.filter((n) => !((applied.departments || applied.filters) && n.startsWith('No filters:'))), ...applied.notes.map((n) => n.detail)],
       models: [
         ...new Set([
           checked.field.model,

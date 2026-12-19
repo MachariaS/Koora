@@ -2,12 +2,14 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import type { ShareSummary } from '@/lib/shares';
+import type { FilterField } from '@/lib/filterFields';
 import { describeFilters, type FilterValues } from '@/lib/widgets/query';
 
 interface Props {
   layoutId: string;
   dashboardName: string;
   filters: FilterValues;
+  filterFields: FilterField[];
   onClose: () => void;
 }
 
@@ -33,7 +35,11 @@ function formatDate(iso: string): string {
  * Share links for one dashboard (F4.3): create a read-only link with an expiry
  * and an optional password, copy it once, and turn links off or back on.
  */
-export function ShareDialog({ layoutId, dashboardName, filters, onClose }: Props) {
+export function ShareDialog({ layoutId, dashboardName, filters, filterFields, onClose }: Props) {
+  // Shared copies are read with Member access, where a restricted filter does not apply.
+  const open = filterFields.filter((f) => !f.restricted);
+  const labels = Object.fromEntries(open.map((f) => [f.key, f.label]));
+  const unshared = (filters.filters ?? []).filter((f) => !labels[f.field]).map((f) => filterFields.find((x) => x.key === f.field)?.label ?? 'unavailable');
   const [shares, setShares] = useState<ShareSummary[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [expiresInDays, setExpiresInDays] = useState(7);
@@ -128,8 +134,13 @@ export function ShareDialog({ layoutId, dashboardName, filters, onClose }: Props
             <h2 id="share-dialog-title" className="text-base font-semibold text-white">Share “{dashboardName}”</h2>
             <p className="mt-1 text-xs leading-relaxed text-neutral-500">
               Anyone with the link sees this dashboard read-only, as it is saved (later changes show too), for{' '}
-              {describeFilters(filters)}. Restricted fields and the recent hires table are never shown.
+              {describeFilters(filters, labels)}. Restricted fields and the recent hires table are never shown.
             </p>
+            {unshared.length > 0 && (
+              <p className="mt-2 text-xs leading-relaxed text-amber-300">
+                The shared copy will not use {unshared.length === 1 ? 'this filter' : 'these filters'}: {unshared.join(', ')}. Its numbers will cover more people than you see now.
+              </p>
+            )}
           </div>
           <button onClick={onClose} aria-label="Close" className="rounded-md p-1 text-neutral-500 hover:bg-neutral-800 hover:text-white">
             <svg className="h-4 w-4" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"><path d="M2 2l8 8M10 2L2 10" /></svg>

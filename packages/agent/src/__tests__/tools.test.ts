@@ -41,13 +41,13 @@ describe.skipIf(!hasTestDatabase)('agent tools', () => {
 
   it('run_metric is scoped to the organisation and supports overrides', async () => {
     const run = tool(makeCtx(orgId), 'run_metric');
-    expect((await run({ metricKey: 'active-headcount' })).value).toBe(4);
+    expect((await run({ metricKey: 'active-headcount' })).value).toBe(5);
     const byDept = await run({ metricKey: 'active-headcount', groupBy: 'employee.department' });
     expect(byDept.breakdown).toEqual(
-      expect.arrayContaining([{ label: 'Engineering', value: 2 }, { label: 'Sales', value: 1 }, { label: 'Marketing', value: 1 }]),
+      expect.arrayContaining([{ label: 'Engineering', value: 3 }, { label: 'Sales', value: 1 }, { label: 'Marketing', value: 1 }]),
     );
     const noise = await tool(makeCtx(noiseOrgId), 'run_metric')({ metricKey: 'active-headcount' });
-    expect(noise.value).not.toBe(4);
+    expect(noise.value).toBe(1);
   });
 
   it('run_metric rejects unknown metrics and invalid configs', async () => {

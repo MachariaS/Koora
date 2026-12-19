@@ -764,7 +764,7 @@ export function CustomCardBuilder({ widget, onApply, onClose }: Props) {
           </div>
         )}
 
-        <CardAppearance value={visual} breakdown={breakdownKind} onChange={setVisual} />
+        <CardAppearance value={visual} breakdown={breakdownKind} additive={mode === 'preset' || aggregation === 'count' || aggregation === 'sum'} onChange={setVisual} />
 
         <label className="mt-5 flex items-start gap-2 rounded-lg border border-neutral-800 p-3">
           <input

@@ -18,10 +18,12 @@ import {
   getMonthlyHiresAndAttrition,
   executeMetric,
   CUSTOM_CARD_PRESETS,
+  builtinFilterScope,
   type DashboardFilters,
+  type FilterNote,
   type MetricAccess,
 } from '@koora/analytics';
-import { rangeBound } from '@/lib/widgets/query';
+import { fieldFiltersFromQuery, rangeBound } from '@/lib/widgets/query';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -30,6 +32,27 @@ function daysBack(fallbackDays: number): Date {
   d.setDate(d.getDate() - fallbackDays);
   return d;
 }
+
+/** Where a built-in widget's notes about filters it could not apply travel: its body is the bare data. */
+export const FILTER_NOTES_HEADER = 'x-koora-filter-notes';
+
+type Model = Parameters<typeof builtinFilterScope>[1];
+
+const METRIC_MODELS: Record<string, Model> = {
+  headcount: 'employee',
+  trend: 'employee',
+  attrition: 'employee',
+  hires: 'employee',
+  deptBreakdown: 'employee',
+  locationBreakdown: 'employee',
+  workforceMix: 'employee',
+  monthlyHA: 'employee',
+  recentHires: 'employee',
+  timeToFill: 'pipelineRole',
+  openRoles: 'pipelineRole',
+  offerAcceptance: 'offer',
+  pipeline: 'application',
+};
 
 /** The /api/analytics response for one organisation, read with `access`. */
 export async function analyticsResponse(
@@ -45,44 +68,52 @@ export async function analyticsResponse(
   const period = { from: fromDate, to: toDate };
   // Repeated for several departments; they combine as "any of these".
   const departments = searchParams.getAll('department').filter(Boolean);
-  const inDepartments = departments.length ? { department: { in: departments } } : {};
+  const filters = fieldFiltersFromQuery(searchParams.getAll('filter'));
   const months = Math.max(1, Math.min(24, Number(searchParams.get('months')) || 12));
 
   // ── Single-metric mode ───────────────────────────────────────────────────────
   if (metric && metric !== 'all') {
+    const model = METRIC_MODELS[metric];
+    const { scope, notes } = model
+      ? await builtinFilterScope(organisationId, model, { departments, filters }, access)
+      : { scope: undefined, notes: [] as FilterNote[] };
+    const answer = (data: unknown) =>
+      NextResponse.json(data, notes.length ? { headers: { [FILTER_NOTES_HEADER]: encodeURIComponent(JSON.stringify(notes)) } } : undefined);
+    const narrowed = scope && model ? { AND: scope.clauses(model) } : {};
+
     switch (metric) {
       case 'headcount':
-        return NextResponse.json(await getHeadcount(organisationId, new Date(), departments));
+        return answer(await getHeadcount(organisationId, new Date(), scope));
       case 'trend':
-        return NextResponse.json(await getHeadcountTrend(organisationId, months, departments, toDate));
+        return answer(await getHeadcountTrend(organisationId, months, scope, toDate));
       case 'attrition':
-        return NextResponse.json(await getAttritionRate(organisationId, fromDate, toDate, departments));
+        return answer(await getAttritionRate(organisationId, fromDate, toDate, scope));
       case 'hires':
-        return NextResponse.json(await getHiresByPeriod(organisationId, fromDate, toDate, departments));
+        return answer(await getHiresByPeriod(organisationId, fromDate, toDate, scope));
       case 'timeToFill':
-        return NextResponse.json(await getTimeToFill(organisationId, period, departments));
+        return answer(await getTimeToFill(organisationId, period, scope));
       case 'offerAcceptance':
-        return NextResponse.json(await getOfferAcceptanceRate(organisationId, fromDate, toDate, departments));
+        return answer(await getOfferAcceptanceRate(organisationId, fromDate, toDate, scope));
       case 'pipeline':
-        return NextResponse.json(await getPipelineFunnel(organisationId, departments));
+        return answer(await getPipelineFunnel(organisationId, scope));
       case 'deptBreakdown':
-        return NextResponse.json(await getHeadcountByDepartment(organisationId, departments));
+        return answer(await getHeadcountByDepartment(organisationId, scope));
       case 'locationBreakdown':
-        return NextResponse.json(await getHeadcountByLocation(organisationId, departments));
+        return answer(await getHeadcountByLocation(organisationId, scope));
       case 'workforceMix': {
         const breakdownBy = searchParams.get('breakdownBy') ?? 'employmentType';
-        return NextResponse.json(
+        return answer(
           breakdownBy === 'level'
-            ? await getHeadcountByLevel(organisationId, departments)
-            : await getHeadcountByEmploymentType(organisationId, departments),
+            ? await getHeadcountByLevel(organisationId, scope)
+            : await getHeadcountByEmploymentType(organisationId, scope),
         );
       }
       case 'monthlyHA':
-        return NextResponse.json(await getMonthlyHiresAndAttrition(organisationId, months, departments, toDate));
+        return answer(await getMonthlyHiresAndAttrition(organisationId, months, scope, toDate));
 
       case 'customCard': {
         // Without both dates the card keeps its own period.
-        const dashboard: DashboardFilters = { ...(from && to ? { from, to } : {}), departments };
+        const dashboard: DashboardFilters = { ...(from && to ? { from, to } : {}), departments, filters };
         const metricConfigRaw = searchParams.get('metricConfig');
         if (metricConfigRaw) {
           let rawConfig: unknown;
@@ -105,17 +136,17 @@ export async function analyticsResponse(
       case 'recentHires': {
         const limit = Math.max(1, Math.min(50, Number(searchParams.get('limit') ?? 10)));
         const hires = await prisma.employee.findMany({
-          where: { organisationId, startDate: { gte: fromDate, lte: toDate }, ...inDepartments },
+          where: { organisationId, startDate: { gte: fromDate, lte: toDate }, ...narrowed },
           orderBy: { startDate: 'desc' },
           take: limit,
           select: { id: true, fullName: true, jobTitle: true, department: true, startDate: true },
         });
-        return NextResponse.json(hires);
+        return answer(hires);
       }
 
       case 'openRoles': {
         const roles = await prisma.pipelineRole.findMany({
-          where: { organisationId, status: 'OPEN', ...inDepartments },
+          where: { organisationId, status: 'OPEN', ...narrowed },
           orderBy: { openedAt: 'desc' },
           select: {
             id: true,
@@ -125,7 +156,7 @@ export async function analyticsResponse(
             _count: { select: { applications: true } },
           },
         });
-        return NextResponse.json(
+        return answer(
           roles.map((r) => ({
             id: r.id,
             title: r.title,
@@ -142,6 +173,13 @@ export async function analyticsResponse(
   }
 
   // ── Batch mode (metric=all or omitted) ───────────────────────────────────────
+  const scopeFor = async (model: Model) => (await builtinFilterScope(organisationId, model, { departments, filters }, access)).scope;
+  const [people, roles, offers, applications] = await Promise.all([
+    scopeFor('employee'),
+    scopeFor('pipelineRole'),
+    scopeFor('offer'),
+    scopeFor('application'),
+  ]);
   const [
     headcount,
     hiresByPeriod,
@@ -153,15 +191,15 @@ export async function analyticsResponse(
     deptBreakdown,
     monthlyHiresAttrition,
   ] = await Promise.all([
-    getHeadcount(organisationId, new Date(), departments),
-    getHiresByPeriod(organisationId, fromDate, toDate, departments),
-    getAttritionRate(organisationId, fromDate, toDate, departments),
-    getOfferAcceptanceRate(organisationId, fromDate, toDate, departments),
-    getTimeToFill(organisationId, period, departments),
-    getHeadcountTrend(organisationId, months, departments, toDate),
-    getPipelineFunnel(organisationId, departments),
-    getHeadcountByDepartment(organisationId, departments),
-    getMonthlyHiresAndAttrition(organisationId, months, departments, toDate),
+    getHeadcount(organisationId, new Date(), people),
+    getHiresByPeriod(organisationId, fromDate, toDate, people),
+    getAttritionRate(organisationId, fromDate, toDate, people),
+    getOfferAcceptanceRate(organisationId, fromDate, toDate, offers),
+    getTimeToFill(organisationId, period, roles),
+    getHeadcountTrend(organisationId, months, people, toDate),
+    getPipelineFunnel(organisationId, applications),
+    getHeadcountByDepartment(organisationId, people),
+    getMonthlyHiresAndAttrition(organisationId, months, people, toDate),
   ]);
 
   return NextResponse.json({

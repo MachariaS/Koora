@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { MetricSourceError, accessForRole, describeMetricSource, metricSourceRequestSchema } from '@koora/analytics';
 import { requireOrgUser } from '@/lib/agent/session';
-import { rangeBound } from '@/lib/widgets/query';
+import { fieldFiltersFromQuery, rangeBound } from '@/lib/widgets/query';
 
 const KPI_METRICS: Record<string, string> = {
   'kpi-headcount': 'headcount',
@@ -15,10 +15,12 @@ function requestFromParams(params: URLSearchParams): unknown {
   const widgetType = params.get('widgetType') ?? '';
   const opt = (key: string) => params.get(key) || undefined;
   const departments = params.getAll('department').filter(Boolean);
+  const fieldFilters = fieldFiltersFromQuery(params.getAll('filter'));
   const filters = {
     from: rangeBound(params.get('from'), 'from') ?? undefined,
     to: rangeBound(params.get('to'), 'to') ?? undefined,
     ...(departments.length ? { departments } : {}),
+    ...(fieldFilters.length ? { filters: fieldFilters } : {}),
   };
   if (widgetType === 'custom-card') {
     const raw = params.get('metricConfig');

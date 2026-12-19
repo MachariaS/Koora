@@ -36,6 +36,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Privacy policy: Gemini row and AI section updated to describe the redaction.
 
 ### Added
+- Reports tab: a monthly workforce report and a quarterly board pack, for any recent month or
+  quarter. Each shows its figures against the period before, the trend, every department, the mix
+  by location and employment type, and how each number is worked out. Export PDF opens a printable
+  copy and is logged in the audit trail. Everyone in the organisation can read them.
+- Click a bar, column or slice to filter the whole dashboard by it, and click it again to clear.
+  Hold Ctrl or Cmd to choose several. The keyboard works too.
+- Filter a dashboard by any field, custom fields included, with Add filter. Sensitive fields are
+  never offered, and restricted ones only to Owners and Admins; shared links leave those out and
+  the share dialog says so.
+- Switch a custom card between bars, columns, line, area, donut, a share-of-100% bar and a number
+  from the card itself. Charts that would mislead for the data, such as a donut of averages, are
+  not offered. Members' switches are theirs alone; editors' are saved.
 - Chart settings for custom cards (D2.1, first part): the card builder has an Appearance section to
   choose number, bars, columns or a line (for breakdowns by period), the order, how many groups or
   periods to show, the colour, and whether the total and the values appear. Ask Koora changes the
@@ -239,6 +251,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Roadmap (`docs/roadmap.md`) and Koora brand assets.
 
 ### Changed
+- The ready-made Active headcount and Attrition metrics for custom cards now match the built-in
+  cards: headcount includes people on leave, and attrition divides by average headcount. Saved
+  cards that use them may show different numbers.
 - Dashboard filters now reach every card (D0.1, D0.2). Custom cards follow the dashboard's dates and
   departments: the dates replace the card's own period, and uploaded datasets are filtered through
   their linked Department field, aliases included. "Ignore dashboard filters" in the card builder

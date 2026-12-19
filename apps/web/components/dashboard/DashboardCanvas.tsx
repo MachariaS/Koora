@@ -19,6 +19,8 @@ interface Props {
   layoutId: string | null;
   onLayoutIdChange: (id: string) => void;
   filters: FilterValues;
+  /** Clicking part of a chart filters the whole dashboard. */
+  onFiltersChange?: (filters: FilterValues) => void;
   /** Rendered at the left of the canvas toolbar (e.g. the filter bar). */
   toolbar?: ReactNode;
   /** An agent change being previewed: shown read-only, never saved. */
@@ -41,6 +43,7 @@ export function DashboardCanvas({
   layoutId,
   onLayoutIdChange,
   filters,
+  onFiltersChange,
   toolbar,
   preview,
   actions,
@@ -162,6 +165,7 @@ export function DashboardCanvas({
   // starter template from the empty state), so navigating away never loses
   // in-progress edits.
   useEffect(() => {
+    if (readOnly) return;
     const timeout = setTimeout(() => { void saveLayout(); }, 1500);
     return () => clearTimeout(timeout);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -297,6 +301,9 @@ export function DashboardCanvas({
                   layoutId={layoutId}
                   onConfigure={() => setConfigTarget(widget.id)}
                   onRemove={() => handleRemoveWidget(widget.id)}
+                  interactive={!previewing && !editMode}
+                  onFiltersChange={onFiltersChange}
+                  onConfigChange={readOnly ? undefined : (config) => handleUpdateConfig(widget.id, config)}
                 />
               </div>
               );

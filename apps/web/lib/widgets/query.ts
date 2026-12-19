@@ -4,7 +4,7 @@
 // link holder cannot ask for anything the dashboard does not show.
 
 import { z } from 'zod';
-import type { FilterNote } from '@koora/analytics';
+import type { FieldFilter, FilterNote } from '@koora/analytics';
 import type { WidgetConfig } from './registry';
 
 export type Preset = '30d' | '90d' | '6m' | '12m' | 'ytd' | 'custom';
@@ -15,7 +15,14 @@ export interface FilterValues {
   to: string;
   departments: string[];
   months: number;
+  /** Filters on any other field, e.g. location. Each keeps records with any of its values. */
+  filters?: FieldFilter[];
 }
+
+// The same limits as fieldFiltersSchema in @koora/analytics, which the browser cannot import.
+export const fieldFiltersQuerySchema = z
+  .array(z.object({ field: z.string().min(1).max(200), values: z.array(z.string().min(1).max(200)).min(1).max(50) }).strict())
+  .max(10);
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Dates must be YYYY-MM-DD.');
 
@@ -26,6 +33,7 @@ export const filterValuesSchema = z
     to: isoDate,
     departments: z.array(z.string().trim().min(1).max(200)).max(50),
     months: z.number().int().min(1).max(24),
+    filters: fieldFiltersQuerySchema.optional(),
   })
   .strict();
 
@@ -140,16 +148,18 @@ export function analyticsParams(
   }
 
   const query = new URLSearchParams(params);
-  // A widget's own date range replaces the dashboard's dates only: the departments still apply.
+  // A widget's own date range replaces the dashboard's dates only: the other filters still apply.
   if (!optedOut) for (const d of filters.departments) query.append('department', d);
+  if (!optedOut) appendFieldFilters(query, filters.filters);
   return query;
 }
 
-function ignoresFilters(widgetType: string, config: WidgetConfig): boolean {
+/** A custom card set to keep its own period and filters. */
+export function ignoresFilters(widgetType: string, config: WidgetConfig): boolean {
   return widgetType === 'custom-card' && config.ignoreFilters === true;
 }
 
-const TODAY: FilterNote = { badge: 'As of today', detail: 'Shows the position today. The department filter applies; the dashboard dates do not.' };
+const TODAY: FilterNote = { badge: 'As of today', detail: 'Shows the position today. The other filters apply; the dashboard dates do not.' };
 
 /** Built-in widgets that show the position today or every application, whatever the dates. */
 const UNDATED_WIDGETS: Record<string, FilterNote> = {
@@ -160,7 +170,7 @@ const UNDATED_WIDGETS: Record<string, FilterNote> = {
   'table-open-roles': TODAY,
   'chart-pipeline-funnel': {
     badge: 'All dates',
-    detail: 'Shows every application. The department filter applies; the dashboard dates do not.',
+    detail: 'Shows every application. The other filters apply; the dashboard dates do not.',
   },
 };
 
@@ -173,7 +183,7 @@ export function filterNotes(widgetType: string, config: WidgetConfig): FilterNot
   }
   if (UNDATED_WIDGETS[widgetType]) return [UNDATED_WIDGETS[widgetType]];
   const own = config.dateRange ? OWN_DATES[config.dateRange] : undefined;
-  return own ? [{ badge: own, detail: "This card has its own date range, so the dashboard dates do not apply. The department filter does." }] : [];
+  return own ? [{ badge: own, detail: "This card has its own date range, so the dashboard dates do not apply. The other filters do." }] : [];
 }
 
 /**
@@ -203,10 +213,84 @@ function formatDay(iso: string): string {
 }
 
 /** "Last 90 days (14 Sep 2026 to 13 Dec 2026) · Engineering": the period a static copy shows. */
-export function describeFilters(filters: FilterValues): string {
+export function describeFilters(filters: FilterValues, labels: Record<string, string> = {}): string {
   const range = `${formatDay(filters.from)} to ${formatDay(filters.to)}`;
   const period = filters.preset === 'custom' ? range : `${PRESET_LABELS[filters.preset]} (${range})`;
-  return filters.departments.length ? `${period} · ${filters.departments.join(', ')}` : period;
+  const parts = [period];
+  if (filters.departments.length) parts.push(filters.departments.join(', '));
+  // A filter without a label is one this reader may not see, or whose field is gone: neither is applied.
+  for (const f of filters.filters ?? []) {
+    if (labels[f.field]) parts.push(`${labels[f.field]}: ${f.values.map(filterValueLabel).join(', ')}`);
+  }
+  return parts.join(' · ');
+}
+
+/** Koora's own one-word codes. Other words in capitals stay: "HR" and "NHS" are names. */
+const ONE_WORD_CODES = new Set(['CONTRACTOR', 'INTERN', 'ACTIVE', 'INACTIVE', 'OPEN', 'FILLED', 'CLOSED', 'HIRED', 'REJECTED', 'WITHDRAWN', 'PENDING', 'ACCEPTED', 'DECLINED', 'RESCINDED']);
+
+/** "FULL_TIME" as "Full time"; anything else as it is stored. */
+export function filterValueLabel(value: string): string {
+  if (!ONE_WORD_CODES.has(value) && !/^[A-Z]+(_[A-Z]+)+$/.test(value)) return value;
+  const words = value.toLowerCase().replace(/_/g, ' ');
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+// ── Filters on any field ─────────────────────────────────────────────────────
+
+/** Adds `filter=<field>:<value>` once per value. */
+export function appendFieldFilters(query: URLSearchParams, filters: FieldFilter[] | undefined): void {
+  for (const f of filters ?? []) for (const v of f.values) query.append('filter', `${f.field}:${v}`);
+}
+
+/** The filters in repeated `filter=<field>:<value>` values. Malformed ones are dropped. */
+export function fieldFiltersFromQuery(value: string | string[] | undefined): FieldFilter[] {
+  const byField = new Map<string, Set<string>>();
+  for (const raw of Array.isArray(value) ? value : value ? [value] : []) {
+    const at = raw.indexOf(':');
+    const field = raw.slice(0, at).trim();
+    const v = raw.slice(at + 1);
+    if (at < 1 || !v || field.length > 200 || v.length > 200) continue;
+    if (!byField.has(field) && byField.size >= 10) continue;
+    const values = byField.get(field) ?? new Set<string>();
+    if (values.size < 50) values.add(v);
+    byField.set(field, values);
+  }
+  return [...byField].map(([field, values]) => ({ field, values: [...values] }));
+}
+
+/** The department filter's key; every other key is a field's. */
+export const DEPARTMENT_KEY = 'department';
+
+/** The values a filter keeps; empty when it is not set. */
+export function filterSelection(filters: FilterValues, key: string): string[] {
+  if (key === DEPARTMENT_KEY) return filters.departments;
+  return filters.filters?.find((f) => f.field === key)?.values ?? [];
+}
+
+/** The filters with one key's values replaced. No values clears it. */
+export function withFilter(filters: FilterValues, key: string, values: string[]): FilterValues {
+  if (key === DEPARTMENT_KEY) return { ...filters, departments: values };
+  const current = filters.filters ?? [];
+  const next = !values.length
+    ? current.filter((f) => f.field !== key)
+    : current.some((f) => f.field === key)
+      ? current.map((f) => (f.field === key ? { field: key, values } : f))
+      : [...current, { field: key, values }];
+  const result = { ...filters, filters: next };
+  if (!next.length) delete (result as FilterValues).filters;
+  return result;
+}
+
+/**
+ * A click on one part of a chart: filter to just that value, or clear the
+ * filter when it already is just that. With `add` (Ctrl or Cmd held) the value
+ * joins or leaves the ones already chosen.
+ */
+export function toggleFilter(filters: FilterValues, key: string, value: string, add = false): FilterValues {
+  const selected = filterSelection(filters, key);
+  const has = selected.includes(value);
+  if (add) return withFilter(filters, key, has ? selected.filter((v) => v !== value) : [...selected, value]);
+  return withFilter(filters, key, has && selected.length === 1 ? [] : [value]);
 }
 
 /** `?department=A&department=B`, or one department from an older link. */
@@ -217,6 +301,7 @@ export function departmentsFromQuery(value: string | string[] | undefined): stri
 /** Filters from a URL's query (the PDF export link), or the 90-day default. */
 export function filtersFromQuery(query: Record<string, string | string[] | undefined>, now: Date = new Date()): FilterValues {
   const one = (k: string) => (typeof query[k] === 'string' ? (query[k] as string) : undefined);
+  const fieldFilters = fieldFiltersFromQuery(query.filter);
   const parsed = filterValuesSchema.safeParse({
     // An older link has dates but no preset: keep its dates.
     preset: one('preset') ?? (one('from') && one('to') ? 'custom' : '90d'),
@@ -224,14 +309,16 @@ export function filtersFromQuery(query: Record<string, string | string[] | undef
     to: one('to') ?? '',
     departments: departmentsFromQuery(query.department),
     months: Number(one('months') ?? 3),
+    ...(fieldFilters.length ? { filters: fieldFilters } : {}),
   });
   if (parsed.success) return currentFilters(parsed.data, now);
-  return { preset: '90d', departments: departmentsFromQuery(query.department).slice(0, 50), ...presetToRange('90d', now) };
+  return { preset: '90d', departments: departmentsFromQuery(query.department).slice(0, 50), ...presetToRange('90d', now), ...(fieldFilters.length ? { filters: fieldFilters } : {}) };
 }
 
 /** The query that carries filters in a dashboard link or to the PDF export page. */
 export function filtersToQuery(filters: FilterValues): URLSearchParams {
   const q = new URLSearchParams({ preset: filters.preset, from: filters.from, to: filters.to, months: String(filters.months) });
   for (const d of filters.departments) q.append('department', d);
+  appendFieldFilters(q, filters.filters);
   return q;
 }

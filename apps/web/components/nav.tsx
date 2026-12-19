@@ -15,6 +15,11 @@ const links = [
     icon: <path d="M2.5 2.5h4.5v5.5H2.5zM9 2.5h4.5v3.5H9zM9 8h4.5v5.5H9zM2.5 10h4.5v3.5H2.5z" />,
   },
   {
+    href: '/reports',
+    label: 'Reports',
+    icon: <path d="M3.5 1.75h6l3 3v9.5h-9zM9.5 1.75v3h3M6 11.5V9.25M8 11.5V7.5M10 11.5V8.5" />,
+  },
+  {
     href: '/data-sources',
     label: 'Data Sources',
     icon: (

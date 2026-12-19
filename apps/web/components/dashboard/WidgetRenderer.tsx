@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type React from 'react';
 import { KpiCard } from '@/components/analytics/KpiCard';
 import { HeadcountTrendChart } from '@/components/analytics/HeadcountTrendChart';
@@ -20,7 +20,10 @@ import type { FilterNote, MetricResult } from '@koora/analytics';
 import { WIDGET_REGISTRY } from '@/lib/widgets/registry';
 import type { WidgetInstance, WidgetConfig } from '@/lib/widgets/registry';
 import type { FilterValues } from '@/components/analytics/FilterBar';
-import { analyticsParams, filterNotes } from '@/lib/widgets/query';
+import { analyticsParams, filterNotes, filterSelection, ignoresFilters, toggleFilter, withFilter } from '@/lib/widgets/query';
+import { partFilterKey, withAllParts } from '@/lib/widgets/parts';
+import { compactVisual, type ChartType } from '@koora/agent/visual';
+import type { SelectPart } from '@/components/analytics/chartSelection';
 import { FilterBadges } from '@/components/analytics/FilterBadges';
 
 // ── Data types ────────────────────────────────────────────────────────────────
@@ -56,6 +59,22 @@ function buildSourceUrl(widgetType: string, config: WidgetConfig, filters: Filte
   params.set('widgetType', widgetType);
   if (widgetType === 'custom-card') params.set('title', title);
   return `/api/analytics/source?${params.toString()}`;
+}
+
+interface Loaded {
+  data: unknown;
+  /** The same breakdown without its own filter, so the parts not chosen stay clickable. */
+  all?: unknown;
+  /** Dashboard filters the server could not apply to a built-in widget. */
+  notes: FilterNote[];
+}
+
+/** Reads one answer, with the notes /api/analytics sends in a header. Throws on an error answer. */
+async function readAnswer(url: string, signal: AbortSignal): Promise<Loaded> {
+  const res = await fetch(url, { signal });
+  if (!res.ok) throw new Error(`Request failed (${res.status})`);
+  const header = res.headers.get('x-koora-filter-notes');
+  return { data: await res.json(), notes: header ? (JSON.parse(decodeURIComponent(header)) as FilterNote[]) : [] };
 }
 
 // ── Widget-specific renderers ─────────────────────────────────────────────────
@@ -187,32 +206,85 @@ interface Props {
   dataUrl?: string;
   /** A static copy (shared view or PDF): no source drawer and no "Explain this". */
   readOnly?: boolean;
+  /** Charts can be clicked and switched: the live dashboard, not while editing or previewing. */
+  interactive?: boolean;
+  /** Filters the whole dashboard after a click on a chart. */
+  onFiltersChange?: (filters: FilterValues) => void;
+  /** Saves a chart switched from the card. Without it (a Viewer) the switch lasts for this visit only. */
+  onConfigChange?: (config: WidgetConfig) => void;
   /** Called once the widget's data has arrived or failed, so a PDF waits for every widget. */
   onLoaded?: () => void;
 }
 
-export function WidgetRenderer({ widget, filters, editMode, layoutId, onConfigure, onRemove, dataUrl, readOnly = false, onLoaded }: Props) {
-  const [data, setData] = useState<unknown>(null);
+export function WidgetRenderer({ widget, filters, editMode, layoutId, onConfigure, onRemove, dataUrl, readOnly = false, interactive = false, onFiltersChange, onConfigChange, onLoaded }: Props) {
+  const [loaded, setLoaded] = useState<Loaded | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [localChart, setLocalChart] = useState<ChartType | null>(null);
   const [loading, setLoading] = useState(true);
   const [sourceUrl, setSourceUrl] = useState<string | null>(null);
 
   const { widgetType, config } = widget;
 
+  // The query as text: restyling or moving a card gives the same one, and so no new request.
+  const url = dataUrl ?? buildAnalyticsUrl(widgetType, config, filters);
+  const onLoadedRef = useRef(onLoaded);
+  onLoadedRef.current = onLoaded;
+
   useEffect(() => {
-    const url = dataUrl ?? buildAnalyticsUrl(widgetType, config, filters);
-    if (!url) { setLoading(false); onLoaded?.(); return; }
+    if (!url) { setLoading(false); onLoadedRef.current?.(); return; }
+    const controller = new AbortController();
+    const { signal } = controller;
 
-    setLoading(true);
-    fetch(url)
-      .then((r) => r.json())
-      .then(setData)
-      .catch(console.error)
-      .finally(() => { setLoading(false); onLoaded?.(); });
-    // onLoaded is a notification only; a new callback identity must not refetch.
+    void (async () => {
+      setLoading(true);
+      setFailed(false);
+      try {
+        const answer = await readAnswer(url, signal);
+        const partKey = dataUrl || ignoresFilters(widgetType, config) ? null : partFilterKey(widgetType, config, answer.data);
+        if (partKey && filterSelection(filters, partKey).length) {
+          // Without this second answer the chart still works; it only shows fewer parts.
+          const all = await readAnswer(buildAnalyticsUrl(widgetType, config, withFilter(filters, partKey, [])), signal).catch(() => null);
+          if (all) answer.all = all.data;
+        }
+        if (!signal.aborted) setLoaded(answer);
+      } catch (err) {
+        if (signal.aborted) return;
+        console.error(err);
+        setLoaded(null);
+        setFailed(true);
+      } finally {
+        if (!signal.aborted) {
+          setLoading(false);
+          onLoadedRef.current?.();
+        }
+      }
+    })();
+    return () => controller.abort();
+    // `url` carries everything of the config and filters that changes the answer.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [widgetType, config, filters, dataUrl]);
+  }, [url]);
 
-  const notes = filterNotes(widgetType, config);
+  // What was last drawn stays up, faded, while new numbers load.
+  const visual = localChart ? { ...config.visual, chart: localChart } : config.visual;
+  const key = ignoresFilters(widgetType, config) ? null : partFilterKey(widgetType, config, loaded?.data);
+  const selected = key && !dataUrl ? filterSelection(filters, key) : [];
+  const data = loaded && selected.length ? withAllParts(widgetType, { ...config, visual }, loaded.data, loaded.all, selected) : (loaded?.data ?? null);
+  const firstLoad = loading && !loaded;
+  const onSelect: SelectPart | undefined =
+    interactive && key && onFiltersChange ? (label, add) => onFiltersChange(toggleFilter(filters, key, label, add)) : undefined;
+  const selection = { selected, onSelect };
+
+  function changeChart(chart: ChartType) {
+    if (!onConfigChange) {
+      setLocalChart(chart);
+      return;
+    }
+    const next = { ...config, visual: compactVisual({ ...config.visual, chart }) };
+    if (!next.visual) delete next.visual;
+    onConfigChange(next);
+  }
+
+  const notes = [...filterNotes(widgetType, config), ...(loaded?.notes ?? [])];
   const isKpi = widgetType.startsWith('kpi-');
   const isCustom = widgetType === 'custom-card';
   const def = WIDGET_REGISTRY[widgetType];
@@ -296,10 +368,15 @@ export function WidgetRenderer({ widget, filters, editMode, layoutId, onConfigur
       )}
 
       {/* Widget content */}
-      <div className={`min-h-0 flex-1 ${isKpi ? '' : isCustom ? 'overflow-hidden p-5' : 'overflow-hidden px-5 pb-4 pt-3'}`}>
-        {isKpi ? (
+      <div aria-busy={loading} className={`min-h-0 flex-1 transition-opacity ${loading && loaded ? 'opacity-50' : ''} ${isKpi ? '' : isCustom ? 'overflow-hidden p-5' : 'overflow-hidden px-5 pb-4 pt-3'}`}>
+        {failed ? (
+          <div role="alert" className="flex h-full flex-col items-center justify-center px-4 text-center">
+            <p className="text-sm text-neutral-300">{isKpi ? KPI_META[widgetType]?.title : isCustom ? customTitle : ''}</p>
+            <p className="mt-1 text-xs text-neutral-500">Could not load this card. Refresh the page to try again.</p>
+          </div>
+        ) : isKpi ? (
           editMode || readOnly ? (
-            <KpiWidget widgetType={widgetType} data={data as number} loading={loading} notes={notes} />
+            <KpiWidget widgetType={widgetType} data={data as number} loading={firstLoad} notes={notes} />
           ) : (
             <button
               type="button"
@@ -307,39 +384,42 @@ export function WidgetRenderer({ widget, filters, editMode, layoutId, onConfigur
               className="block h-full w-full text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-teal-500/60"
               title="See how this number is calculated"
             >
-              <KpiWidget widgetType={widgetType} data={data as number} loading={loading} notes={notes} />
+              <KpiWidget widgetType={widgetType} data={data as number} loading={firstLoad} notes={notes} />
             </button>
           )
         ) : widgetType === 'chart-headcount-trend' ? (
-          <HeadcountTrendChart data={(data as TrendPoint[] | null) ?? []} loading={loading} />
+          <HeadcountTrendChart data={(data as TrendPoint[] | null) ?? []} loading={firstLoad} />
         ) : widgetType === 'chart-department-breakdown' ? (
-          <DepartmentBreakdownChart data={(data as DeptPoint[] | null) ?? []} loading={loading} />
+          <DepartmentBreakdownChart data={(data as DeptPoint[] | null) ?? []} loading={firstLoad} {...selection} />
         ) : widgetType === 'chart-location-breakdown' ? (
-          <LocationBreakdownChart data={(data as BreakdownPoint[] | null) ?? []} loading={loading} />
+          <LocationBreakdownChart data={(data as BreakdownPoint[] | null) ?? []} loading={firstLoad} {...selection} />
         ) : widgetType === 'chart-workforce-mix' ? (
           <WorkforceMixChart
             data={(data as BreakdownPoint[] | null) ?? []}
-            loading={loading}
+            loading={firstLoad}
             breakdownBy={config.breakdownBy === 'level' ? 'level' : 'employmentType'}
+            {...selection}
           />
         ) : widgetType === 'chart-pipeline-funnel' ? (
-          <PipelineFunnelChart data={(data as FunnelPoint[] | null) ?? []} loading={loading} />
+          <PipelineFunnelChart data={(data as FunnelPoint[] | null) ?? []} loading={firstLoad} {...selection} />
         ) : widgetType === 'chart-hires-vs-attrition' ? (
-          <HiresVsAttritionChart data={(data as MonthlyHAPoint[] | null) ?? []} loading={loading} />
+          <HiresVsAttritionChart data={(data as MonthlyHAPoint[] | null) ?? []} loading={firstLoad} />
         ) : widgetType === 'table-recent-hires' ? (
-          <RecentHiresTable data={(data as RecentHire[] | null) ?? []} loading={loading} />
+          <RecentHiresTable data={(data as RecentHire[] | null) ?? []} loading={firstLoad} />
         ) : widgetType === 'table-open-roles' ? (
-          <OpenRolesTable data={(data as OpenRole[] | null) ?? []} loading={loading} />
+          <OpenRolesTable data={(data as OpenRole[] | null) ?? []} loading={firstLoad} />
         ) : widgetType === 'custom-card' ? (
           <CustomCardWidget
             title={customTitle}
             data={data as MetricResult | null}
-            loading={loading}
+            loading={firstLoad}
             cardId={readOnly ? undefined : widget.id}
             layoutId={layoutId}
             notes={notes}
             filters={filters}
-            visual={config.visual}
+            visual={visual}
+            {...selection}
+            onChartChange={interactive ? changeChart : undefined}
             onShowSource={editMode || readOnly ? undefined : () => setSourceUrl(buildSourceUrl(widgetType, config, filters, customTitle))}
           />
         ) : (

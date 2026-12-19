@@ -3,6 +3,7 @@ import { redirect } from 'next/navigation';
 import { prisma, recordActivation } from '@koora/db';
 import { getHeadcountByDepartment } from '@koora/analytics';
 import { DashboardShell } from '@/components/dashboard/DashboardShell';
+import { filterFieldsFor } from '@/lib/filterFields';
 import { filtersFromQuery } from '@/lib/widgets/query';
 import type { LayoutConfig } from '@/lib/widgets/registry';
 
@@ -88,7 +89,7 @@ export default async function DashboardPage({
     })
   ).map((m) => ({ id: m.organisationId, name: m.organisation.name }));
 
-  const [savedLayout, sidebarLayouts, deptBreakdown] = await Promise.all([
+  const [savedLayout, sidebarLayouts, deptBreakdown, filterFields] = await Promise.all([
     (async () => {
       if (requestedLayoutId) {
         const requested = await prisma.dashboardLayout.findUnique({ where: { id: requestedLayoutId } });
@@ -122,6 +123,7 @@ export default async function DashboardPage({
     })(),
     // Fetch departments for FilterBar
     getHeadcountByDepartment(organisationId),
+    filterFieldsFor(organisationId, user.role),
   ]);
 
   // Activation counts the first view of a dashboard with data behind it, not the empty state
@@ -143,6 +145,7 @@ export default async function DashboardPage({
         layoutId={layoutId}
         initialFilters={initialFilters}
         departments={departments}
+        filterFields={filterFields}
         organisationId={organisationId}
         updatedAt={new Date().toISOString()}
         layouts={sidebarLayouts.map((l) => ({ ...l, updatedAt: l.updatedAt.toISOString() }))}

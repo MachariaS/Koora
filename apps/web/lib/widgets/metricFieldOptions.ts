@@ -13,6 +13,7 @@ import type { CoreModel, MetricField, MetricModel, FieldValueType, Aggregation, 
 
 export const CLIENT_METRIC_FIELDS: Record<string, MetricField> = {
   'employee.count': { label: 'Employee count', model: 'employee', column: null, type: 'number', aggregations: ['count', 'rate'], groupable: false, filterable: false, format: 'number' },
+  'employee.headcount': { label: 'Headcount', model: 'employee', column: null, type: 'number', aggregations: ['count'], groupable: false, filterable: false, format: 'number', headcount: true },
   'employee.department': { label: 'Department', model: 'employee', column: 'department', type: 'string', aggregations: ['distinct_count'], groupable: true, filterable: true },
   'employee.level': { label: 'Level', model: 'employee', column: 'level', type: 'string', aggregations: ['distinct_count'], groupable: true, filterable: true },
   'employee.location': { label: 'Location', model: 'employee', column: 'location', type: 'string', aggregations: ['distinct_count'], groupable: true, filterable: true },

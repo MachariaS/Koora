@@ -26,7 +26,7 @@ import type { ProviderName } from '@platform/ai';
 import type { ChatCompletionMessageParam } from 'openai/resources/chat/completions';
 import { createOrgRedactor } from '@/lib/ai/privacy';
 import { DATE_WINDOW_LABELS } from '@/lib/widgets/metricFieldOptions';
-import { rangeBound } from '@/lib/widgets/query';
+import { rangeBound, type FilterValues } from '@/lib/widgets/query';
 import type { WidgetInstance } from '@/lib/widgets/registry';
 
 // ── Shared helpers ────────────────────────────────────────────────────────────
@@ -131,6 +131,7 @@ async function buildExplainSystemPrompt(
       lines.push(`Period shown: ${applied.config.dateFrom?.slice(0, 10)} to ${applied.config.dateTo?.slice(0, 10)} (replaces any period in the definition)`);
     }
     if (applied.departments) lines.push(`Only these departments: ${applied.departments.join(', ')}`);
+    for (const f of applied.filters ?? []) lines.push(`Only where ${fields[f.field]?.label ?? 'a field'} is: ${f.values.join(', ')}`);
   }
 
   if (result.comparison) {
@@ -183,7 +184,7 @@ async function getDeptBreakdown(
 async function handleExplain(
   organisationId: string,
   userId: string,
-  body: { cardId?: string; layoutId?: string; filters?: { from: string; to: string; departments: string[] } },
+  body: { cardId?: string; layoutId?: string; filters?: Pick<FilterValues, 'from' | 'to' | 'departments' | 'filters'> },
 ): Promise<NextResponse> {
   if (!body.cardId) {
     return NextResponse.json({ error: 'cardId is required for "explain" mode.' }, { status: 422 });
@@ -225,6 +226,7 @@ async function handleExplain(
           from: rangeBound(body.filters.from, 'from') ?? undefined,
           to: rangeBound(body.filters.to, 'to') ?? undefined,
           departments: body.filters.departments,
+          filters: body.filters.filters,
         }
       : undefined;
   const result = await executeMetric(organisationId, config, fields, undefined, dashboard);
@@ -310,6 +312,7 @@ Rules:
 - "filters", "rateFilters", "groupBy" and "dateField" must belong to the SAME model as "field".
 - Only use "rate" with "rateFilters" to express a percentage of one dataset (e.g. "% of offers accepted"). Never compute percentages manually.
 - Use "ratio" to divide one number by another, including across datasets (e.g. "applications per open role"). Its "denominator" filters and dateField belong to the denominator field's model. For a rate over a period such as yearly attrition, window the top with "dateField"/"dateWindow" and leave the denominator's dateField out; set "percent": true.
+- For how many people work here, use "employee.headcount" with "count": everyone who has started and not left, people on leave included. Use "employee.count" to count employee records, e.g. hires or leavers in a period.
 - "distinct_count" counts different values of a groupable field (e.g. "how many departments").
 - "dimension" breaks down by a shared dimension instead of "groupBy" (never both): each model groups by its own field marked "shared dimension". Use it to break down a ratio across two datasets, e.g. visits per clinician by location; both models need a field with that dimension.
 - A ratio across two datasets cannot have "groupBy"; use "dimension" if both have one.

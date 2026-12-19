@@ -27,7 +27,7 @@ export const insightsRequestSchema = z.object({
   /** "explain" mode: which dashboard layout the card lives on. */
   layoutId: z.string().optional(),
   /** "explain" mode: the dashboard filters, so the explanation is about the number on screen. */
-  filters: filterValuesSchema.pick({ from: true, to: true, departments: true }).optional(),
+  filters: filterValuesSchema.pick({ from: true, to: true, departments: true, filters: true }).optional(),
   /** "suggest" mode: the user's natural-language metric request. */
   prompt: z.string().trim().min(1).max(500).optional(),
 });

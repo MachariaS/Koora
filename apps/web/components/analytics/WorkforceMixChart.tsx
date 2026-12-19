@@ -1,13 +1,14 @@
 'use client';
 
 import { PieChart, Pie, Cell, Tooltip, ResponsiveContainer } from 'recharts';
+import { addsToSelection, partOpacity, type ChartSelection } from './chartSelection';
 
 export interface BreakdownPoint {
   label: string;
   count: number;
 }
 
-interface Props {
+interface Props extends ChartSelection {
   data: BreakdownPoint[];
   loading?: boolean;
   /** Determines how raw labels are formatted for display. */
@@ -47,7 +48,7 @@ function CustomTooltip({ active, payload }: TooltipPayload) {
   );
 }
 
-export function WorkforceMixChart({ data, loading = false, breakdownBy = 'employmentType' }: Props) {
+export function WorkforceMixChart({ data, loading = false, breakdownBy = 'employmentType', selected, onSelect }: Props) {
   if (loading) {
     return <div className="h-full min-h-[160px] animate-pulse rounded-xl bg-neutral-800" />;
   }
@@ -62,6 +63,7 @@ export function WorkforceMixChart({ data, loading = false, breakdownBy = 'employ
 
   const total = data.reduce((sum, d) => sum + d.count, 0);
   const chartData = data.map((d) => ({ ...d, name: formatLabel(d.label, breakdownBy) }));
+  const opacity = partOpacity(data.map((d) => d.label), selected);
 
   return (
     <div className="flex h-full min-h-[160px] w-full items-center gap-4">
@@ -75,9 +77,10 @@ export function WorkforceMixChart({ data, loading = false, breakdownBy = 'employ
               innerRadius="55%"
               outerRadius="85%"
               paddingAngle={2}
+              onClick={(_, i, e) => onSelect?.(chartData[i]!.label, addsToSelection(e))}
             >
-              {chartData.map((_, i) => (
-                <Cell key={i} fill={PALETTE[i % PALETTE.length]} stroke="none" />
+              {chartData.map((d, i) => (
+                <Cell key={i} fill={PALETTE[i % PALETTE.length]} fillOpacity={opacity(d.label)} stroke="none" cursor={onSelect ? 'pointer' : undefined} />
               ))}
             </Pie>
             <Tooltip content={<CustomTooltip />} />
@@ -93,7 +96,16 @@ export function WorkforceMixChart({ data, loading = false, breakdownBy = 'employ
             const originalIndex = chartData.indexOf(d);
             const pct = total > 0 ? Math.round((d.count / total) * 100) : 0;
             return (
-              <div key={i} className="flex items-center justify-between gap-2 text-sm">
+              <button
+                key={i}
+                type="button"
+                disabled={!onSelect}
+                aria-pressed={onSelect ? (selected?.includes(d.label) ?? false) : undefined}
+                title={onSelect ? `Filter the dashboard by ${d.name}` : undefined}
+                onClick={(e) => onSelect?.(d.label, addsToSelection(e))}
+                style={{ opacity: opacity(d.label) }}
+                className="flex w-full items-center justify-between gap-2 rounded text-left text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500/60 enabled:hover:bg-white/[0.04]"
+              >
                 <span className="flex items-center gap-2 truncate text-neutral-300">
                   <span
                     className="h-2.5 w-2.5 shrink-0 rounded-full"
@@ -104,7 +116,7 @@ export function WorkforceMixChart({ data, loading = false, breakdownBy = 'employ
                 <span className="shrink-0 text-neutral-500">
                   {d.count.toLocaleString()} <span className="text-neutral-600">({pct}%)</span>
                 </span>
-              </div>
+              </button>
             );
           })}
       </div>

@@ -7,7 +7,7 @@ export default function robots(): MetadataRoute.Robots {
       userAgent: '*',
       allow: ['/', '/privacy', '/terms'],
       // Signed-in pages, the API and share links hold customer data: never crawl them.
-      disallow: ['/api/', '/share/', '/dashboard', '/data-sources', '/data-quality', '/imports', '/settings', '/profile', '/admin', '/sign-in', '/sign-up'],
+      disallow: ['/api/', '/share/', '/dashboard', '/reports', '/data-sources', '/data-quality', '/imports', '/settings', '/profile', '/admin', '/sign-in', '/sign-up'],
     },
     sitemap: `${SITE_URL}/sitemap.xml`,
     host: SITE_URL,
