@@ -1,6 +1,7 @@
 // ── Types ─────────────────────────────────────────────────────────────────────
 
 import type { MetricConfig } from '@koora/analytics';
+import type { VisualSpec } from './visual';
 
 export type WidgetCategory = 'KPI' | 'CHART' | 'TABLE';
 
@@ -19,6 +20,8 @@ export interface WidgetConfig {
   title?: string;
   /** For 'custom-card': keep the card's own period and filters, whatever the dashboard shows. */
   ignoreFilters?: boolean;
+  /** For 'custom-card': how the result is drawn. Left out when nothing differs from the defaults. */
+  visual?: VisualSpec;
 }
 
 export type ConfigFieldType = 'select' | 'toggle';

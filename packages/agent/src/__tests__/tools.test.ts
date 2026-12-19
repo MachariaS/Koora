@@ -111,6 +111,24 @@ describe.skipIf(!hasTestDatabase)('agent tools', () => {
     expect((await add({ widgetType: 'kpi-hires', config: { ignoreFilters: true } })).ignoredOptions).toEqual(['ignoreFilters']);
   });
 
+  it('restyles a custom card without touching its metric or other settings', async () => {
+    const ctx = makeCtx(orgId);
+    const add = tool(ctx, 'add_widget');
+    const update = tool(ctx, 'update_widget');
+    const metricConfig = { field: 'application.count', aggregation: 'count', groupBy: 'application.source' };
+    const card = await add({ widgetType: 'custom-card', config: { title: 'Sources', metricConfig, visual: { chart: 'column', limit: 4 } } });
+    const before = ctx.layout.widgets[0]!.config;
+    await update({ widgetId: card.widgetId, config: { visual: { color: 'blue' } } });
+    expect(ctx.layout.widgets[0]!.config).toEqual({ ...before, visual: { chart: 'column', limit: 4, color: 'blue' } });
+    await update({ widgetId: card.widgetId, config: { title: 'Where people apply' } });
+    expect(ctx.layout.widgets[0]!.config.visual).toEqual({ chart: 'column', limit: 4, color: 'blue' });
+
+    const line = await update({ widgetId: card.widgetId, config: { visual: { chart: 'line' } } });
+    expect(line.ignoredOptions).toEqual([expect.stringContaining('needs a breakdown by period')]);
+    await expect(update({ widgetId: card.widgetId, config: { visual: { chart: 'pie' } } })).rejects.toThrow('Invalid arguments');
+    expect((await add({ widgetType: 'kpi-hires', config: { visual: { color: 'blue' } } })).ignoredOptions).toEqual(['visual']);
+  });
+
   it('rejects unknown widget types and invalid custom metrics', async () => {
     const ctx = makeCtx(orgId);
     const add = tool(ctx, 'add_widget');

@@ -25,6 +25,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./widgets": "./src/widgets.ts",
+    "./visual": "./src/visual.ts",
     "./layout": "./src/layout.ts",
     "./redactor": "./src/redactor.ts",
     "./autonomy": "./src/autonomy.ts"

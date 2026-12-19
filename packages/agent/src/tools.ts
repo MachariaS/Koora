@@ -18,6 +18,7 @@ import {
 } from '@koora/analytics';
 import type { LoopTool } from '@platform/ai';
 import { toJsonSchema } from './jsonSchema';
+import { compactVisual, visualSpecSchema } from './visual';
 import { WIDGET_REGISTRY, type LayoutConfig, type WidgetConfig, type WidgetInstance } from './widgets';
 import { defaultSize, findSlot, reflow, widgetLabel, type ChangeItem, GRID_COLUMNS } from './layout';
 import { explainTools } from './explain';
@@ -86,6 +87,9 @@ export const widgetConfigInputSchema = z.object({
     .boolean()
     .optional()
     .describe("custom-card: true keeps the card's own period and filters; otherwise the dashboard's dates and departments apply"),
+  visual: visualSpecSchema
+    .optional()
+    .describe('custom-card: how the card looks. Settings you leave out keep their current value; the numbers never change'),
 });
 export type WidgetConfigInput = z.infer<typeof widgetConfigInputSchema>;
 
@@ -120,9 +124,14 @@ export async function buildWidgetConfig(
 
   if (widgetType === 'custom-card') {
     if (input.ignoreFilters !== undefined) config.ignoreFilters = input.ignoreFilters;
+    const visual = compactVisual(input.visual);
+    if (visual) config.visual = visual;
     if (input.metricConfig) {
       const check = await executeMetric(ctx.organisationId, input.metricConfig);
       if (check.error) throw new Error(`Metric is not valid: ${check.error}`);
+      const chart = config.visual?.chart;
+      if (chart && chart !== 'number' && !check.breakdown) ignored.push('visual.chart (needs a groupBy or dimension)');
+      else if (chart === 'line' && check.breakdownKind !== 'time') ignored.push('visual.chart line (needs a breakdown by period; bars are drawn)');
       config.metricConfig = metricConfigSchema.parse(input.metricConfig);
       config.title = input.title ?? 'Custom metric';
     } else if (input.metricKey) {
@@ -143,6 +152,7 @@ export async function buildWidgetConfig(
     if (input.metricKey) ignored.push('metricKey');
     if (input.metricConfig) ignored.push('metricConfig');
     if (input.ignoreFilters) ignored.push('ignoreFilters');
+    if (input.visual) ignored.push('visual');
     if (input.title) config.title = input.title;
   }
 
@@ -357,6 +367,7 @@ export function buildTools(ctx: AgentContext): LoopTool[] {
             ...input,
             ...(input.metricConfig ? { metricKey: undefined } : {}),
             ...(input.metricKey ? { metricConfig: undefined } : {}),
+            ...(input.visual ? { visual: { ...compactVisual(widget.config.visual), ...input.visual } } : {}),
           };
           ({ config, ignored } = await buildWidgetConfig(ctx, widget.widgetType, merged));
         }

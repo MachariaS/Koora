@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
+import { visualSpecSchema } from '@koora/agent/visual';
 import { filterValuesSchema } from '@/lib/widgets/query';
 
 // ── Shared schemas ────────────────────────────────────────────────────────────
@@ -11,7 +12,8 @@ export const widgetInstanceSchema = z.object({
   y: z.number(),
   w: z.number(),
   h: z.number(),
-  config: z.record(z.unknown()),
+  // Other options differ by widget type and are read defensively where they are used.
+  config: z.object({ visual: visualSpecSchema.optional() }).passthrough(),
 });
 
 export const layoutConfigSchema = z.object({

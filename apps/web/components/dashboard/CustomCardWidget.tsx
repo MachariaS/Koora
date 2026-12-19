@@ -4,7 +4,8 @@ import { useEffect, useState } from 'react';
 import type { FilterNote, MetricResult } from '@koora/analytics';
 import { FilterBadges } from '@/components/analytics/FilterBadges';
 import type { FilterValues } from '@/lib/widgets/query';
-import { CustomCardTimeChart } from './CustomCardTimeChart';
+import { formatVisualValue, resolveVisual, type VisualSpec } from '@koora/agent/visual';
+import { CustomCardChart } from './CustomCardChart';
 
 interface Props {
   title: string;
@@ -20,9 +21,9 @@ interface Props {
   notes?: FilterNote[];
   /** The dashboard filters, so "Explain this" explains the number on screen. */
   filters?: FilterValues;
+  /** The card's chart settings; the defaults apply when left out. */
+  visual?: VisualSpec;
 }
-
-const TEAL_GRADIENT = ['#14B8A6', '#0D9488', '#0F766E', '#115E59', '#134E4A'];
 
 function SourceButton({ onClick }: { onClick: () => void }) {
   return (
@@ -36,7 +37,7 @@ function SourceButton({ onClick }: { onClick: () => void }) {
   );
 }
 
-export function CustomCardWidget({ title, data, loading = false, cardId, layoutId, onShowSource, notes = [], filters }: Props) {
+export function CustomCardWidget({ title, data, loading = false, cardId, layoutId, onShowSource, notes = [], filters, visual: visualSpec }: Props) {
   const [explanation, setExplanation] = useState<string | null>(null);
   const [explaining, setExplaining] = useState(false);
   const [explainError, setExplainError] = useState<string | null>(null);
@@ -94,8 +95,12 @@ export function CustomCardWidget({ title, data, loading = false, cardId, layoutI
   }
 
   const allNotes = [...notes, ...(data.filterNotes ?? [])];
-  const breakdown = data.breakdown ?? [];
-  const maxBreakdownValue = breakdown.length ? Math.max(...breakdown.map((b) => b.value)) : 0;
+  const visual = resolveVisual(visualSpec, data);
+  const { points, colors } = visual;
+  const maxValue = Math.max(0, ...points.map((p) => p.value));
+  const valueLabels = points.map((p) => formatVisualValue(p.value, data.valueFormat, true));
+  // One width for every value, so all the bars are drawn to the same scale.
+  const valueWidth = `${Math.max(4, ...valueLabels.map((l) => l.length + 1))}ch`;
 
   const comparison = data.comparison;
 
@@ -121,9 +126,11 @@ export function CustomCardWidget({ title, data, loading = false, cardId, layoutI
           <FilterBadges notes={allNotes} />
         </div>
       )}
-      <p className="mt-3 text-4xl font-bold tracking-tight text-white">{data.formattedValue}</p>
+      {visual.showTotal && (
+        <p className="mt-3 text-4xl font-bold tracking-tight text-white">{data.formattedValue}</p>
+      )}
 
-      {comparison && (
+      {visual.showTotal && comparison && (
         <div className="mt-1.5 flex items-center gap-1.5 text-xs">
           <span
             className={[
@@ -142,27 +149,38 @@ export function CustomCardWidget({ title, data, loading = false, cardId, layoutI
         </div>
       )}
 
-      {breakdown.length > 0 && data.breakdownKind === 'time' && <CustomCardTimeChart data={breakdown} />}
+      {(visual.chart === 'column' || visual.chart === 'line') && (
+        <CustomCardChart visual={visual} format={data.valueFormat} />
+      )}
 
-      {breakdown.length > 0 && data.breakdownKind !== 'time' && (
+      {visual.chart === 'bar' && (
         <div className="mt-4 flex-1 space-y-2 overflow-auto">
-          {breakdown.slice(0, 6).map((b, i) => (
+          {points.map((b, i) => (
             <div key={b.label} className="flex items-center gap-2">
-              <span className="w-20 truncate text-xs text-neutral-400">{b.label}</span>
-              <div className="h-2 flex-1 overflow-hidden rounded-full bg-neutral-800">
+              <span className="w-20 truncate text-xs text-neutral-400" title={b.label}>{b.label}</span>
+              <div
+                className="h-2 flex-1 overflow-hidden rounded-full bg-neutral-800"
+                title={formatVisualValue(b.value, data.valueFormat)}
+              >
                 <div
                   className="h-full rounded-full"
                   style={{
-                    width: maxBreakdownValue ? `${(b.value / maxBreakdownValue) * 100}%` : '0%',
-                    backgroundColor: TEAL_GRADIENT[Math.min(i, TEAL_GRADIENT.length - 1)],
+                    width: maxValue ? `${(Math.max(0, b.value) / maxValue) * 100}%` : '0%',
+                    backgroundColor: colors[Math.min(i, colors.length - 1)],
                   }}
                 />
               </div>
-              <span className="w-8 text-right text-xs text-neutral-400">{b.value}</span>
+              {visual.showValues && (
+                <span className="shrink-0 text-right text-xs tabular-nums text-neutral-400" style={{ width: valueWidth }}>
+                  {valueLabels[i]}
+                </span>
+              )}
             </div>
           ))}
         </div>
       )}
+
+      {visual.leftOut && <p className="mt-2 shrink-0 text-[11px] text-neutral-500">{visual.leftOut}</p>}
 
       {explanation && (
         <div className="mt-3 rounded-lg bg-neutral-800/60 p-3 text-xs leading-relaxed text-neutral-300">

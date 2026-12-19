@@ -1,4 +1,5 @@
 export * from './widgets';
+export * from './visual';
 export * from './layout';
 export * from './tools';
 export * from './agent';

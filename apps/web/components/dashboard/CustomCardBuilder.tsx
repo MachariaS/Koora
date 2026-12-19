@@ -1,6 +1,8 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import { compactVisual, PRESETS_WITH_BREAKDOWN, type VisualSpec } from '@koora/agent/visual';
+import { CardAppearance } from './CardAppearance';
 import { WIDGET_REGISTRY } from '@/lib/widgets/registry';
 import type { WidgetInstance, WidgetConfig } from '@/lib/widgets/registry';
 import {
@@ -223,6 +225,7 @@ export function CustomCardBuilder({ widget, onApply, onClose }: Props) {
   const [metricKey, setMetricKey] = useState(initial.metricKey ?? presetOptions[0]?.value ?? 'active-headcount');
 
   const [ignoreFilters, setIgnoreFilters] = useState(initial.ignoreFilters ?? false);
+  const [visual, setVisual] = useState<VisualSpec>(compactVisual(initial.visual) ?? {});
   const [title, setTitle] = useState(initial.title ?? '');
   const [field, setField] = useState(initialCustom?.field ?? 'employee.count');
   const [aggregation, setAggregation] = useState<Aggregation>(initialCustom?.aggregation ?? 'count');
@@ -410,17 +413,26 @@ export function CustomCardBuilder({ widget, onApply, onClose }: Props) {
   }
 
   function handleApply() {
-    const optOut = ignoreFilters ? { ignoreFilters: true } : {};
+    const savedVisual = compactVisual(visual);
+    const shared = { ...(ignoreFilters ? { ignoreFilters: true } : {}), ...(savedVisual ? { visual: savedVisual } : {}) };
     if (mode === 'preset') {
-      onApply({ metricKey, ...optOut });
+      onApply({ metricKey, ...shared });
       return;
     }
     const metricConfig = buildMetricConfig();
     const defaultTitle = isRatio
       ? `${currentField?.label ?? field} per ${fields[denField]?.label ?? denField}`
       : `${AGGREGATION_LABELS[aggregation]} of ${currentField?.label ?? field}`;
-    onApply({ metricConfig, title: title.trim() || defaultTitle, ...optOut });
+    onApply({ metricConfig, title: title.trim() || defaultTitle, ...shared });
   }
+
+  // What the chart settings apply to: nothing, groups, or periods.
+  const breakdownKind =
+    mode === 'preset'
+      ? PRESETS_WITH_BREAKDOWN.includes(metricKey) ? 'group' : 'none'
+      : !groupBy
+        ? 'none'
+        : groupBy === `${DIMENSION_PREFIX}month` || fields[groupBy]?.grain ? 'time' : 'group';
 
   const showRateFilters = aggregation === 'rate';
   const canComparePeriod = Boolean(dateField) && dateWindow !== 'all_time';
@@ -751,6 +763,8 @@ export function CustomCardBuilder({ widget, onApply, onClose }: Props) {
             </div>
           </div>
         )}
+
+        <CardAppearance value={visual} breakdown={breakdownKind} onChange={setVisual} />
 
         <label className="mt-5 flex items-start gap-2 rounded-lg border border-neutral-800 p-3">
           <input

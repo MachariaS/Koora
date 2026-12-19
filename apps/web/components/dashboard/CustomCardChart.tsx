@@ -1,0 +1,101 @@
+'use client';
+
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  LabelList,
+  Line,
+  LineChart,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
+import type { MetricResult } from '@koora/analytics';
+import { formatVisualValue, type ResolvedVisual } from '@koora/agent/visual';
+
+type ValueFormat = MetricResult['valueFormat'];
+
+interface TooltipPayload {
+  active?: boolean;
+  payload?: Array<{ value?: number }>;
+  label?: string;
+  format: ValueFormat;
+}
+
+function PointTooltip({ active, payload, label, format }: TooltipPayload) {
+  const value = payload?.[0]?.value;
+  if (!active || value === undefined) return null;
+  return (
+    <div className="rounded-lg border border-neutral-700/80 bg-neutral-900/95 px-3 py-2 shadow-xl backdrop-blur">
+      <p className="text-xs text-neutral-400">{label}</p>
+      <p className="mt-0.5 text-base font-semibold text-neutral-100">{formatVisualValue(value, format)}</p>
+    </div>
+  );
+}
+
+/** Every group is named, so long names are cut; the tooltip has them in full. */
+const shortName = (name: string) => (name.length > 12 ? `${name.slice(0, 11)}…` : name);
+
+const TICK = { fill: '#737373', fontSize: 10 };
+
+/** A custom card's breakdown as columns or a line (F3.2, D2.1). */
+export function CustomCardChart({ visual, format }: { visual: ResolvedVisual; format: ValueFormat }) {
+  const { points, showValues, isTime } = visual;
+  const slant = !isTime && points.length > 3;
+  const color = visual.colors[0]!;
+  const margin = { top: showValues ? 18 : 4, right: showValues ? 12 : 4, bottom: 0, left: -8 };
+  const short = (value: unknown) => formatVisualValue(Number(value), format, true);
+
+  const frame = [
+    <CartesianGrid key="grid" strokeDasharray="3 3" stroke="#262626" vertical={false} />,
+    <XAxis
+      key="x"
+      dataKey="label"
+      tick={TICK}
+      axisLine={false}
+      tickLine={false}
+      minTickGap={12}
+      {...(isTime ? {} : { interval: 0, tickFormatter: shortName })}
+      {...(slant ? { angle: -35, textAnchor: 'end' as const, height: 52 } : {})}
+    />,
+    <YAxis key="y" tick={TICK} axisLine={false} tickLine={false} width={48} allowDecimals tickFormatter={short} />,
+  ];
+  const labels = showValues && (
+    <LabelList dataKey="value" position="top" formatter={short} style={{ fill: '#a3a3a3', fontSize: 10 }} />
+  );
+
+  return (
+    <div className="mt-4 min-h-[120px] w-full flex-1">
+      <ResponsiveContainer width="100%" height="100%">
+        {visual.chart === 'line' ? (
+          <LineChart data={points} margin={margin}>
+            {frame}
+            <Tooltip content={<PointTooltip format={format} />} cursor={{ stroke: '#525252' }} />
+            <Line
+              type="linear"
+              dataKey="value"
+              stroke={color}
+              strokeWidth={2}
+              // Drawn at once, so a PDF never catches it half way.
+              isAnimationActive={false}
+              dot={points.length <= 12 ? { r: 4, fill: color, strokeWidth: 0 } : false}
+              activeDot={{ r: 5 }}
+            >
+              {labels}
+            </Line>
+          </LineChart>
+        ) : (
+          <BarChart data={points} margin={margin}>
+            {frame}
+            <Tooltip content={<PointTooltip format={format} />} cursor={{ fill: 'rgba(163,163,163,0.08)' }} />
+            <Bar dataKey="value" fill={color} radius={[3, 3, 0, 0]} maxBarSize={28} isAnimationActive={false}>
+              {labels}
+            </Bar>
+          </BarChart>
+        )}
+      </ResponsiveContainer>
+    </div>
+  );
+}

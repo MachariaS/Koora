@@ -321,6 +321,8 @@ export interface MetricResult {
   breakdown?: Array<{ label: string; value: number }>;
   /** "time" when the breakdown is by period, oldest first (F3.2). */
   breakdownKind?: 'time';
+  /** The unit of `value` and of each breakdown value. */
+  valueFormat?: 'number' | 'currency' | 'percent';
   comparison?: {
     type: 'previous_period' | 'target';
     previousValue: number;
@@ -346,6 +348,13 @@ function errorResult(message: string): MetricResult {
 
 function round2(n: number): number {
   return Math.round(n * 100) / 100;
+}
+
+function valueFormatOf(field: MetricField, aggregation: Aggregation): NonNullable<MetricResult['valueFormat']> {
+  if (aggregation === 'rate') return 'percent';
+  // A count of salaries is a number of people, not an amount of money.
+  if (aggregation === 'count' || aggregation === 'distinct_count') return 'number';
+  return field.format === 'currency' || field.format === 'percent' ? field.format : 'number';
 }
 
 function formatValue(field: MetricField, value: number, aggregation: Aggregation): string {
@@ -676,6 +685,7 @@ async function runMetricQuery(
   return {
     value,
     formattedValue,
+    valueFormat: valueFormatOf(field, aggregation),
     ...(breakdown ? { breakdown } : {}),
     ...(comparison ? { comparison } : {}),
   };
@@ -1186,6 +1196,7 @@ async function runRatio(
   return {
     value,
     formattedValue: format(value),
+    valueFormat: config.percent ? 'percent' : 'number',
     ...(breakdown ? { breakdown } : {}),
     ...(breakdown && den.breakdownKind ? { breakdownKind: den.breakdownKind } : {}),
     ...(comparison ? { comparison } : {}),
@@ -1375,6 +1386,7 @@ async function runAttributeMetric(
   return {
     value,
     formattedValue: formatValue(field, value, config.aggregation),
+    valueFormat: valueFormatOf(field, config.aggregation),
     ...(breakdown ? { breakdown } : {}),
     ...(breakdown && (shared?.grain ?? fields[config.groupBy!]?.grain) ? { breakdownKind: 'time' as const } : {}),
     ...(comparison ? { comparison } : {}),

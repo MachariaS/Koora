@@ -48,6 +48,19 @@ describe('POST /api/dashboard/layout', () => {
     expect(db.dashboardLayout.create).toHaveBeenCalledOnce();
   });
 
+  it('saves chart settings with the rest of the config, and refuses invalid ones', async () => {
+    const card = (visual: unknown) => ({
+      widgets: [{ ...layoutConfig.widgets[0], widgetType: 'custom-card', config: { metricKey: 'headcount-by-level', visual } }],
+    });
+    expect((await post({ layoutConfig: card({ chart: 'column', limit: 10 }) })).status).toBe(200);
+    expect(db.dashboardLayout.create.mock.calls[0]![0].data.layoutConfig.widgets[0].config).toEqual({
+      metricKey: 'headcount-by-level',
+      visual: { chart: 'column', limit: 10 },
+    });
+    expect((await post({ layoutConfig: card({ chart: 'hologram' }) })).status).toBe(422);
+    expect(db.dashboardLayout.create).toHaveBeenCalledOnce();
+  });
+
   it('creates the layout when no id is sent', async () => {
     const res = await post({ layoutConfig });
     expect(res.status).toBe(200);

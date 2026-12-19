@@ -339,6 +339,7 @@ export function WidgetRenderer({ widget, filters, editMode, layoutId, onConfigur
             layoutId={layoutId}
             notes={notes}
             filters={filters}
+            visual={config.visual}
             onShowSource={editMode || readOnly ? undefined : () => setSourceUrl(buildSourceUrl(widgetType, config, filters, customTitle))}
           />
         ) : (

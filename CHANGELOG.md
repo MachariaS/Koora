@@ -36,6 +36,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Privacy policy: Gemini row and AI section updated to describe the redaction.
 
 ### Added
+- Chart settings for custom cards (D2.1, first part): the card builder has an Appearance section to
+  choose number, bars, columns or a line (for breakdowns by period), the order, how many groups or
+  periods to show, the colour, and whether the total and the values appear. Ask Koora changes the
+  same settings, and shared and printed dashboards follow them. Values now carry their unit, and a
+  card says how many groups it leaves out.
 - BambooHR connector (F4.4): connect with your subdomain and an API key to bring in employees,
   departments, locations, managers and job history, on demand or on a schedule. Koora asks only
   for a fixed list of work fields; pay, identity numbers, date of birth, gender, ethnicity and
