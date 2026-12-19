@@ -335,7 +335,7 @@ To make a failing check block merges, turn on branch protection for `staging` an
 
 ## Email
 
-The worker (sync failure alerts, weekly digests) and the web app (team invites) send email through
+The worker (sync failure alerts, weekly digests, scheduled reports) and the web app (team invites) send email through
 Resend when `RESEND_API_KEY` and `EMAIL_FROM` are set. Without them nothing breaks: the worker logs
 "not sent", and the invite screen shows a sign-up link to send by hand.
 
@@ -347,6 +347,11 @@ Resend when `RESEND_API_KEY` and `EMAIL_FROM` are set. Without them nothing brea
 
 Invites carry no token: a person joins when they first sign in with a verified email address that
 has a waiting invite, so the sign-up link itself is not secret.
+
+Scheduled reports: the worker looks for due reports at 15 minutes past every hour
+(`report-schedules`) and sends approved ones with `report-send`, one email per person with the PDF
+attached. Each delivery is saved, so a retry only goes to those who were missed. Without the email
+settings a report stays approved and its page says it was not sent.
 
 ## Things to know
 

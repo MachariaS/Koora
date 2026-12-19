@@ -9,6 +9,8 @@ import { agentTasksProcessor } from './jobs/agentTasks.js';
 import { scheduledSyncsProcessor } from './jobs/scheduledSyncs.js';
 import { fileRetentionProcessor } from './jobs/fileRetention.js';
 import { auditRetentionProcessor } from './jobs/auditRetention.js';
+import { reportSchedulesProcessor } from './jobs/reportSchedules.js';
+import { reportSendProcessor } from './jobs/reportSend.js';
 import { createDeadLetterQueue, handleJobFailure } from './lib/deadLetter.js';
 
 const redisUrl = process.env.REDIS_URL ?? 'redis://localhost:6379';
@@ -44,6 +46,10 @@ const worker = new Worker(
         return agentTasksProcessor(job);
       case 'scheduled-syncs':
         return scheduledSyncsProcessor(job, importQueue);
+      case 'report-schedules':
+        return reportSchedulesProcessor(job, importQueue);
+      case 'report-send':
+        return reportSendProcessor(job);
       case 'file-retention':
         return fileRetentionProcessor(job);
       case 'audit-retention':
@@ -89,6 +95,9 @@ async function bootstrap() {
 
   // Scheduled connector syncs (F2.7) — every hour on the hour.
   await importQueue.add('scheduled-syncs', {}, { repeat: { pattern: '0 * * * *' }, jobId: 'hourly-scheduled-syncs' });
+
+  // Scheduled reports (D4) — after the hourly syncs have had time to run.
+  await importQueue.add('report-schedules', {}, { repeat: { pattern: '15 * * * *' }, jobId: 'hourly-report-schedules' });
 
   // File retention (F3.9) — once a day, in the quiet hours.
   await importQueue.add('file-retention', {}, { repeat: { pattern: '20 3 * * *' }, jobId: 'daily-file-retention' });

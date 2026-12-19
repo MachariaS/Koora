@@ -171,6 +171,9 @@ model Organisation {
   supportRequests SupportAccessRequest[]
   supportThreads  SupportThread[]
   featureFlags    FeatureFlag[]
+
+  reportSchedules ReportSchedule[]
+  reportRuns      ReportRun[]
 }
 
 enum SizeBand {
@@ -1116,4 +1119,76 @@ model SupportSavedReply {
   updatedAt   DateTime @updatedAt
 
   createdBy User? @relation("SupportSavedReplyCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+}
+
+// ── Scheduled reports (D4) ────────────────────────────────────────────────────
+// A schedule prepares a report each period. A run is one prepared report with
+// its figures frozen in `data`, so a sent report never changes afterwards.
+
+enum ReportRunStatus {
+  /// Waiting for an Owner or Admin to review it.
+  DRAFT
+  /// Approved and on its way out, or waiting for a failed send to be retried.
+  APPROVED
+  SENT
+}
+
+model ReportSchedule {
+  id              String    @id @default(cuid())
+  organisationId  String
+  /// A key of REPORTS in @koora/analytics.
+  reportKey       String
+  enabled         Boolean   @default(true)
+  /// Days into the new period, 1–28: 3 is the 3rd of the month (or of the quarter's first month).
+  day             Int       @default(3)
+  /// Hour of day in `timezone`, 0–23.
+  hour            Int       @default(8)
+  /// IANA time zone.
+  timezone        String
+  /// [{ email, kind: "member" | "external" }]
+  recipients      Json      @default("[]")
+  /// False sends without review.
+  needsApproval   Boolean   @default(true)
+  nextRunAt       DateTime?
+  lastStatus      String?
+  updatedByUserId String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  organisation Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+
+  @@unique([organisationId, reportKey])
+  @@index([enabled, nextRunAt])
+}
+
+model ReportRun {
+  id              String          @id @default(cuid())
+  organisationId  String
+  reportKey       String
+  /// "2026-11" or "2026-Q4".
+  periodKey       String
+  status          ReportRunStatus @default(DRAFT)
+  /// The frozen ReportData: totals only, never names.
+  data            Json
+  /// { summary, notes: { trend, departments, mix }, source: "ai" | "rules" }
+  commentary      Json
+  /// Section keys left out of the report.
+  hiddenSections  String[]        @default([])
+  recipients      Json            @default("[]")
+  /// Goes up with every edit, so nobody approves a version they have not seen.
+  revision        Int             @default(1)
+  /// Addresses it has already reached, so a retry never sends twice.
+  deliveredTo     String[]        @default([])
+  scheduled       Boolean         @default(false)
+  approvedAt      DateTime?
+  approvedByLabel String?
+  sentAt          DateTime?
+  lastStatus      String?
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+
+  organisation Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+
+  @@index([organisationId, status, createdAt])
+  @@index([organisationId, reportKey, periodKey])
 }

@@ -1,21 +1,56 @@
 import type { Metadata } from 'next';
+import { auth } from '@clerk/nextjs/server';
 import Link from 'next/link';
+import { redirect } from 'next/navigation';
+import { prisma } from '@koora/db';
+import { listReportRuns, type ReportRunView } from '@koora/agent';
 import { REPORT_KEYS, REPORTS, latestCompletePeriod } from '@koora/analytics';
 
 export const metadata: Metadata = { title: 'Reports' };
 // "Latest" depends on today's date.
 export const dynamic = 'force-dynamic';
 
-export default function ReportsPage() {
+const date = (d: Date) => d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+
+function Runs({ title, runs }: { title: string; runs: ReportRunView[] }) {
+  return (
+    <section>
+      <h2 className="text-sm font-semibold text-neutral-100">{title}</h2>
+      <ul className="mt-3 divide-y divide-neutral-800/70 rounded-2xl border border-neutral-800/80 bg-neutral-900/70">
+        {runs.map((r) => (
+          <li key={r.id}>
+            <Link href={`/reports/runs/${r.id}`} className="flex flex-wrap items-center justify-between gap-2 px-5 py-3 hover:bg-neutral-800/40">
+              <span className="text-sm text-neutral-200">{r.title}, {r.periodLabel}</span>
+              <span className="text-xs text-neutral-500">
+                {r.status === 'SENT' ? `Sent ${date(r.sentAt ?? r.createdAt)}` : r.status === 'DRAFT' ? `Prepared ${date(r.createdAt)}` : (r.lastStatus ?? 'Sending')}
+              </span>
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+export default async function ReportsPage() {
+  const { userId: clerkId } = await auth();
+  if (!clerkId) redirect('/sign-in');
+  const user = await prisma.user.findUnique({ where: { clerkId }, select: { organisationId: true, role: true } });
+  if (!user?.organisationId) redirect('/dashboard');
+  // Drafts are for the people who can approve them.
+  const manager = user.role === 'OWNER' || user.role === 'ADMIN';
+  const unsent = manager ? await listReportRuns(user.organisationId, { unsent: true }) : [];
+  const sent = await listReportRuns(user.organisationId, { unsent: false });
   return (
     <main className="space-y-6">
       <header>
         <p className="text-xs font-medium uppercase tracking-[0.14em] text-teal-400/80">People analytics</p>
         <h1 className="mt-1 text-2xl font-semibold tracking-tight text-white">Reports</h1>
         <p className="mt-1 max-w-2xl text-sm text-neutral-400">
-          Ready-made reports for a month or a quarter, built from your data when you open them. Save any of them as a PDF.
+          Ready-made reports for a month or a quarter, built from your data when you open them. Save one as a PDF, or have it prepared and emailed each period.
         </p>
       </header>
+      {unsent.length > 0 && <Runs title="Waiting to be sent" runs={unsent} />}
       <ul className="grid gap-4 md:grid-cols-2">
         {REPORT_KEYS.map((key) => {
           const report = REPORTS[key];
@@ -33,6 +68,7 @@ export default function ReportsPage() {
           );
         })}
       </ul>
+      {sent.length > 0 && <Runs title="Sent reports" runs={sent} />}
     </main>
   );
 }

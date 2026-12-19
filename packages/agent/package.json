@@ -10,6 +10,7 @@
     "@platform/ai": "workspace:*",
     "@prisma/client": "^5.20.0",
     "openai": "^4.67.0",
+    "pdf-lib": "^1.17.1",
     "zod": "^3.23.8"
   },
   "scripts": {
@@ -28,6 +29,7 @@
     "./visual": "./src/visual.ts",
     "./layout": "./src/layout.ts",
     "./redactor": "./src/redactor.ts",
-    "./autonomy": "./src/autonomy.ts"
+    "./autonomy": "./src/autonomy.ts",
+    "./report-pdf": "./src/reportPdf.ts"
   }
 }

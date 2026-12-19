@@ -368,6 +368,7 @@ Stop after <feature ID> and summarise what changed and what is left.
 | D2.1 Visual spec (first part) | Built for custom cards: one validated spec (`packages/agent/src/visual.ts`) holds chart type, order, limit, colour, total and values. The card builder and Ask Koora edit it; the dashboard, shared links and PDFs read it. Invalid settings are refused on save. Built-in charts and drag-and-drop fields are not covered yet |
 | Interactive dashboard (direction step 3) | Built: clicking a part of a chart filters the dashboard (`components/analytics/chartSelection.tsx`, `lib/widgets/parts.ts`); filters on any allowed field (`packages/analytics/src/filters.ts`, `GET /api/filters` for values) reach every card, shared links, PDFs and card insights; area, donut and share-of-100% charts, switchable on the card. Sensitive fields are refused, restricted ones need an Owner or Admin. The headcount and attrition presets now match the built-in cards |
 | Reports tab | Built: `/reports` lists the monthly workforce report and the quarterly board pack, `/reports/<key>?period=2026-11` builds one on demand (`packages/analytics/src/reports.ts`) with formulas and notes, and Export PDF prints it and logs `report.export_pdf` |
+| D4 Scheduled reports | Built (migration `20261219200000_scheduled_reports`): `ReportSchedule` per organisation and report, `ReportRun` with frozen figures, Draft → Approved → Sent, edits guarded by a revision number. Commentary from rules, reworded by AI only when every number checks out (`packages/agent/src/reportCommentary.ts`). PDF drawn with pdf-lib (`reportPdf.ts`). Hourly `report-schedules` and `report-send` jobs. Review at `/reports/runs/<id>`, archive on `/reports` |
 
 ## Not shipped yet: come back to these
 
@@ -375,6 +376,7 @@ Items skipped or left unfinished, so nothing gets lost. Remove a row when it shi
 
 | Item | From | Why it was left | What finishing it takes |
 |---|---|---|---|
+| Scheduled reports: the rest of D4 | D4 | Left out of the first version | Weekly hiring report, comparison with the same period last year, financial-year quarters, two snapshots side by side, custom reports, and letters outside Western European alphabets in the PDF (they print as "?") |
 | Dashboard views before tracking | F1.7 | Views were never logged, so the backfill can't recover them; older organisations only count from their next dashboard visit | Nothing to build; the funnel fills in as people return |
 | Staff check in middleware | O4 | Middleware runs before the database is reachable, so the platform role is checked in each console page and route instead | Fine as is; revisit if the console moves to its own app |
 | Pinned address for the website prefill | O1 | The prefill checks the host's addresses before fetching, but the fetch looks the name up again, so a host that changes its DNS answer in between could still reach a private address | Fetch through a dispatcher that connects to the address already checked |

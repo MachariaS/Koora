@@ -19,3 +19,5 @@ export * from './admin';
 export * from './adminAudit';
 export * from './supportAccess';
 export * from './supportThreads';
+export * from './reports';
+export * from './reportCommentary';

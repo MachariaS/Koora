@@ -4,9 +4,11 @@ import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
 import { prisma } from '@koora/db';
 import { REPORTS, buildReport, isReportKey, latestCompletePeriod, listReportPeriods, parseReportPeriod } from '@koora/analytics';
+import { getReportSchedule } from '@koora/agent';
 import { audit } from '@/lib/audit';
 import { PrintButton } from '@/components/dashboard/PrintButton';
 import { AutoPrint, PeriodPicker } from '@/components/reports/ReportControls';
+import { PrepareButton, ReportSchedulePanel } from '@/components/reports/ReportSchedulePanel';
 import { ReportView } from '@/components/reports/ReportView';
 
 type Params = Promise<{ key: string }>;
@@ -29,8 +31,9 @@ export default async function ReportPage({
   if (!clerkId) redirect('/sign-in');
   const { key } = await params;
   if (!isReportKey(key)) notFound();
-  const user = await prisma.user.findUnique({ where: { clerkId }, select: { id: true, organisationId: true } });
+  const user = await prisma.user.findUnique({ where: { clerkId }, select: { id: true, organisationId: true, role: true } });
   if (!user?.organisationId) redirect('/dashboard');
+  const manager = user.role === 'OWNER' || user.role === 'ADMIN';
 
   const definition = REPORTS[key];
   const { cadence } = definition;
@@ -42,6 +45,8 @@ export default async function ReportPage({
   const organisation = await prisma.organisation.findUnique({ where: { id: user.organisationId }, select: { name: true } });
   const employees = await prisma.employee.count({ where: { organisationId: user.organisationId } });
   const report = employees ? await buildReport(user.organisationId, key, period) : null;
+
+  const schedule = manager && !print ? await getReportSchedule(user.organisationId, key) : null;
 
   if (print && report) {
     // Opening the print copy is the export; reloads within 10 minutes count once.
@@ -82,6 +87,7 @@ export default async function ReportPage({
                   value={period.key}
                   periods={periods.map((p) => ({ key: p.key, label: p.label }))}
                 />
+                {manager && <PrepareButton reportKey={key} period={period.key} />}
                 <a
                   href={`/reports/${key}?period=${period.key}&print=1`}
                   target="_blank"
@@ -96,6 +102,7 @@ export default async function ReportPage({
           </div>
         )}
       </header>
+      {schedule && <ReportSchedulePanel reportKey={key} cadence={cadence} initial={schedule} />}
       {report ? (
         <ReportView report={report} />
       ) : (

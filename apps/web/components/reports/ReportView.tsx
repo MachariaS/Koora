@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import type { ReportCommentary, ReportSection } from '@koora/agent';
 import type { ReportData, ReportFigure } from '@koora/analytics';
 import { HeadcountTrendChart } from '@/components/analytics/HeadcountTrendChart';
 import { HiresVsAttritionChart } from '@/components/analytics/HiresVsAttritionChart';
@@ -70,8 +71,16 @@ function Mix({ title, rows, total }: { title: string; rows: Array<{ label: strin
 
 const CELL = 'px-3 py-2 text-right tabular-nums';
 
-/** One built report: figures, trend, departments, mix and how each number is worked out. */
-export function ReportView({ report }: { report: ReportData }) {
+function Note({ text }: { text: string | undefined }) {
+  return text?.trim() ? <p className="whitespace-pre-line px-1 text-sm leading-relaxed text-neutral-300">{text}</p> : null;
+}
+
+/**
+ * One built report: figures, trend, departments, mix and how each number is
+ * worked out. A prepared report (D4) adds its commentary, leaves out hidden
+ * sections, and says when its figures were frozen.
+ */
+export function ReportView({ report, commentary, hidden = [], frozenAt }: { report: ReportData; commentary?: ReportCommentary; hidden?: ReportSection[]; frozenAt?: Date }) {
   const periods = report.cadence === 'month' ? 'months' : 'quarters';
   const openedOn = report.asOf.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
   return (
@@ -80,6 +89,10 @@ export function ReportView({ report }: { report: ReportData }) {
         <p role="status" className="rounded-xl border border-amber-500/25 bg-amber-500/10 px-4 py-2 text-sm text-amber-200">
           {report.period.label} has not ended. These figures run to {openedOn}, so compare them with the full {report.previousLabel} with care.
         </p>
+      )}
+
+      {commentary?.summary.trim() && (
+        <Section title="Summary"><p className="whitespace-pre-line text-sm leading-relaxed text-neutral-200">{commentary.summary}</p></Section>
       )}
 
       <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
@@ -91,64 +104,79 @@ export function ReportView({ report }: { report: ReportData }) {
           </div>
         ))}
         <div className="break-inside-avoid rounded-2xl border border-neutral-800/80 bg-neutral-900/70 p-5">
-          <p className="text-xs font-medium text-neutral-400">Open roles today</p>
+          <p className="text-xs font-medium text-neutral-400">{frozenAt ? 'Open roles' : 'Open roles today'}</p>
           <p className="mt-2 text-2xl font-semibold tracking-tight text-white">{number(report.openRoles)}</p>
-          <p className="mt-1 text-xs text-neutral-500">As of now, not the end of the period</p>
+          <p className="mt-1 text-xs text-neutral-500">{frozenAt ? `On ${frozenAt.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}` : 'As of now, not the end of the period'}</p>
         </div>
       </div>
 
-      <div className="grid gap-4 md:grid-cols-2">
-        <Section title="Headcount" note={`At the end of each of the last ${report.trend.length} ${periods}`}>
-          <div className="h-60"><HeadcountTrendChart data={report.trend.map((t) => ({ month: t.label, count: t.headcount }))} animate={false} /></div>
-        </Section>
-        <Section title="Hires and leavers" note={`In each of the last ${report.trend.length} ${periods}`}>
-          <div className="h-60"><HiresVsAttritionChart data={report.trend.map((t) => ({ month: t.label, hires: t.hires, departures: t.leavers }))} leaversLabel="Leavers" animate={false} /></div>
-        </Section>
-      </div>
-
-      <Section title="By department" note="By the department each person is in now. Moves between departments are not recorded.">
-        {report.departments.length === 0 ? (
-          <p className="text-sm text-neutral-500">No one was employed in this period.</p>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-neutral-800 text-xs text-neutral-500">
-                  <th className="py-2 pr-3 text-left font-medium">Department</th>
-                  {['Opening', 'Hires', 'Leavers', 'Closing', 'Attrition'].map((h) => <th key={h} className="px-3 py-2 text-right font-medium">{h}</th>)}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-neutral-800/70">
-                {report.departments.map((d) => (
-                  <tr key={d.department}>
-                    <td className="py-2 pr-3 text-neutral-200">{d.department}</td>
-                    <td className={`${CELL} text-neutral-400`}>{number(d.opening)}</td>
-                    <td className={`${CELL} text-neutral-400`}>{number(d.hires)}</td>
-                    <td className={`${CELL} text-neutral-400`}>{number(d.leavers)}</td>
-                    <td className={`${CELL} font-medium text-neutral-100`}>{number(d.closing)}</td>
-                    <td className={`${CELL} text-neutral-400`}>{show(d.attrition, 'percent')}</td>
-                  </tr>
-                ))}
-              </tbody>
-              <tfoot>
-                <tr className="border-t border-neutral-700 font-medium text-neutral-100">
-                  <td className="py-2 pr-3">Total</td>
-                  <td className={CELL}>{number(report.opening)}</td>
-                  <td className={CELL}>{number(report.departments.reduce((n, d) => n + d.hires, 0))}</td>
-                  <td className={CELL}>{number(report.departments.reduce((n, d) => n + d.leavers, 0))}</td>
-                  <td className={CELL}>{number(report.closing)}</td>
-                  <td />
-                </tr>
-              </tfoot>
-            </table>
+      {!hidden.includes('trend') && (
+        <>
+          <Note text={commentary?.notes.trend} />
+          <div className="grid gap-4 md:grid-cols-2">
+            <Section title="Headcount" note={`At the end of each of the last ${report.trend.length} ${periods}`}>
+              <div className="h-60"><HeadcountTrendChart data={report.trend.map((t) => ({ month: t.label, count: t.headcount }))} animate={false} /></div>
+            </Section>
+            <Section title="Hires and leavers" note={`In each of the last ${report.trend.length} ${periods}`}>
+              <div className="h-60"><HiresVsAttritionChart data={report.trend.map((t) => ({ month: t.label, hires: t.hires, departures: t.leavers }))} leaversLabel="Leavers" animate={false} /></div>
+            </Section>
           </div>
-        )}
-      </Section>
+        </>
+      )}
 
-      <div className="grid gap-4 md:grid-cols-2">
-        <Mix title="Location" rows={report.mix.location} total={report.closing} />
-        <Mix title="Employment type" rows={report.mix.employmentType} total={report.closing} />
-      </div>
+      {!hidden.includes('departments') && (
+        <>
+          <Note text={commentary?.notes.departments} />
+          <Section title="By department" note={`By the department each person ${frozenAt ? 'was in when this was prepared' : 'is in now'}. Moves between departments are not recorded.`}>
+            {report.departments.length === 0 ? (
+              <p className="text-sm text-neutral-500">No one was employed in this period.</p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="border-b border-neutral-800 text-xs text-neutral-500">
+                      <th className="py-2 pr-3 text-left font-medium">Department</th>
+                      {['Opening', 'Hires', 'Leavers', 'Closing', 'Attrition'].map((h) => <th key={h} className="px-3 py-2 text-right font-medium">{h}</th>)}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-neutral-800/70">
+                    {report.departments.map((d) => (
+                      <tr key={d.department}>
+                        <td className="py-2 pr-3 text-neutral-200">{d.department}</td>
+                        <td className={`${CELL} text-neutral-400`}>{number(d.opening)}</td>
+                        <td className={`${CELL} text-neutral-400`}>{number(d.hires)}</td>
+                        <td className={`${CELL} text-neutral-400`}>{number(d.leavers)}</td>
+                        <td className={`${CELL} font-medium text-neutral-100`}>{number(d.closing)}</td>
+                        <td className={`${CELL} text-neutral-400`}>{show(d.attrition, 'percent')}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                  <tfoot>
+                    <tr className="border-t border-neutral-700 font-medium text-neutral-100">
+                      <td className="py-2 pr-3">Total</td>
+                      <td className={CELL}>{number(report.opening)}</td>
+                      <td className={CELL}>{number(report.departments.reduce((n, d) => n + d.hires, 0))}</td>
+                      <td className={CELL}>{number(report.departments.reduce((n, d) => n + d.leavers, 0))}</td>
+                      <td className={CELL}>{number(report.closing)}</td>
+                      <td />
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+            )}
+          </Section>
+        </>
+      )}
+
+      {!hidden.includes('mix') && (
+        <>
+          <Note text={commentary?.notes.mix} />
+          <div className="grid gap-4 md:grid-cols-2">
+            <Mix title="Location" rows={report.mix.location} total={report.closing} />
+            <Mix title="Employment type" rows={report.mix.employmentType} total={report.closing} />
+          </div>
+        </>
+      )}
 
       <Section title="How these numbers are worked out">
         {report.notes.length > 0 && (

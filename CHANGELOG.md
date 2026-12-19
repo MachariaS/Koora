@@ -36,6 +36,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Privacy policy: Gemini row and AI section updated to describe the redaction.
 
 ### Added
+- Scheduled reports: Koora can prepare the monthly report or the quarterly board pack on a chosen
+  day, time and time zone, and email it as a PDF. An Owner or Admin reviews the draft first: they
+  can edit its commentary, leave out sections and change who gets it, and nothing goes out until
+  they approve it. A schedule can also send without review, with plain wording and no AI text.
+- Prepare to send on any report, and an archive of sent reports with the figures as they were.
+  Figures in a prepared report do not change when the data does.
+- AI may word the commentary of a draft. Its text is used only when every number in it is in the
+  report; it is given totals, never people.
+- Reports can go to addresses outside the organisation. Those are marked, and get the PDF only.
 - Data quality: an Owner or Admin can say what a value Koora does not know means, for example that
   "Zero hours" is part-time. It applies at once to everyone with that value and to every later sync
   and import, from any source, and can be removed again.

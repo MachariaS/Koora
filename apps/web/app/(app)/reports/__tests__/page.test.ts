@@ -1,20 +1,22 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { db, session, buildReport, audit } = vi.hoisted(() => ({
-  db: { user: { findUnique: vi.fn() }, organisation: { findUnique: vi.fn() }, employee: { count: vi.fn() } },
+const { db, session, buildReport, audit, agent } = vi.hoisted(() => ({
+  agent: { getReportSchedule: vi.fn(), getReportRun: vi.fn(), listReportRuns: vi.fn(), undelivered: vi.fn(() => []) },
+  db: { user: { findUnique: vi.fn(), findMany: vi.fn() }, organisation: { findUnique: vi.fn() }, employee: { count: vi.fn() } },
   session: { userId: 'clerk_1' as string | null },
   buildReport: vi.fn(),
   audit: vi.fn(),
 }));
 
 vi.mock('@clerk/nextjs/server', () => ({ auth: async () => session }));
-vi.mock('@koora/db', () => ({ prisma: db }));
+vi.mock('@koora/db', () => ({ prisma: db, memberOfOrganisation: () => ({}) }));
+vi.mock('@koora/agent', () => agent);
 vi.mock('@/lib/audit', () => ({ audit }));
 vi.mock('next/navigation', () => ({
   notFound: () => { throw new Error('NOT_FOUND'); },
   redirect: (to: string) => { throw new Error(`REDIRECT ${to}`); },
-  useRouter: () => ({ push: vi.fn() }),
+  useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
 }));
 // Recharts needs a browser to measure itself.
 vi.mock('@/components/analytics/HeadcountTrendChart', () => ({ HeadcountTrendChart: () => null }));
@@ -23,6 +25,8 @@ vi.mock('@/components/analytics/HiresVsAttritionChart', () => ({ HiresVsAttritio
 vi.mock('@koora/analytics', async () => ({ ...(await vi.importActual<object>('../../../../../../packages/analytics/src/reports')), buildReport }));
 
 import ReportPage from '../[key]/page';
+import ReportsPage from '../page';
+import RunPage from '../runs/[id]/page';
 
 const open = async (key: string, query: Record<string, string | string[]> = {}) =>
   renderToStaticMarkup(await ReportPage({ params: Promise.resolve({ key }), searchParams: Promise.resolve(query) }));
@@ -31,6 +35,10 @@ beforeEach(() => {
   vi.clearAllMocks();
   session.userId = 'clerk_1';
   db.user.findUnique.mockResolvedValue({ id: 'u1', organisationId: 'org1' });
+  db.user.findMany.mockResolvedValue([]);
+  agent.undelivered.mockReturnValue([]);
+  agent.listReportRuns.mockResolvedValue([]);
+  agent.getReportSchedule.mockResolvedValue({ enabled: false, day: 3, hour: 8, timezone: 'UTC', recipients: [], needsApproval: true, nextRunAt: null, lastStatus: null, members: [] });
   db.organisation.findUnique.mockResolvedValue({ name: 'Acme' });
   db.employee.count.mockResolvedValue(3);
   buildReport.mockImplementation(async (_org: string, _key: string, period: { label: string }) => ({
@@ -80,5 +88,46 @@ describe('report page', () => {
     session.userId = null;
     await expect(open('monthly-workforce')).rejects.toThrow('REDIRECT /sign-in');
     expect(buildReport).not.toHaveBeenCalled();
+  });
+});
+
+describe('prepared reports', () => {
+  const run = (status: string, over = {}) => ({
+    id: 'r1', reportKey: 'monthly-workforce', title: 'Monthly workforce report', periodKey: '2026-11', periodLabel: 'November 2026', status, revision: 1,
+    commentary: { summary: 'We grew.', notes: { trend: 'Steady.', departments: '', mix: 'Mostly full time.' }, source: 'rules' },
+    hiddenSections: ['mix'], recipients: [], deliveredTo: [], approvedByLabel: null, sentAt: new Date('2026-12-03'), createdAt: new Date('2026-12-03'), lastStatus: null, ...over,
+  });
+  const openRun = async (status: string) => {
+    agent.getReportRun.mockResolvedValue({ run: run(status), report: { ...(await buildReport('org1', '', { label: 'November 2026' })), builtAt: new Date('2026-12-03') } });
+    return renderToStaticMarkup(await RunPage({ params: Promise.resolve({ id: 'r1' }) }));
+  };
+  const role = (r: string) => db.user.findUnique.mockResolvedValue({ id: 'u1', organisationId: 'org1', role: r });
+
+  it('shows Members a sent report with its commentary, without hidden sections or controls', async () => {
+    role('MEMBER');
+    const html = await openRun('SENT');
+    expect(agent.getReportRun).toHaveBeenCalledWith('org1', 'r1');
+    expect(html).toContain('We grew.');
+    expect(html).toContain('Figures as of 3 December 2026');
+    expect(html).not.toContain('Mostly full time.');
+    expect(html).not.toContain('Approve and send');
+  });
+
+  it('keeps drafts from Members, and lets an Admin review them', async () => {
+    role('MEMBER');
+    for (const status of ['DRAFT', 'APPROVED']) await expect(openRun(status)).rejects.toThrow('NOT_FOUND');
+    role('ADMIN');
+    expect(await openRun('DRAFT')).toContain('Approve and send');
+  });
+
+  it('lists drafts, and offers sending, to Owners and Admins only', async () => {
+    agent.listReportRuns.mockImplementation(async (_org: string, o: { unsent: boolean }) => [run(o.unsent ? 'DRAFT' : 'SENT')]);
+    role('MEMBER');
+    expect(renderToStaticMarkup(await ReportsPage())).not.toContain('Waiting to be sent');
+    expect(agent.listReportRuns).not.toHaveBeenCalledWith('org1', { unsent: true });
+    expect(await open('monthly-workforce')).not.toContain('Prepare to send');
+    role('OWNER');
+    expect(renderToStaticMarkup(await ReportsPage())).toContain('Waiting to be sent');
+    expect(await open('monthly-workforce')).toContain('Prepare to send');
   });
 });
