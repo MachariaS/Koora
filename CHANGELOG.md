@@ -7,6 +7,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ## [Unreleased]
 
 ### Fixed
+- A failed import was a dead end. Its page now links back to all imports, and **Start again** reads the
+  columns afresh and returns to choosing how to import them, for uploads, tabs and Airtable tables.
 - A Google Sheets tab chosen as other data could open its import page set to people, and then fail on
   every row. The choice now stands, an ID column alone no longer suggests people, and a people
   mapping without a name column is refused with an explanation.

@@ -1,6 +1,9 @@
 import { auth } from '@clerk/nextjs/server';
 import { redirect, notFound } from 'next/navigation';
 import { prisma, type DatasetDraft } from '@koora/db';
+import { restartProblem } from '@/lib/imports';
+import { BackToImports } from '../BackToImports';
+import { FailedImportActions } from '../FailedImportActions';
 import { DatasetForm } from './DatasetForm';
 import { ImportTarget } from './ImportTarget';
 import { MappingForm } from './MappingForm';
@@ -13,6 +16,8 @@ interface ImportRunMetadata {
   sampleRows?: Record<string, string | number | boolean | null>[];
   suggestedTarget?: 'people' | 'dataset';
   datasetDraft?: DatasetDraft;
+  /** The dataset an earlier, failed try of this import made. */
+  retryDatasetId?: string;
 }
 
 export default async function MapPage({
@@ -28,7 +33,7 @@ export default async function MapPage({
   const [user, importRun] = await Promise.all([
     prisma.user.findUnique({
       where: { clerkId: userId },
-      select: { organisationId: true },
+      select: { organisationId: true, role: true },
     }),
     prisma.importRun.findUnique({
       where: { id: importRunId },
@@ -52,15 +57,24 @@ export default async function MapPage({
   const fileName = meta.fileName ?? importRun.dataSource.name;
 
   if (importRun.status === 'FAILED') {
+    // A failed column read leaves one message; a failed import leaves one per row.
+    const reason = Array.isArray(importRun.errorLog) && typeof importRun.errorLog[0] === 'string' ? importRun.errorLog[0] : null;
     return (
       <main className="space-y-6">
+        <BackToImports />
         <h2 className="text-2xl font-semibold text-white">Import failed</h2>
         <div className="rounded-2xl border border-red-900 bg-red-950/40 p-6 text-sm text-red-300">
-          Column detection failed for <strong>{fileName}</strong>.{' '}
-          {meta.sheet
-            ? 'Check that it still has column headers and rows under them, then press Try again on the Data sources page.'
-            : 'Please try uploading again.'}
+          <p>
+            <strong>{fileName}</strong> could not be imported.{' '}
+            {meta.sheet && 'Check that it still has column headers and rows under them.'}
+          </p>
+          {reason && <p className="mt-2 text-red-400">{reason}</p>}
         </div>
+        <FailedImportActions
+          importRunId={importRunId}
+          isManager={user.role === 'OWNER' || user.role === 'ADMIN'}
+          problem={await restartProblem(importRun)}
+        />
       </main>
     );
   }
@@ -69,6 +83,7 @@ export default async function MapPage({
     // Worker hasn't finished detecting columns yet — poll until it does
     return (
       <main className="space-y-6">
+        <BackToImports />
         <h2 className="text-2xl font-semibold text-white">Detecting columns…</h2>
         <p className="text-neutral-400">
           Analysing <strong>{fileName}</strong>. This usually takes a few seconds.
@@ -111,7 +126,8 @@ export default async function MapPage({
   return (
     <main className="space-y-8">
       <section>
-        <h2 className="text-2xl font-semibold text-white">Map columns</h2>
+        <BackToImports />
+        <h2 className="mt-3 text-2xl font-semibold text-white">Map columns</h2>
         <p className="mt-2 text-neutral-400">
           Review how <strong>{fileName}</strong> will be imported. Adjust anything that looks
           wrong, then run the import.
@@ -127,6 +143,7 @@ export default async function MapPage({
               importRunId={importRunId}
               draft={draft}
               datasets={datasets}
+              retryDatasetId={datasets.find((d) => d.id === meta.retryDatasetId)?.id}
               columns={draft.columns.map((c) => ({
                 sourceField: c.sourceField,
                 label: c.label,

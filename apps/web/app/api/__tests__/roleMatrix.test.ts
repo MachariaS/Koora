@@ -78,6 +78,7 @@ const routes: Record<string, { allowed: Role[]; call: () => Promise<Call> }> = {
   'imports upload-url POST': { allowed: ['OWNER', 'ADMIN'], call: async () => { const m = await import('../imports/upload-url/route'); return () => m.POST(req({ fileName: 'a.csv', contentType: 'text/csv', size: 10 })); } },
   'sheet tabs GET': { allowed: ['OWNER', 'ADMIN'], call: async () => { const m = await import('../data-sources/[id]/tabs/route'); return () => m.GET(req(), params); } },
   'sheet tabs POST': { allowed: ['OWNER', 'ADMIN'], call: async () => { const m = await import('../data-sources/[id]/tabs/route'); return () => m.POST(req({ tabs: [{ sheetId: 0, as: 'people' }] }), params); } },
+  'import restart POST': { allowed: ['OWNER', 'ADMIN'], call: async () => { const m = await import('../imports/[id]/restart/route'); return () => m.POST(req(), params); } },
   'data-source schedule PUT': { allowed: ['OWNER', 'ADMIN'], call: async () => { const m = await import('../data-sources/[id]/schedule/route'); return () => m.PUT(req({ frequency: 'DAILY' }), params); } },
   'dashboard shares POST': { allowed: ['OWNER', 'ADMIN'], call: async () => { const m = await import('../dashboard/layouts/[id]/shares/route'); return () => m.POST(req({}), params); } },
   'support access GET': { allowed: ['OWNER', 'ADMIN'], call: async () => { const m = await import('../organisation/support-access/route'); return () => m.GET(); } },

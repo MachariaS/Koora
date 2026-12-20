@@ -42,3 +42,74 @@ export function fileDeleted(metadata: unknown): boolean {
 
 export const FILE_DELETED_MESSAGE =
   `This upload’s file was deleted ${FILE_RETENTION_DAYS} days after it was last imported. Upload the file again instead.`;
+
+interface RestartableRun {
+  status: string;
+  dataSourceId: string;
+  metadata: unknown;
+}
+
+export const CANNOT_RESTART_MESSAGE = 'This import cannot be started again. Use Sync now on the Data sources page, or upload the file again.';
+
+/**
+ * Why a failed import cannot go back to its first step, or null when it can.
+ * Only a run that mapped its own columns has that step: an upload whose file is
+ * still kept, or a tab or table chosen as other data. A source that has imported
+ * since has a working mapping, which starting again would throw away.
+ */
+export async function restartProblem(run: RestartableRun): Promise<string | null> {
+  if (run.status !== 'FAILED') return 'Only a failed import can be started again.';
+  if (fileDeleted(run.metadata)) return FILE_DELETED_MESSAGE;
+  const meta = (run.metadata ?? {}) as { fileKey?: string; sheet?: boolean };
+  if (!meta.fileKey && !meta.sheet) return CANNOT_RESTART_MESSAGE;
+  const imported = await prisma.importRun.count({ where: { dataSourceId: run.dataSourceId, status: 'COMPLETE' } });
+  return imported > 0 ? CANNOT_RESTART_MESSAGE : null;
+}
+
+/**
+ * Sends a failed import back to its first step: its columns are read again and
+ * every earlier choice is dropped, so it can be mapped afresh. Call
+ * restartProblem first. False when someone else has just started it again.
+ */
+export async function restartImport(run: RestartableRun & { id: string }, organisationId: string): Promise<boolean> {
+  const { datasetTarget, datasetDraft: _draft, suggestedTarget: _target, cleanup: _cleanup, linkProblems: _links, ...kept } =
+    (run.metadata ?? {}) as Record<string, unknown>;
+  // The dataset made by the failed try is empty but still there: offer it again rather than make a second one.
+  const retryDatasetId = (datasetTarget as { datasetId?: string } | undefined)?.datasetId ?? kept.retryDatasetId;
+  const metadata = JSON.parse(JSON.stringify({ ...kept, ...(retryDatasetId ? { retryDatasetId } : {}) }));
+
+  const claimed = await prisma.$transaction(async (tx) => {
+    const { count } = await tx.importRun.updateMany({
+      where: { id: run.id, status: 'FAILED' },
+      data: {
+        status: 'QUEUED',
+        rowsTotal: null,
+        rowsProcessed: null,
+        rowsFailed: null,
+        errorLog: [],
+        startedAt: new Date(),
+        completedAt: null,
+        metadata,
+      },
+    });
+    if (count === 0) return false;
+    // Confirmed mappings are never suggested again, so they have to go.
+    await tx.fieldMapping.deleteMany({ where: { dataSourceId: run.dataSourceId } });
+    await tx.dataSource.update({ where: { id: run.dataSourceId }, data: { status: 'PENDING' } });
+    return true;
+  });
+  if (!claimed) return false;
+
+  const fileKey = kept.fileKey as string | undefined;
+  try {
+    await getImportQueue().add('parse-import', { importRunId: run.id, ...(fileKey ? { fileKey } : {}), organisationId }, IMPORT_JOB_OPTIONS);
+  } catch (err) {
+    // Nothing will read it, so leave it failed and ready to start again.
+    await prisma.importRun.update({
+      where: { id: run.id },
+      data: { status: 'FAILED', completedAt: new Date(), errorLog: ['The import could not be queued. Start it again.'] },
+    });
+    throw err;
+  }
+  return true;
+}

@@ -1,6 +1,8 @@
 import { auth } from '@clerk/nextjs/server';
 import { redirect, notFound } from 'next/navigation';
 import { prisma, type CleanupSummary } from '@koora/db';
+import { restartProblem } from '@/lib/imports';
+import { BackToImports } from './BackToImports';
 import { ImportStatusClient } from './ImportStatusClient';
 
 export default async function ImportStatusPage({
@@ -16,12 +18,13 @@ export default async function ImportStatusPage({
   const [user, importRun] = await Promise.all([
     prisma.user.findUnique({
       where: { clerkId: userId },
-      select: { organisationId: true },
+      select: { organisationId: true, role: true },
     }),
     prisma.importRun.findUnique({
       where: { id: importRunId },
       select: {
         id: true,
+        dataSourceId: true,
         status: true,
         rowsTotal: true,
         rowsProcessed: true,
@@ -44,7 +47,8 @@ export default async function ImportStatusPage({
   return (
     <main className="space-y-8">
       <section>
-        <h2 className="text-2xl font-semibold text-white">Import status</h2>
+        <BackToImports />
+        <h2 className="mt-3 text-2xl font-semibold text-white">Import status</h2>
         <p className="mt-2 text-neutral-400">
           {meta.fileName ?? importRun.dataSource.name}
         </p>
@@ -52,6 +56,7 @@ export default async function ImportStatusPage({
 
       <ImportStatusClient
         importRunId={importRunId}
+        isManager={user.role === 'OWNER' || user.role === 'ADMIN'}
         initial={{
           status: importRun.status,
           rowsTotal: importRun.rowsTotal,
@@ -61,6 +66,7 @@ export default async function ImportStatusPage({
           completedAt: importRun.completedAt?.toISOString() ?? null,
           cleanup: meta.cleanup ?? null,
           linkProblems: meta.linkProblems ?? [],
+          restartProblem: importRun.status === 'FAILED' ? await restartProblem(importRun) : null,
         }}
       />
     </main>

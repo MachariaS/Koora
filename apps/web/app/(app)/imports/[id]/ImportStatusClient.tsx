@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
+import { FailedImportActions } from './FailedImportActions';
 import { describeCleanup, type CleanupSummary } from '@koora/db/src/cleanup';
 
 interface ImportRunSnapshot {
@@ -14,10 +15,13 @@ interface ImportRunSnapshot {
   /** What the clean-up rules did, for a dataset import (D3.4). */
   cleanup?: Partial<CleanupSummary> | null;
   linkProblems?: string[];
+  /** Why a failed import cannot be started again; null when it can. */
+  restartProblem?: string | null;
 }
 
 interface Props {
   importRunId: string;
+  isManager: boolean;
   initial: ImportRunSnapshot;
 }
 
@@ -50,7 +54,7 @@ function StatusBadge({ status }: { status: string }) {
   );
 }
 
-export function ImportStatusClient({ importRunId, initial }: Props) {
+export function ImportStatusClient({ importRunId, isManager, initial }: Props) {
   const [data, setData] = useState<ImportRunSnapshot>(initial);
 
   useEffect(() => {
@@ -193,6 +197,10 @@ export function ImportStatusClient({ importRunId, initial }: Props) {
             </table>
           </div>
         </div>
+      )}
+
+      {data.status === 'FAILED' && (
+        <FailedImportActions importRunId={importRunId} isManager={isManager} problem={data.restartProblem ?? null} />
       )}
 
       {/* CTA */}

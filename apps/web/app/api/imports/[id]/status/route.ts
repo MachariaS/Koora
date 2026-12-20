@@ -1,6 +1,7 @@
 import { auth } from '@clerk/nextjs/server';
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@koora/db';
+import { restartProblem } from '@/lib/imports';
 
 export async function GET(
   _request: NextRequest,
@@ -15,6 +16,7 @@ export async function GET(
     where: { id: importRunId },
     select: {
       id: true,
+      dataSourceId: true,
       status: true,
       rowsTotal: true,
       rowsProcessed: true,
@@ -36,7 +38,12 @@ export async function GET(
   }
 
   // Only what the status page shows: the rest of the metadata holds sample rows.
-  const { metadata, ...run } = importRun;
+  const { metadata, dataSourceId: _source, dataSource: _owner, ...run } = importRun;
   const meta = (metadata ?? {}) as { cleanup?: unknown; linkProblems?: unknown };
-  return NextResponse.json({ ...run, cleanup: meta.cleanup ?? null, linkProblems: meta.linkProblems ?? [] });
+  return NextResponse.json({
+    ...run,
+    cleanup: meta.cleanup ?? null,
+    linkProblems: meta.linkProblems ?? [],
+    restartProblem: run.status === 'FAILED' ? await restartProblem(importRun) : null,
+  });
 }

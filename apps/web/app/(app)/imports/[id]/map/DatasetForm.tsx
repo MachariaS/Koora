@@ -35,6 +35,8 @@ interface Props {
   };
   columns: DraftColumn[];
   datasets: ExistingDataset[];
+  /** The dataset an earlier, failed try made: chosen to begin with, so there is no second copy. */
+  retryDatasetId?: string;
 }
 
 const TYPES = [
@@ -78,9 +80,9 @@ interface ColumnState {
  * Imports a file as a custom dataset (F3.2): rows that are not people, such
  * as visits by clinic by month. Columns become fields for cards and metrics.
  */
-export function DatasetForm({ importRunId, draft, columns, datasets }: Props) {
+export function DatasetForm({ importRunId, draft, columns, datasets, retryDatasetId }: Props) {
   const router = useRouter();
-  const [datasetId, setDatasetId] = useState('');
+  const [datasetId, setDatasetId] = useState(retryDatasetId ?? '');
   const [name, setName] = useState(draft.name);
   const [description, setDescription] = useState(draft.description ?? '');
   const [timeColumn, setTimeColumn] = useState(draft.timeColumn ?? '');
