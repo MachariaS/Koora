@@ -82,6 +82,7 @@ const routes: Record<string, { allowed: Role[]; call: () => Promise<Call> }> = {
   'support access POST': { allowed: ['OWNER', 'ADMIN'], call: async () => { const m = await import('../organisation/support-access/route'); return () => m.POST(req({ scope: 'VIEW', duration: '24h' })); } },
   'support access DELETE': { allowed: ['OWNER', 'ADMIN'], call: async () => { const m = await import('../organisation/support-access/[id]/route'); return () => m.DELETE(req(), params); } },
   'audit GET': { allowed: ['OWNER', 'ADMIN'], call: async () => { const m = await import('../audit/route'); return () => m.GET(new NextRequest('http://localhost/api/audit')); } },
+  'data quality ask POST': { allowed: ['OWNER', 'ADMIN'], call: async () => { const m = await import('../data-quality/ask/route'); return () => m.POST(req({})); } },
   'metric PATCH': { allowed: ['OWNER', 'ADMIN'], call: async () => { const m = await import('../metrics/[id]/route'); return () => m.PATCH(req({ name: 'n' }), params); } },
   'branding PATCH': { allowed: ['OWNER', 'ADMIN'], call: async () => { const m = await import('../organisation/branding/route'); return () => m.PATCH(req({})); } },
   'profile PATCH': { allowed: ['OWNER', 'ADMIN'], call: async () => { const m = await import('../organisation/profile/route'); return () => m.PATCH(req({ section: 'preferences', data: { timezone: 'Africa/Nairobi', currency: 'KES', fiscalYearStart: 1, dateFormat: 'DMY' } })); } },

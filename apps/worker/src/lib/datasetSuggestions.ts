@@ -7,12 +7,18 @@
 // every answer it gives is checked against the file's real columns.
 
 import {
+  cleanedCells,
   customKeyFor,
   customLabelFor,
   datasetNameFor,
+  findColumnCleanup,
+  findRowCleanup,
+  findSpellings,
+  spellingKey,
   inferCustomType,
   inferGrain,
   isCustomFieldType,
+  isTotalRow,
   isDatasetGrain,
   parsePeriod,
   sensitiveCategoryOf,
@@ -67,18 +73,33 @@ export function assignDimensions(draft: DatasetDraft): DatasetDraft {
 /** A dataset proposal from rules alone. Pure. */
 export function draftDataset(fileName: string, columns: string[], rows: Row[]): DatasetDraft {
   const used = new Set<string>();
+  // A Total row says nothing about what a column holds.
+  const records = rows.filter((r) => !isTotalRow(r));
   const draftColumns: DatasetDraftColumn[] = columns.map((sourceField) => {
     const sensitive = sensitiveCategoryOf(sourceField);
     let key = customKeyFor(sourceField);
     for (let n = 2; used.has(key); n += 1) key = `${customKeyFor(sourceField).slice(0, 44)}_${n}`;
     used.add(key);
-    const values = valuesOf(rows, sourceField);
+    // Types are guessed from the cells as the clean-up rules would leave them (D3.4).
+    const cleanup = sensitive ? {} : findColumnCleanup(records.map((r) => r[sourceField]));
+    const values = cleanedCells(records.map((r) => r[sourceField]), cleanup);
     let type: string = sensitive ? 'string' : inferCustomType(values.slice(0, 50));
     // Few repeated text values read as categories, e.g. clinic or region.
     // xlsx keeps dates as day serials (45658 is 2025-01-01).
     if (type === 'number' && TIME_NAMES.test(sourceField.trim()) && values.length > 0 && values.every((v) => Number(v) > 20_000 && Number(v) < 80_000)) type = 'date';
-    if (type === 'string' && values.length >= 4 && new Set(values).size <= Math.max(2, Math.min(20, values.length / 2))) type = 'enum';
-    return { sourceField, key, label: customLabelFor(sourceField), type, sensitiveCategory: sensitive };
+    if (type === 'string' && values.length >= 4 && new Set(values.map(spellingKey)).size <= Math.max(2, Math.min(20, values.length / 2))) type = 'enum';
+    if (type !== 'number') delete cleanup.numbers;
+    // Only for categories: in free text, two spellings may be two things.
+    const spellings = type === 'enum' ? findSpellings(records.map((r) => r[sourceField])) : null;
+    if (spellings) cleanup.merge = spellings;
+    return {
+      sourceField,
+      key,
+      label: customLabelFor(sourceField),
+      type,
+      sensitiveCategory: sensitive,
+      ...(Object.keys(cleanup).length ? { cleanup } : {}),
+    };
   });
 
   const dates = draftColumns.filter((c) => c.type === 'date' && !c.sensitiveCategory);
@@ -92,6 +113,7 @@ export function draftDataset(fileName: string, columns: string[], rows: Row[]): 
     grain: inferGrain(parsed),
     columns: draftColumns,
     aiSuggested: false,
+    rowCleanup: findRowCleanup(rows),
   });
 }
 

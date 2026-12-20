@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
+import { describeCleanup, type CleanupSummary } from '@koora/db/src/cleanup';
 
 interface ImportRunSnapshot {
   status: string;
@@ -10,6 +11,9 @@ interface ImportRunSnapshot {
   rowsFailed: number | null;
   errorLog: unknown;
   completedAt: string | null;
+  /** What the clean-up rules did, for a dataset import (D3.4). */
+  cleanup?: Partial<CleanupSummary> | null;
+  linkProblems?: string[];
 }
 
 interface Props {
@@ -70,7 +74,11 @@ export function ImportStatusClient({ importRunId, initial }: Props) {
   const total = data.rowsTotal ?? 0;
   const processed = data.rowsProcessed ?? 0;
   const failed = data.rowsFailed ?? 0;
-  const pct = total > 0 ? Math.round(((processed + failed) / total) * 100) : 0;
+  const leftOut = (data.cleanup?.totals ?? 0) + (data.cleanup?.duplicates ?? 0);
+  const done = processed + failed + leftOut;
+  const pct = total > 0 ? Math.round((done / total) * 100) : 0;
+  const notes = describeCleanup(data.cleanup);
+  const linkProblems = data.linkProblems ?? [];
 
   const errors = Array.isArray(data.errorLog)
     ? // A job that failed as a whole logs plain messages instead of rows.
@@ -97,7 +105,7 @@ export function ImportStatusClient({ importRunId, initial }: Props) {
         {(data.status === 'PROCESSING' || data.status === 'COMPLETE') && total > 0 && (
           <div className="mt-6 space-y-2">
             <div className="flex justify-between text-sm text-neutral-400">
-              <span>{(processed + failed).toLocaleString()} rows processed</span>
+              <span>{done.toLocaleString()} rows processed</span>
               <span>{pct}%</span>
             </div>
             <div className="h-2.5 w-full overflow-hidden rounded-full bg-neutral-800">
@@ -115,11 +123,12 @@ export function ImportStatusClient({ importRunId, initial }: Props) {
 
         {/* Summary on completion */}
         {data.status === 'COMPLETE' && (
-          <div className="mt-6 grid grid-cols-3 gap-4">
+          <div className={`mt-6 grid gap-4 ${leftOut ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-3'}`}>
             {[
               { label: 'Total rows', value: total },
               { label: 'Imported', value: processed },
               { label: 'Failed', value: failed },
+              ...(leftOut ? [{ label: 'Left out', value: leftOut }] : []),
             ].map((stat) => (
               <div key={stat.label} className="rounded-2xl bg-neutral-800/50 p-4 text-center">
                 <p className="text-2xl font-bold text-white">{stat.value.toLocaleString()}</p>
@@ -129,6 +138,28 @@ export function ImportStatusClient({ importRunId, initial }: Props) {
           </div>
         )}
       </div>
+
+      {data.status === 'COMPLETE' && notes.length > 0 && (
+        <div className="rounded-2xl border border-neutral-700 bg-neutral-900 p-6 text-sm">
+          <h3 className="font-semibold text-white">Clean-up</h3>
+          <ul className="mt-2 space-y-1 text-neutral-400">
+            {notes.map((n) => (
+              <li key={n}>{n}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {linkProblems.length > 0 && (
+        <div className="rounded-2xl border border-amber-900 bg-amber-950/40 p-6 text-sm text-amber-300">
+          <h3 className="font-semibold">The rows were imported, but a link was not made</h3>
+          <ul className="mt-2 space-y-1">
+            {linkProblems.map((p) => (
+              <li key={p}>{p}</li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       {/* Error log */}
       {errors.length > 0 && (

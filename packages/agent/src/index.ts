@@ -11,6 +11,7 @@ export * from './versions';
 export * from './autonomy';
 export * from './autonomyStore';
 export * from './explain';
+export { suggestMetrics } from './suggestMetrics';
 export * from './explainPoint';
 export * from './registry';
 export * from './digest';

@@ -86,6 +86,24 @@ describe('dataset drafts', () => {
     expect(draft.timeColumn).toBe('Date');
   });
 
+  it('guesses types past clean-up problems and proposes a rule for each (D3.4)', () => {
+    const messy = [
+      { Clinic: 'Karen', Fees: 'KES 1,200', Note: 'N/A', Diagnosis: 'N/A' },
+      { Clinic: 'karen', Fees: 'N/A', Note: 'a', Diagnosis: 'flu' },
+      { Clinic: 'Westlands', Fees: '900', Note: 'b', Diagnosis: 'flu' },
+      { Clinic: 'Karen', Fees: '800', Note: 'c', Diagnosis: 'flu' },
+      { Clinic: 'Total', Fees: '2,900', Note: '', Diagnosis: '' },
+    ];
+    const draft = draftDataset('fees.csv', ['Clinic', 'Fees', 'Note', 'Diagnosis'], messy);
+    const [clinic, fees, note, diagnosis] = draft.columns;
+    expect(clinic).toMatchObject({ type: 'enum', cleanup: { merge: { count: 1, examples: ['karen → Karen'] } } });
+    expect(fees).toMatchObject({ type: 'number', cleanup: { numbers: { count: 1 }, blanks: { count: 1 } } });
+    expect(note?.cleanup).toEqual({ blanks: { count: 1, examples: ['N/A'] } });
+    // Health data is not looked into.
+    expect(diagnosis?.cleanup).toBeUndefined();
+    expect(draft.rowCleanup).toEqual({ totals: { count: 1, examples: ['Total'] } });
+  });
+
   it('dedupes column keys', () => {
     const draft = draftDataset('x.csv', ['Visits', 'visits'], []);
     expect(draft.columns.map((c) => c.key)).toEqual(['visits', 'visits_2']);

@@ -21,6 +21,7 @@ export { recordActivation } from './activation';
 export type { ActivationStep, PlatformRole } from '@prisma/client';
 export * from './customFields';
 export * from './datasets';
+export * from './cleanup';
 export * from './dimensions';
 export * from './employeeMatch';
 export * from './employeeValues';

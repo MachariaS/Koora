@@ -410,4 +410,5 @@ export * from './dimensions';
 export * from './calculated';
 export * from './links';
 export * from './relationships';
+export * from './records';
 export { ExpressionError, FORMULA_FUNCTIONS, MAX_FORMULA_LENGTH } from './expressions';

@@ -140,6 +140,8 @@ const STEP_LABELS: Record<string, string> = {
   propose_metric: 'Drafting a metric',
   schedule_report: 'Drafting a report schedule',
   explain_change: 'Breaking down the change',
+  suggest_metrics: 'Looking for metrics you could track',
+  check_data_quality: 'Checking your data for gaps',
   audit_dashboard: 'Checking the dashboard for problems',
 };
 

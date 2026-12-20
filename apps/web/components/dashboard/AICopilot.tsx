@@ -48,6 +48,7 @@ interface Props {
 const AGENT_SUGGESTIONS = [
   'Show exits by department and location for the last 12 months as a stacked bar',
   'Build a board pack for Q4',
+  'What else should I track?',
   'Tidy this dashboard',
   'Why did headcount change in the last 90 days?',
 ];

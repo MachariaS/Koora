@@ -1,6 +1,6 @@
 import { auth } from '@clerk/nextjs/server';
 import { redirect, notFound } from 'next/navigation';
-import { prisma } from '@koora/db';
+import { prisma, type CleanupSummary } from '@koora/db';
 import { ImportStatusClient } from './ImportStatusClient';
 
 export default async function ImportStatusPage({
@@ -39,7 +39,7 @@ export default async function ImportStatusPage({
     notFound();
   }
 
-  const meta = (importRun.metadata ?? {}) as { fileName?: string };
+  const meta = (importRun.metadata ?? {}) as { fileName?: string; cleanup?: Partial<CleanupSummary>; linkProblems?: string[] };
 
   return (
     <main className="space-y-8">
@@ -59,6 +59,8 @@ export default async function ImportStatusPage({
           rowsFailed: importRun.rowsFailed,
           errorLog: importRun.errorLog,
           completedAt: importRun.completedAt?.toISOString() ?? null,
+          cleanup: meta.cleanup ?? null,
+          linkProblems: meta.linkProblems ?? [],
         }}
       />
     </main>

@@ -21,6 +21,7 @@ export async function GET(
       rowsFailed: true,
       errorLog: true,
       completedAt: true,
+      metadata: true,
       dataSource: { select: { organisationId: true, name: true } },
     },
   });
@@ -34,5 +35,8 @@ export async function GET(
     return NextResponse.json({ error: 'Not found' }, { status: 404 });
   }
 
-  return NextResponse.json(importRun);
+  // Only what the status page shows: the rest of the metadata holds sample rows.
+  const { metadata, ...run } = importRun;
+  const meta = (metadata ?? {}) as { cleanup?: unknown; linkProblems?: unknown };
+  return NextResponse.json({ ...run, cleanup: meta.cleanup ?? null, linkProblems: meta.linkProblems ?? [] });
 }

@@ -2,6 +2,8 @@
 
 import { useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import type { ColumnCleanup, ColumnCleanupFindings, DatasetDraftLink, RowCleanup, RowCleanupFindings } from '@koora/db';
+import { CleanupCard, LinksCard } from './DatasetCleanup';
 
 export interface DraftColumn {
   sourceField: string;
@@ -11,6 +13,8 @@ export interface DraftColumn {
   /** The shared dimension suggested for this column (F3.3). */
   dimension: string | null;
   sampleValues: string[];
+  /** Clean-up rules worth offering (D3.4). */
+  cleanup?: ColumnCleanupFindings;
 }
 
 export interface ExistingDataset {
@@ -26,6 +30,8 @@ interface Props {
     timeColumn: string | null;
     grain: string;
     aiSuggested: boolean;
+    rowCleanup?: RowCleanupFindings;
+    links?: DatasetDraftLink[];
   };
   columns: DraftColumn[];
   datasets: ExistingDataset[];
@@ -65,6 +71,7 @@ interface ColumnState {
   type: DraftColumn['type'];
   include: boolean;
   dimension: string;
+  cleanup: ColumnCleanup;
 }
 
 /**
@@ -82,10 +89,20 @@ export function DatasetForm({ importRunId, draft, columns, datasets }: Props) {
     Object.fromEntries(
       columns.map((c) => [
         c.sourceField,
-        { label: c.label, type: c.type, include: !c.sensitiveCategory, dimension: c.sensitiveCategory ? '' : (c.dimension ?? '') },
+        {
+          label: c.label,
+          type: c.type,
+          include: !c.sensitiveCategory,
+          dimension: c.sensitiveCategory ? '' : (c.dimension ?? ''),
+          cleanup: { blanks: !!c.cleanup?.blanks, numbers: !!c.cleanup?.numbers, merge: !!c.cleanup?.merge },
+        },
       ]),
     ),
   );
+  // Repeated rows may be real, so leaving them out is the person's choice to make.
+  const [rowRules, setRowRules] = useState<RowCleanup>({ totals: !!draft.rowCleanup?.totals, duplicates: false });
+  const linkKey = (l: DatasetDraftLink) => `${l.sourceField}|${l.fieldKey}`;
+  const [linksOff, setLinksOff] = useState<ReadonlySet<string>>(new Set());
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -94,6 +111,10 @@ export function DatasetForm({ importRunId, draft, columns, datasets }: Props) {
     [columns, state],
   );
   const existing = datasets.find((d) => d.id === datasetId);
+  // Links belong to the dataset, so they are offered only when one is being made.
+  const links = existing
+    ? []
+    : (draft.links ?? []).filter((l) => state[l.sourceField]?.include && state[l.sourceField]?.type !== 'date');
 
   function update(sourceField: string, patch: Partial<ColumnState>) {
     setState((prev) => {
@@ -131,6 +152,8 @@ export function DatasetForm({ importRunId, draft, columns, datasets }: Props) {
               const { dimension, ...s } = state[c.sourceField]!;
               return { sourceField: c.sourceField, ...s, dimension: s.include && dimension ? dimension : null };
             }),
+          rowCleanup: rowRules,
+          links: links.filter((l) => !linksOff.has(linkKey(l))).map(({ sourceField, fieldKey }) => ({ sourceField, fieldKey })),
         }),
       });
       if (!res.ok) {
@@ -301,6 +324,26 @@ export function DatasetForm({ importRunId, draft, columns, datasets }: Props) {
           </tbody>
         </table>
       </div>
+
+      <CleanupCard
+        columns={columns.filter((c) => state[c.sourceField]!.include).map((c) => ({ ...state[c.sourceField]!, sourceField: c.sourceField, found: c.cleanup ?? {} }))}
+        rows={draft.rowCleanup ?? {}}
+        rowRules={rowRules}
+        onColumn={update}
+        onRows={(patch) => setRowRules((prev) => ({ ...prev, ...patch }))}
+      />
+
+      <LinksCard
+        links={links.map((l) => ({ ...l, id: linkKey(l), label: state[l.sourceField]!.label, on: !linksOff.has(linkKey(l)) }))}
+        onToggle={(id, on) =>
+          setLinksOff((prev) => {
+            const next = new Set(prev);
+            if (on) next.delete(id);
+            else next.add(id);
+            return next;
+          })
+        }
+      />
 
       {error && (
         <p className="rounded-xl border border-red-900 bg-red-950/40 px-4 py-3 text-sm text-red-300">{error}</p>

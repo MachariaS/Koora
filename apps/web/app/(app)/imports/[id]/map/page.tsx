@@ -128,6 +128,7 @@ export default async function MapPage({
                 type: c.type as 'string' | 'number' | 'date' | 'enum',
                 sensitiveCategory: c.sensitiveCategory,
                 dimension: c.dimension ?? null,
+                cleanup: c.sensitiveCategory ? {} : (c.cleanup ?? {}),
                 sampleValues: c.sensitiveCategory
                   ? []
                   : sampleRows.map((row) => String(row[c.sourceField] ?? '')).filter(Boolean),

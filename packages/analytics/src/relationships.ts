@@ -2,7 +2,7 @@
 // Checking, saving and suggesting links. What a link adds to a card is in
 // links.ts. Every read and write is scoped to one organisation.
 
-import { prisma } from '@koora/db';
+import { isBlankMarker, prisma, type DatasetDraftLink } from '@koora/db';
 import {
   joinFieldFor,
   joinFields,
@@ -193,10 +193,14 @@ export async function listDatasetLinks(organisationId: string, only?: ReadonlySe
 
 const GENERIC = new Set(['id', 'name', 'number', 'no', 'code', 'the', 'of', 'full', 'type', 'status']);
 
+interface Named {
+  label: string;
+  dimension?: string | null;
+}
+
 /** Whether two fields sound like the same thing: the same shared dimension, or a telling word in common. */
-function soundAlike(a: JoinField, b: JoinField, fields: MetricFieldRegistry): boolean {
-  const dimension = fields[a.key]?.dimension;
-  if (dimension && dimension === fields[b.key]?.dimension) return true;
+function soundAlike(a: Named, b: Named): boolean {
+  if (a.dimension && a.dimension === b.dimension) return true;
   const words = (label: string) => label.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
   const [aw, bw] = [words(a.label), words(b.label)];
   return aw.join(' ') === bw.join(' ') || aw.some((w) => w.length > 2 && !GENERIC.has(w) && bw.includes(w));
@@ -230,13 +234,14 @@ export async function suggestDatasetLinks(organisationId: string): Promise<LinkC
     return from && to ? [[from.model, to.model].sort().join('|')] : [];
   }));
 
+  const named = (f: JoinField): Named => ({ label: f.label, dimension: fields[f.key]?.dimension });
   const found: Array<{ a: string; b: string; pair: string; score: number }> = [];
   for (const many of samples) {
     for (const one of samples) {
       if (!one.unique || many.field.model === one.field.model) continue;
       const pair = [many.field.model, one.field.model].sort().join('|');
       if (linked.has(pair)) continue;
-      const alike = soundAlike(many.field, one.field, fields);
+      const alike = soundAlike(named(many.field), named(one.field));
       // Small numbers match by chance, so a number has to sound right too.
       if (!alike && (many.field.type === 'number' || one.field.type === 'number')) continue;
       const share = many.values.filter((v) => one.distinct.has(v)).length / many.rows;
@@ -261,4 +266,78 @@ export async function suggestDatasetLinks(organisationId: string): Promise<LinkC
     }
   }
   return out;
+}
+
+export interface FileColumn {
+  sourceField: string;
+  label: string;
+  type: string;
+  dimension?: string | null;
+}
+
+/**
+ * Links worth offering between a file being imported and the datasets the
+ * organisation has (D3.4), at most one per dataset. Found by rules, like the
+ * suggestions above. Returns names and a match rate, never a value.
+ */
+export async function suggestFileLinks(organisationId: string, columns: FileColumn[], rows: Row[]): Promise<DatasetDraftLink[]> {
+  const usable = columns.filter((c) => c.type !== 'date');
+  if (!usable.length || !rows.length) return [];
+  const fields = await getMetricFields(organisationId);
+  const models = [...new Set(Object.values(fields).map((f) => f.model))].filter((m) => isKnownModel(m, fields)).slice(0, SUGGEST_DATASETS);
+
+  // The file is not in Koora yet, so its columns stand in as fields of a dataset of its own.
+  const file = usable.map((column) => {
+    const field = { key: column.sourceField, label: column.label, model: 'ds_file', type: column.type, column: column.sourceField } as JoinField;
+    const cells = rows.map((r) => ({ [column.sourceField]: isBlankMarker(r[column.sourceField]) ? null : r[column.sourceField] }));
+    const values = cells.flatMap((r) => joinValue(r, field) ?? []);
+    const distinct = new Set(values);
+    return { column, field, cells, values, distinct, unique: distinct.size === values.length };
+  });
+
+  const out: DatasetDraftLink[] = [];
+  for (const model of models) {
+    const candidates = joinFields(model, fields).filter((f) => !f.restricted);
+    if (!candidates.length) continue;
+    const read = await readJoinRows(organisationId, model, candidates, SUGGEST_ROWS + 1);
+    const capped = read.length > SUGGEST_ROWS;
+    const found: Array<{ mine: (typeof file)[number]; theirs: JoinField; score: number }> = [];
+    for (const theirs of candidates) {
+      const values = read.flatMap((r) => joinValue(r, theirs) ?? []);
+      const distinct = new Set(values);
+      if (distinct.size < 2) continue;
+      for (const mine of file) {
+        if (mine.distinct.size < 2) continue;
+        const alike = soundAlike(mine.column, { label: theirs.label, dimension: fields[theirs.key]?.dimension });
+        if (!alike && (mine.column.type === 'number' || theirs.type === 'number')) continue;
+        // One side has to be different for every record, or rows would be counted twice.
+        const shares = [
+          distinct.size === values.length ? mine.values.filter((v) => distinct.has(v)).length / rows.length : 0,
+          mine.unique ? values.filter((v) => mine.distinct.has(v)).length / read.length : 0,
+        ];
+        const share = Math.max(...shares);
+        if (share >= (capped ? SUGGEST_MATCH / 10 : SUGGEST_MATCH)) found.push({ mine, theirs, score: share + (alike ? 0.5 : 0) });
+      }
+    }
+    // Part of a dataset can look unique, or short of matches, so the best few are measured on all of it.
+    for (const { mine, theirs } of found.sort((a, b) => b.score - a.score).slice(0, 2)) {
+      const all = capped ? await loadJoinRows(organisationId, model, [theirs]) : read;
+      if (!all) continue;
+      const check = uniqueByValue(all, theirs).repeated.size
+        ? uniqueByValue(mine.cells, mine.field).repeated.size
+          ? null
+          : measureLink(theirs, mine.field, all, mine.cells, fields)
+        : measureLink(mine.field, theirs, mine.cells, all, fields);
+      if (!check || check.matched / check.rows < SUGGEST_MATCH) continue;
+      out.push({
+        sourceField: mine.column.sourceField,
+        fieldKey: theirs.key,
+        fieldLabel: theirs.label,
+        dataset: modelLabelFor(model, fields),
+        matchPercent: check.matchPercent,
+      });
+      break;
+    }
+  }
+  return out.sort((a, b) => b.matchPercent - a.matchPercent).slice(0, MAX_SUGGESTIONS);
 }

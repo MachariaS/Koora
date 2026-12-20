@@ -7,6 +7,7 @@ import {
   DIMENSION_LABELS,
   prisma,
   sensitiveCategoryOf,
+  type ColumnCleanup,
   type DatasetDraft,
   type DatasetTarget,
   type Dimension,
@@ -37,7 +38,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
 
   const { id: importRunId } = await params;
   const [user, importRun] = await Promise.all([
-    prisma.user.findUnique({ where: { clerkId: userId }, select: { organisationId: true } }),
+    prisma.user.findUnique({ where: { clerkId: userId }, select: { id: true, organisationId: true } }),
     prisma.importRun.findUnique({
       where: { id: importRunId },
       include: { dataSource: { select: { id: true, organisationId: true } } },
@@ -76,7 +77,12 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     let key = draftKeys.get(c.sourceField) ?? customKeyFor(c.sourceField);
     for (let n = 2; used.has(key); n += 1) key = `${key.slice(0, 44)}_${n}`;
     used.add(key);
-    columns.push({ sourceField: c.sourceField, key, label: c.label, type: c.type });
+    const cleanup: ColumnCleanup = {
+      ...(c.cleanup?.blanks ? { blanks: true } : {}),
+      ...(c.cleanup?.numbers && c.type === 'number' ? { numbers: true } : {}),
+      ...(c.cleanup?.merge && (c.type === 'enum' || c.type === 'string') ? { merge: true } : {}),
+    };
+    columns.push({ sourceField: c.sourceField, key, label: c.label, type: c.type, ...(Object.keys(cleanup).length ? { cleanup } : {}) });
     // Shared dimensions (F3.3): one column per dimension, of a type that fits it.
     if (c.dimension) {
       const name = DIMENSION_LABELS[c.dimension].toLowerCase();
@@ -94,6 +100,16 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   const time = body.timeColumn ? columns.find((c) => c.sourceField === body.timeColumn) : undefined;
   if (body.timeColumn && time?.type !== 'date') {
     return NextResponse.json({ error: 'The time column must be one of the chosen columns, with type Date.' }, { status: 422 });
+  }
+
+  // Links (D3.4): only ones this file was matched on, and only for a new dataset.
+  const links: NonNullable<DatasetTarget['links']> = [];
+  for (const l of body.datasetId ? [] : (body.links ?? [])) {
+    if (!meta.datasetDraft?.links?.some((d) => d.sourceField === l.sourceField && d.fieldKey === l.fieldKey)) {
+      return NextResponse.json({ error: 'That link was not suggested for this file.' }, { status: 422 });
+    }
+    const column = columns.find((c) => c.sourceField === l.sourceField);
+    if (column && column.type !== 'date') links.push({ key: column.key, fieldKey: l.fieldKey });
   }
 
   let dataset;
@@ -134,7 +150,12 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     if (data.length) await prisma.dimensionLink.createMany({ data, skipDuplicates: true });
   }
 
-  const target: DatasetTarget = { datasetId: dataset.id, columns };
+  const target: DatasetTarget = {
+    datasetId: dataset.id,
+    columns,
+    ...(body.rowCleanup ? { rowCleanup: body.rowCleanup } : {}),
+    ...(links.length ? { links, confirmedByUserId: user.id } : {}),
+  };
   await prisma.importRun.update({
     where: { id: importRunId },
     data: { metadata: JSON.parse(JSON.stringify({ ...meta, datasetTarget: target })) },
@@ -145,6 +166,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   await audit(manager, 'import.confirm', { type: 'import', id: importRunId, label: dataset.name }, {
     as: 'dataset',
     columns: columns.length,
+    ...(links.length ? { links: links.length } : {}),
   });
   return NextResponse.json({ ok: true, datasetId: dataset.id, key: dataset.key });
 }

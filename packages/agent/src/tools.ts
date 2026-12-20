@@ -26,6 +26,7 @@ import { takesTarget, targetSchema } from './target';
 import { WIDGET_REGISTRY, type LayoutConfig, type WidgetConfig, type WidgetInstance } from './widgets';
 import { defaultSize, findSlot, reflow, widgetLabel, type ChangeItem, GRID_COLUMNS } from './layout';
 import { explainTools } from './explain';
+import { cardMetric, countFieldOf, suggestTools } from './suggestMetrics';
 
 // ── Context ──────────────────────────────────────────────────────────────────
 
@@ -208,23 +209,9 @@ function cardNumbers(config: WidgetConfig, result: MetricResult): CardNumbers {
   };
 }
 
-/** The metric behind a custom card, with a title to keep when it came from a preset. */
-function cardMetric(config: WidgetConfig): { metric: MetricConfig; title?: string } | null {
-  if (config.metricConfig) return { metric: config.metricConfig, title: config.title };
-  const preset = config.metricKey ? CUSTOM_CARD_PRESETS[config.metricKey] : undefined;
-  return preset ? { metric: metricConfigSchema.parse(preset.config), title: config.title ?? preset.label } : null;
-}
-
 // ── Values of a field ────────────────────────────────────────────────────────
 
 const MAX_VALUES = 40;
-
-/** The field that counts a dataset's records. */
-function countFieldOf(model: string, fields: MetricFieldRegistry): string | undefined {
-  return Object.entries(fields).find(
-    ([, f]) => f.model === model && f.column === null && f.aggregations.includes('count') && !f.headcount && !f.related,
-  )?.[0];
-}
 
 function summariseWidget(w: WidgetInstance) {
   return {
@@ -595,7 +582,7 @@ export function buildTools(ctx: AgentContext): LoopTool[] {
     );
   }
 
-  return [...tools, ...explainTools(ctx, defineTool), ...(ctx.extraTools ?? [])];
+  return [...tools, ...explainTools(ctx, defineTool), ...suggestTools(ctx, defineTool), ...(ctx.extraTools ?? [])];
 }
 
 /** Every field key a metric reads: measured, filtered, grouped and dated. */

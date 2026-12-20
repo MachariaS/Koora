@@ -13,7 +13,7 @@ vi.mock('../../lib/ai/datasetAdvisor.js', () => ({ adviseDataset: vi.fn() }));
 
 import { prisma, type DatasetDraft, type DatasetTarget } from '@koora/db';
 import { createTestOrg, deleteTestOrg, hasTestDatabase } from '@koora/db/src/testing';
-import { describeMetricSource, executeMetric, getCustomMetricFields } from '@koora/analytics';
+import { describeMetricSource, executeMetric, getCustomMetricFields, getMetricFields } from '@koora/analytics';
 import { suggestColumnMappings } from '../../lib/ai/columnMapper.js';
 import { adviseDataset } from '../../lib/ai/datasetAdvisor.js';
 import { parseImportProcessor } from '../parseImport';
@@ -129,6 +129,55 @@ describe.skipIf(!hasTestDatabase)('custom datasets from an import (F3.2)', { tim
     await chooseDataset(organisationId, again.id);
     await processImportProcessor(asJob({ importRunId: again.id }));
     expect(await executeMetric(organisationId, { field: 'ds_clinic_visits.count', aggregation: 'count' })).toMatchObject({ value: 5 });
+  });
+
+  it('applies the clean-up rules kept, to the whole file, and makes the links (D3.4)', async () => {
+    const { organisationId, importRun } = await createImport('fees.csv');
+    orgIds.push(organisationId);
+    const other = await createTestOrg(prisma, 'Links elsewhere');
+    orgIds.push(other.id);
+    await prisma.employee.createMany({
+      data: [
+        { organisationId, fullName: 'Ann', email: 'ann@x.test' },
+        { organisationId, fullName: 'Ben', email: 'ben@x.test' },
+        { organisationId: other.id, fullName: 'Cy', email: 'cy@x.test' },
+      ],
+    });
+    const lines = Array.from({ length: 600 }, (_, i) => `${i % 2 ? 'ann' : 'ben'}@x.test,${i % 3 ? 'Karen' : 'karen'},"KES 1,000",${i}`);
+    files.set('fees.csv', csv(['Staff email,Clinic,Fees,Ref', ...lines, 'ann@x.test,N/A,$5,600', lines[0], ',Total,"600,000",'].join('\n')));
+    await parseImportProcessor(asJob({ importRunId: importRun.id, fileKey: 'fees.csv', organisationId }));
+
+    const meta = (await prisma.importRun.findUniqueOrThrow({ where: { id: importRun.id } })).metadata as Meta;
+    const draft = meta.datasetDraft!;
+    expect(draft.rowCleanup).toMatchObject({ totals: { count: 1 }, duplicates: { count: 1 } });
+    expect(draft.links).toMatchObject([{ sourceField: 'Staff email', fieldKey: 'employee.email' }]);
+
+    const dataset = await chooseDataset(organisationId, importRun.id, 'ds_fees');
+    const run = await prisma.importRun.findUniqueOrThrow({ where: { id: importRun.id } });
+    const { datasetTarget } = run.metadata as unknown as { datasetTarget: DatasetTarget };
+    const rules: Record<string, object> = { Clinic: { blanks: true, merge: true }, Fees: { numbers: true } };
+    datasetTarget.columns = datasetTarget.columns.map((c) => ({ ...c, ...(c.sourceField === 'Fees' ? { type: 'number' as const } : {}), cleanup: rules[c.sourceField] }));
+    const user = await prisma.user.create({ data: { organisationId, clerkId: `clerk_${organisationId}`, email: `${organisationId}@x.test` } });
+    Object.assign(datasetTarget, {
+      rowCleanup: { totals: true, duplicates: true },
+      links: [{ key: 'staff_email', fieldKey: 'employee.email' }, { key: 'clinic', fieldKey: 'employee.email' }],
+      confirmedByUserId: user.id,
+    });
+    await prisma.importRun.update({ where: { id: importRun.id }, data: { metadata: JSON.parse(JSON.stringify({ ...(run.metadata as object), datasetTarget })) } });
+    await processImportProcessor(asJob({ importRunId: importRun.id }));
+
+    const done = await prisma.importRun.findUniqueOrThrow({ where: { id: importRun.id } });
+    expect(done).toMatchObject({ status: 'COMPLETE', rowsTotal: 603, rowsProcessed: 601, rowsFailed: 0 });
+    const after = done.metadata as unknown as { cleanup: object; linkProblems: string[] };
+    expect(after.cleanup).toEqual({ totals: 1, duplicates: 1, blanks: 1, numbers: 600, merged: 200, otherUnits: 1 });
+    // A link that cannot be made is reported; the rows are in all the same.
+    expect(after.linkProblems).toHaveLength(1);
+    expect(await prisma.datasetRow.count({ where: { datasetId: dataset.id } })).toBe(601);
+    const sum = await executeMetric(organisationId, { field: 'ds_fees.attr.fees', aggregation: 'sum', groupBy: 'ds_fees.attr.clinic' });
+    expect(sum).toMatchObject({ value: 600_000 });
+    expect(sum.breakdown).toContainEqual({ label: 'Karen', value: 600_000 });
+    const linked = Object.keys(await getMetricFields(organisationId)).filter((k) => k.startsWith('ds_fees.rel.'));
+    expect(linked.length).toBeGreaterThan(0);
   });
 
   it("never counts another organisation's dataset with the same key", async () => {

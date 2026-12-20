@@ -1,13 +1,11 @@
 import type { Job } from 'bullmq';
 import Papa from 'papaparse';
 import * as XLSX from 'xlsx';
-import { prisma } from '@koora/db';
+import { suggestFileLinks } from '@koora/analytics';
+import { MAX_DATASET_IMPORT_ROWS, prisma, type DatasetDraft } from '@koora/db';
 import { readImportFile } from '@koora/storage';
 import { saveFieldMappings, suggestFieldMappings } from '../lib/mappingSuggestions.js';
 import { draftDataset, looksLikePeople, suggestDataset } from '../lib/datasetSuggestions.js';
-
-/** Rows read to propose a dataset's column types and time grain. */
-const DRAFT_ROWS = 500;
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -25,7 +23,7 @@ interface ParsedFile {
   columns: string[];
   sampleRows: SampleRow[];
   totalRows: number;
-  /** The first DRAFT_ROWS rows, for the dataset proposal. Not stored. */
+  /** Every row, for the dataset proposal: totals and odd spellings can be anywhere. Not stored. */
   rows: SampleRow[];
 }
 
@@ -42,7 +40,7 @@ function parseCsv(content: string): ParsedFile {
   const full = Papa.parse<SampleRow>(content, { header: true, skipEmptyLines: true });
   const totalRows = full.data.length;
 
-  return { columns, sampleRows, totalRows, rows: full.data.slice(0, DRAFT_ROWS) };
+  return { columns, sampleRows, totalRows, rows: full.data.slice(0, MAX_DATASET_IMPORT_ROWS) };
 }
 
 function parseXlsx(data: Buffer): ParsedFile {
@@ -55,7 +53,7 @@ function parseXlsx(data: Buffer): ParsedFile {
   const columns = rows.length > 0 ? Object.keys(rows[0]) : [];
   const sampleRows = rows.slice(0, 5);
 
-  return { columns, sampleRows, totalRows: rows.length, rows: rows.slice(0, DRAFT_ROWS) };
+  return { columns, sampleRows, totalRows: rows.length, rows: rows.slice(0, MAX_DATASET_IMPORT_ROWS) };
 }
 
 // ── Job processor ─────────────────────────────────────────────────────────────
@@ -110,6 +108,7 @@ export async function parseImportProcessor(job: Job<ParseImportJobData>): Promis
   const datasetDraft = people
     ? draftDataset(fileName, columns, rows)
     : await suggestDataset({ organisationId: job.data.organisationId, fileName, columns, rows });
+  datasetDraft.links = await linksFor(job.data.organisationId, datasetDraft, rows);
   const current = await prisma.importRun.findUnique({ where: { id: importRunId }, select: { metadata: true } });
   await prisma.importRun.update({
     where: { id: importRunId },
@@ -130,4 +129,14 @@ export async function parseImportProcessor(job: Job<ParseImportJobData>): Promis
   console.log(
     `[parseImport] ${importRunId}: ${columns.length} columns (${aiColumns} sent to AI), ${totalRows} rows`,
   );
+}
+
+/** Datasets this file seems to match (D3.4). Only an offer, so a failure never stops the import. */
+async function linksFor(organisationId: string, draft: DatasetDraft, rows: SampleRow[]) {
+  try {
+    return await suggestFileLinks(organisationId, draft.columns.filter((c) => !c.sensitiveCategory), rows);
+  } catch (err) {
+    console.error('[parseImport] link suggestions failed', err instanceof Error ? err.message : err);
+    return [];
+  }
 }

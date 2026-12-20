@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
+import { AskRecords } from './AskRecords';
 import type { QualityIssue, QualityIssueKind, QualityReport, QualityRow, ValueMeaning } from '@koora/analytics';
 
 async function send<T>(url: string, method: string, body?: unknown): Promise<T> {
@@ -93,6 +94,8 @@ export default function DataQualityPage() {
       </div>
 
       {error && <p className="rounded-lg border border-red-900 bg-red-950/40 p-3 text-sm text-red-300">{error}</p>}
+
+      <AskRecords />
 
       {report === null ? (
         !error && <div className="h-40 animate-pulse rounded-xl bg-neutral-900" />

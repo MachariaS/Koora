@@ -3,7 +3,9 @@
 // added in one transaction, each tagged with its data source and import run,
 // so a failed import adds nothing and every row can be traced to its file.
 
+import { createDatasetLink, DatasetLinkError } from '@koora/analytics';
 import {
+  applyCleanup,
   buildAttributes,
   ensureFieldDefinitions,
   MAX_DATASET_IMPORT_ROWS,
@@ -59,8 +61,14 @@ export async function processDatasetImport(params: {
   const values: Array<Record<string, string | number> | undefined> = [];
   const data: Array<{ organisationId: string; datasetId: string; dataSourceId: string; importRunId: string; attributes: Record<string, string | number> }> = [];
   const errorLog: { row: number; error: string }[] = [];
-  rows.forEach((row, i) => {
-    const raw: RawRow = { ...row };
+  // Clean-up rules the person kept (D3.4), on the whole file rather than the rows they were found in.
+  const rulesOf = new Map(target.columns.map((c) => [c.sourceField, c.cleanup]));
+  const cleaned = applyCleanup(
+    rows,
+    columns.map((c) => ({ sourceField: c.sourceField, type: c.type, known: c.allowedValues, cleanup: rulesOf.get(c.sourceField) })),
+    target.rowCleanup,
+  );
+  cleaned.rows.forEach(({ row: raw, index: i }) => {
     for (const c of columns) {
       if (c.type === 'date') raw[c.sourceField] = readPeriod(raw[c.sourceField])?.toISOString() ?? null;
     }
@@ -78,10 +86,16 @@ export async function processDatasetImport(params: {
   );
   await recordEnumValues(prisma, organisationId, dataset.key as `ds_${string}`, columns, values);
 
-  const rowsFailed = rows.length - data.length;
+  // Links come last: they are checked against the rows now in the dataset.
+  const linkProblems = data.length > 0 ? await makeLinks(organisationId, dataset.key, target) : [];
+
+  // Rows a rule left out are not failures.
+  const rowsFailed = cleaned.rows.length - data.length;
+  const run = await prisma.importRun.findUnique({ where: { id: importRunId }, select: { metadata: true } });
   await prisma.importRun.update({
     where: { id: importRunId },
     data: {
+      metadata: { ...((run?.metadata ?? {}) as object), cleanup: { ...cleaned.summary }, ...(linkProblems.length ? { linkProblems } : {}) },
       status: data.length === 0 && rows.length > 0 ? 'FAILED' : 'COMPLETE',
       rowsTotal: rows.length,
       rowsProcessed: data.length,
@@ -95,4 +109,19 @@ export async function processDatasetImport(params: {
   await prisma.dataset.update({ where: { id: dataset.id }, data: { updatedAt: new Date() } });
 
   console.log(`[processImport] ${importRunId}: ${data.length}/${rows.length} rows added to dataset ${dataset.key}, ${rowsFailed} skipped`);
+}
+
+/** Makes the links chosen on the mapping page. One that cannot be made is reported and never fails the import. */
+async function makeLinks(organisationId: string, datasetKey: string, target: DatasetTarget): Promise<string[]> {
+  if (!target.confirmedByUserId) return [];
+  const problems: string[] = [];
+  for (const link of target.links ?? []) {
+    try {
+      await createDatasetLink(organisationId, target.confirmedByUserId, `${datasetKey}.attr.${link.key}`, link.fieldKey);
+    } catch (err) {
+      if (!(err instanceof DatasetLinkError)) console.error('[processImport] link failed', err instanceof Error ? err.message : err);
+      problems.push(err instanceof DatasetLinkError ? err.message : 'A link could not be made. You can add it on the data sources page.');
+    }
+  }
+  return problems;
 }

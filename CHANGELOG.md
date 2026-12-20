@@ -36,6 +36,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Privacy policy: Gemini row and AI section updated to describe the redaction.
 
 ### Added
+- Help with your data (D3.4). Importing a dataset now proposes clean-up, such as reading "N/A" as
+  empty and "KES 1,200" as a number, merging spellings and leaving out Total rows, and suggests
+  links to data you already have. You choose what to keep, and the import says what it did.
+  "What else should I track?" in Ask Koora suggests metrics your data can answer. Owners and
+  Admins can ask the Data quality page questions such as "Which records are missing hire dates?";
+  the AI sees field names, never the records.
 - Ask to build or change a card (D3.1): describe a card, such as "exits by department and location for
   the last 12 months as a stacked bar", and it opens with its settings beside a live preview, so you can
   check what Koora chose and adjust it before applying. Say "make it monthly" or "only full-time staff"

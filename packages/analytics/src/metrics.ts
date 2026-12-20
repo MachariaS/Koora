@@ -580,7 +580,7 @@ function operatorClause(operator: MetricOperator, value: unknown, type: FieldVal
   }
 }
 
-function validateFilterValue(filter: MetricFilter, field: MetricField): string | null {
+export function validateFilterValue(filter: MetricFilter, field: MetricField): string | null {
   if (filter.operator === 'between' && !(Array.isArray(filter.value) && filter.value.length === 2)) {
     return `Operator "between" requires two values for field: ${filter.field}`;
   }
@@ -1541,7 +1541,7 @@ function comparable(v: unknown, type: FieldValueType): number | string | null {
   return String(v);
 }
 
-function matchesFilter(row: Row, filter: MetricFilter, fields: MetricFieldRegistry): boolean {
+export function matchesFilter(row: Row, filter: MetricFilter, fields: MetricFieldRegistry): boolean {
   const field = fields[filter.field];
   if (!field) return false;
   const actual = comparable(readValue(row, field), field.type);

@@ -106,6 +106,9 @@ const joinKey = z.string().min(1).max(200);
 export const datasetLinkSchema = z.object({ a: joinKey, b: joinKey }).strict();
 export const datasetLinkRestoreSchema = z.object({ restore: z.literal(true) }).strict();
 
+/** A question about which records have a problem (D3.4). */
+export const dataQuestionSchema = z.object({ question: z.string().trim().min(3, 'Ask a question first.').max(300) }).strict();
+
 export const datasetImportSchema = z
   .object({
     datasetId: z.string().min(1).max(40).optional(),
@@ -122,10 +125,15 @@ export const datasetImportSchema = z
           include: z.boolean(),
           /** The shared dimension this column carries (F3.3). */
           dimension: dimensionSchema.nullable().optional(),
+          /** Clean-up rules kept for this column (D3.4). */
+          cleanup: z.object({ blanks: z.boolean().optional(), numbers: z.boolean().optional(), merge: z.boolean().optional() }).strict().optional(),
         }),
       )
       .min(1)
       .max(100),
+    rowCleanup: z.object({ totals: z.boolean().optional(), duplicates: z.boolean().optional() }).strict().optional(),
+    /** Suggested links the person kept (D3.4). */
+    links: z.array(z.object({ sourceField: z.string().min(1).max(200), fieldKey: joinKey }).strict()).max(5).optional(),
   })
   .strict();
 

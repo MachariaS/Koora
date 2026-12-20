@@ -122,6 +122,40 @@ describe('POST /api/imports/[id]/dataset', () => {
     expect(db.dataset.findMany.mock.calls[0]![0].where.organisationId).toBe('org1');
   });
 
+  describe('clean-up and links (D3.4)', () => {
+    const link = { sourceField: 'Clinic', fieldKey: 'pipelineRole.title' };
+    const target = () => db.importRun.update.mock.calls[0]![0].data.metadata.datasetTarget;
+    beforeEach(() => {
+      db.importRun.findUnique.mockResolvedValue({
+        id: 'run1',
+        status: 'MAPPED_PENDING',
+        metadata: { columns: ['Month', 'Clinic', 'Visits'], datasetDraft: { columns: [], links: [{ ...link, fieldLabel: 'Role', dataset: 'Roles', matchPercent: 90 }] } },
+        dataSource: { id: 'src1', organisationId: 'org1' },
+      });
+    });
+
+    it('keeps the chosen rules that fit the column type', async () => {
+      const all = { blanks: true, numbers: true, merge: true };
+      const res = await POST(post(body({ columns: COLUMNS.map((c) => ({ ...c, cleanup: all })), rowCleanup: { totals: true } })), params);
+      expect(res.status).toBe(200);
+      expect(target().columns.map((c: { cleanup: object }) => c.cleanup)).toEqual([{ blanks: true }, { blanks: true, merge: true }, { blanks: true, numbers: true }]);
+      expect(target().rowCleanup).toEqual({ totals: true });
+      expect((await POST(post(body({ rowCleanup: { everything: true } })), params)).status).toBe(422);
+    });
+
+    it('makes only suggested links, and only for a new dataset', async () => {
+      expect((await POST(post(body({ links: [link] })), params)).status).toBe(200);
+      expect(target()).toMatchObject({ links: [{ key: 'clinic', fieldKey: 'pipelineRole.title' }], confirmedByUserId: 'u1' });
+      const made = db.dataset.create.mock.calls.length;
+      expect((await POST(post(body({ links: [{ ...link, fieldKey: 'employee.email' }] })), params)).status).toBe(422);
+      expect(db.dataset.create).toHaveBeenCalledTimes(made);
+      db.importRun.update.mockClear();
+      db.dataset.findFirst.mockResolvedValue({ id: 'mine', key: 'ds_mine', name: 'Mine' });
+      await POST(post(body({ datasetId: 'mine', links: [link] })), params);
+      expect(target().links).toBeUndefined();
+    });
+  });
+
   it("adds to an existing dataset only of the user's organisation", async () => {
     db.dataset.findFirst.mockResolvedValue(null);
     const res = await POST(post(body({ datasetId: 'theirs' })), params);

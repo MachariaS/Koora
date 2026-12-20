@@ -7,6 +7,8 @@
 // No Prisma import here, so client code can use these helpers through
 // '@koora/db/src/datasets'.
 
+import type { ColumnCleanup, ColumnCleanupFindings, RowCleanup, RowCleanupFindings } from './cleanup';
+
 export const DATASET_PREFIX = 'ds_';
 export const DATASET_GRAINS = ['day', 'week', 'month', 'quarter', 'year'] as const;
 export type DatasetGrain = (typeof DATASET_GRAINS)[number];
@@ -142,6 +144,18 @@ export interface DatasetDraftColumn {
   sensitiveCategory: string | null;
   /** A shared dimension the column likely carries (F3.3). */
   dimension?: string | null;
+  /** Clean-up rules worth offering for it (D3.4). */
+  cleanup?: ColumnCleanupFindings;
+}
+
+/** A field of a dataset the organisation has that this file seems to match (D3.4). */
+export interface DatasetDraftLink {
+  sourceField: string;
+  fieldKey: string;
+  fieldLabel: string;
+  dataset: string;
+  /** Share of the matching side's records that found one on the other. */
+  matchPercent: number;
 }
 
 export interface DatasetDraft {
@@ -152,9 +166,16 @@ export interface DatasetDraft {
   grain: DatasetGrain;
   columns: DatasetDraftColumn[];
   aiSuggested: boolean;
+  /** Clean-up rules for whole rows (D3.4). */
+  rowCleanup?: RowCleanupFindings;
+  links?: DatasetDraftLink[];
 }
 
 export interface DatasetTarget {
   datasetId: string;
-  columns: Array<{ sourceField: string; key: string; label: string; type: string }>;
+  columns: Array<{ sourceField: string; key: string; label: string; type: string; cleanup?: ColumnCleanup }>;
+  rowCleanup?: RowCleanup;
+  /** Links to make once the rows are in, and who asked for them (D3.4). */
+  links?: Array<{ key: string; fieldKey: string }>;
+  confirmedByUserId?: string;
 }
