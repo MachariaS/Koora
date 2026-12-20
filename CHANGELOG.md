@@ -49,6 +49,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Privacy policy: Gemini row and AI section updated to describe the redaction.
 
 ### Added
+- **Any REST API as a source.** Connect an API that answers with JSON, with an API key, bearer token
+  or user name and password, say where the rows are, and how it pages. Koora checks the settings by
+  reading the first page, then the rows become a dataset or people, synced on a schedule. Requests go
+  only to public https addresses, and the sign-in is never sent to another site.
 - Several Airtable tables (F3.2): connect a base once, then choose which of its tables to read and
   whether each holds people or other data. Choose more later without the token.
 - Several Google Sheets (F3.2): paste up to 10 spreadsheet links and connect them with one Google

@@ -20,7 +20,7 @@ import { Prisma, type EmployeeStatus, type EmploymentType } from '@prisma/client
 
 /** How many affected rows each issue lists; the count covers all of them. */
 export const QUALITY_ROW_LIMIT = 50;
-const SYNCABLE = ['GREENHOUSE', 'BAMBOOHR', 'GOOGLE_SHEETS', 'AIRTABLE'] as const;
+const SYNCABLE = ['GREENHOUSE', 'BAMBOOHR', 'GOOGLE_SHEETS', 'AIRTABLE', 'REST_API'] as const;
 const DAY_MS = 86_400_000;
 /** A source is stale once it has gone this long without a successful sync. */
 const STALE_AFTER_DAYS = { DAILY: 2, WEEKLY: 8, MANUAL: 30 } as const;

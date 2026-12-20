@@ -386,7 +386,7 @@ export async function authoriseSupportSync(staff: AdminActor, organisationId: st
     await recordAudit(prisma, { organisationId, action: 'support.refused', actorType: 'SUPPORT', actorLabel: staffLabel(staff), target });
     throw new AdminError('Starting a sync needs set-up access from the organisation.', 403);
   }
-  if (!['GREENHOUSE', 'BAMBOOHR', 'GOOGLE_SHEETS', 'AIRTABLE'].includes(source.kind)) {
+  if (!['GREENHOUSE', 'BAMBOOHR', 'GOOGLE_SHEETS', 'AIRTABLE', 'REST_API'].includes(source.kind)) {
     throw new AdminError(`${source.kind} sources cannot be synced by hand.`, 400);
   }
   await recordAdminAction(staff, 'access.sync', { organisationId, target, details: { grantId: grant.id } });

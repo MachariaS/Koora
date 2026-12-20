@@ -160,7 +160,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     where: { id: importRunId },
     data: { metadata: JSON.parse(JSON.stringify({ ...meta, datasetTarget: target })) },
   });
-  await prisma.dataSource.update({ where: { id: importRun.dataSource.id }, data: { name: `${dataset.name} (${{ GOOGLE_SHEETS: 'Google Sheets', AIRTABLE: 'Airtable' }[importRun.dataSource.kind as string] ?? 'upload'})` } });
+  await prisma.dataSource.update({ where: { id: importRun.dataSource.id }, data: { name: `${dataset.name} (${{ GOOGLE_SHEETS: 'Google Sheets', AIRTABLE: 'Airtable', REST_API: 'API' }[importRun.dataSource.kind as string] ?? 'upload'})` } });
 
   await getImportQueue().add('process-import', { importRunId }, IMPORT_JOB_OPTIONS);
   await audit(manager, 'import.confirm', { type: 'import', id: importRunId, label: dataset.name }, {

@@ -1,6 +1,6 @@
 import type { Job } from 'bullmq';
 import { prisma, recordActivation, type DatasetTarget } from '@koora/db';
-import { isTableKind, readSourceRows } from '@koora/connectors';
+import { isRowSourceKind, readSourceRows } from '@koora/connectors';
 import { resolveConnector } from '../lib/resolveConnector.js';
 import { recordSyncFailure, recordSyncSuccess } from '../lib/syncAlerts.js';
 import { processDatasetImport } from './processDatasetImport.js';
@@ -16,7 +16,7 @@ function isFinalAttempt(job: Job): boolean {
   return (job.attemptsMade ?? 0) + 1 >= (job.opts?.attempts ?? 1);
 }
 
-/** The dataset a spreadsheet tab or Airtable table was mapped to, when it holds other data than people. */
+/** The dataset a spreadsheet tab, Airtable table or REST API was mapped to, when it holds other data than people. */
 async function sheetDatasetTarget(dataSourceId: string): Promise<DatasetTarget | null> {
   const run = await prisma.importRun.findFirst({
     where: { dataSourceId, metadata: { path: ['sheet'], equals: true } },
@@ -54,7 +54,7 @@ export async function connectorSyncProcessor(
   });
 
   try {
-    const target = isTableKind(dataSource.kind) ? await sheetDatasetTarget(dataSourceId) : null;
+    const target = isRowSourceKind(dataSource.kind) ? await sheetDatasetTarget(dataSourceId) : null;
     if (target) {
       const { rows } = await readSourceRows(dataSource, true);
       const { error } = await processDatasetImport({

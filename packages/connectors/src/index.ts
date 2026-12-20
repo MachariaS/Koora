@@ -6,8 +6,11 @@ export { googleSheetsConnector, makeOAuth2Client } from './connectors/googleShee
 export type { GoogleSheetsCredentials } from './connectors/googleSheets';
 export { airtableConnector, listAirtableBases } from './connectors/airtable';
 export type { AirtableCredentials, AirtableBase } from './connectors/airtable';
-export { isTableKind, listSourceTables, readSourceRows, TABLE_KINDS } from './lib/tables';
-export type { SourceTable, TableKind } from './lib/tables';
+export { restApiConnector, previewRestApi, RestApiError } from './connectors/restApi';
+export type { RestApiCredentials, RestAuth, RestPagination } from './connectors/restApi';
+export { isPrivateAddress, SafeFetchError } from './lib/safeFetch';
+export { isRowSourceKind, isTableKind, listSourceTables, readSourceRows, ROW_SOURCE_KINDS, TABLE_KINDS } from './lib/tables';
+export type { RowSourceKind, SourceTable, TableKind } from './lib/tables';
 export {
   encryptCredentials,
   decryptCredentials,

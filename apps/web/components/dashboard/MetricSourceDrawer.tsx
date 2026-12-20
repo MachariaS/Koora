@@ -16,6 +16,7 @@ const KIND_LABELS: Record<string, string> = {
   BAMBOOHR: 'BambooHR',
   GOOGLE_SHEETS: 'Google Sheets',
   AIRTABLE: 'Airtable',
+  REST_API: 'REST API',
   WORKDAY: 'Workday',
   CUSTOM: 'Custom',
 };

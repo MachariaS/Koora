@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { MappingModal, type MappingSaved } from '@/components/data-sources/MappingModal';
 import { SheetTabsModal, type SheetTabsChosen, type TableKind } from '@/components/data-sources/SheetTabsModal';
+import { RestApiModal } from '@/components/data-sources/RestApiModal';
 import type { SheetImport } from '@/lib/sheetSources';
 import { readSpreadsheetLinks } from '@/lib/spreadsheetLinks';
 
@@ -50,6 +51,7 @@ const KIND_ICON: Record<string, string> = {
   LEVER: 'LV',
   BAMBOOHR: 'BH',
   AIRTABLE: 'AT',
+  REST_API: 'API',
   WORKDAY: 'WD',
   CUSTOM: '…',
 };
@@ -61,6 +63,7 @@ const KIND_COLOUR: Record<string, string> = {
   LEVER: 'bg-violet-900 text-violet-400 border-violet-800',
   BAMBOOHR: 'bg-lime-900 text-lime-400 border-lime-800',
   AIRTABLE: 'bg-rose-900 text-rose-400 border-rose-800',
+  REST_API: 'bg-cyan-900 text-cyan-400 border-cyan-800',
   WORKDAY: 'bg-amber-900 text-amber-400 border-amber-800',
   CUSTOM: 'bg-neutral-800 text-neutral-400 border-neutral-700',
 };
@@ -639,6 +642,7 @@ const AVAILABLE_CONNECTORS = [
   { kind: 'GREENHOUSE', label: 'Greenhouse', description: 'Harvest API — API key', comingSoon: false },
   { kind: 'GOOGLE_SHEETS', label: 'Google Sheets', description: 'OAuth 2.0', comingSoon: false },
   { kind: 'AIRTABLE', label: 'Airtable', description: 'Personal access token', comingSoon: false },
+  { kind: 'REST_API', label: 'REST API', description: 'Any API that answers with JSON', comingSoon: false },
   { kind: 'LEVER', label: 'Lever', description: 'OAuth 2.0', comingSoon: true },
   { kind: 'BAMBOOHR', label: 'BambooHR', description: 'Subdomain + API key', comingSoon: false },
   { kind: 'WORKDAY', label: 'Workday', description: 'RaaS API', comingSoon: true },
@@ -972,6 +976,21 @@ export default function DataSourcesPage() {
           }}
         />
       )}
+      {modal === 'REST_API' && (
+        <Modal onClose={closeModal}>
+          <div className="mb-4 flex items-center gap-3">
+            <KindBadge kind="REST_API" />
+            <h2 className="text-base font-semibold text-white">Connect a REST API</h2>
+          </div>
+          <RestApiModal
+            onClose={closeModal}
+            onConnected={(importRunId) => {
+              closeModal();
+              router.push(`/imports/${importRunId}/map`);
+            }}
+          />
+        </Modal>
+      )}
       {modal === 'disconnect' && disconnectTarget && (
         <DisconnectModal source={disconnectTarget} onClose={closeModal} onConfirm={afterDisconnect} />
       )}
@@ -1051,12 +1070,12 @@ export default function DataSourcesPage() {
           const pendingSheet = sheet === 'pending';
           const needsMapping =
             (sheet === null || sheet === 'people') &&
-            (src.kind === 'GOOGLE_SHEETS' || src.kind === 'AIRTABLE') &&
+            ['GOOGLE_SHEETS', 'AIRTABLE', 'REST_API'].includes(src.kind) &&
             src.fieldMappings.length > 0 &&
             !src.fieldMappings.some((fm) => fm.confirmedByUser);
           // Sources whose columns were mapped by hand can have that mapping changed (F3.5).
           const canEditMapping =
-            ['CSV', 'GOOGLE_SHEETS', 'AIRTABLE'].includes(src.kind) &&
+            ['CSV', 'GOOGLE_SHEETS', 'AIRTABLE', 'REST_API'].includes(src.kind) &&
             src.fieldMappings.some((fm) => fm.confirmedByUser) &&
             sheet !== 'dataset';
 
@@ -1115,7 +1134,7 @@ export default function DataSourcesPage() {
                     Map columns →
                   </a>
                 )}
-                {!detecting && !needsMapping && !pendingSheet && !noTable && ['GREENHOUSE', 'BAMBOOHR', 'GOOGLE_SHEETS', 'AIRTABLE'].includes(src.kind) && (
+                {!detecting && !needsMapping && !pendingSheet && !noTable && ['GREENHOUSE', 'BAMBOOHR', 'GOOGLE_SHEETS', 'AIRTABLE', 'REST_API'].includes(src.kind) && (
                   <button
                     onClick={() => triggerSync(src.id)}
                     disabled={syncing.has(src.id)}
@@ -1168,7 +1187,7 @@ export default function DataSourcesPage() {
                   Delete
                 </button>
               </div>
-              {['GREENHOUSE', 'BAMBOOHR', 'GOOGLE_SHEETS', 'AIRTABLE'].includes(src.kind) && !detecting && !needsMapping && !pendingSheet && !noTable && sheet !== 'failed' && (
+              {['GREENHOUSE', 'BAMBOOHR', 'GOOGLE_SHEETS', 'AIRTABLE', 'REST_API'].includes(src.kind) && !detecting && !needsMapping && !pendingSheet && !noTable && sheet !== 'failed' && (
                 <SyncSchedule
                   source={src}
                   onSaved={(update) =>

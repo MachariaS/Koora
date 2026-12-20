@@ -356,6 +356,7 @@ settings a report stays approved and its page says it was not sent.
 ## Things to know
 
 - **AI models:** Groq retires models at short notice, and every AI feature then fails with a 404 in the logs (`model … does not exist`). Set `GROQ_MODEL` (default `openai/gpt-oss-120b`) and `GROQ_FAST_MODEL` (default `openai/gpt-oss-20b`) on web and worker to switch. Groq's free plan allows 8,000 tokens a minute and 100 requests a day per model, which is too small for the Agent: one request sends more than that. The Agent needs a paid Groq plan.
+- **Any REST API (D1.3)** needs migration `20261221090000_rest_api_source`, which adds the `REST_API` source kind, and no settings or jobs. Deploy the worker first so the migration runs before the web app can create such a source. Koora connects only to public https addresses on port 443, so an API behind a company firewall or VPN cannot be read.
 - **Several Airtable tables (F3.2)** needs no migration, settings or jobs. Tokens need the `data.records:read` and `schema.bases:read` scopes. Deploy the worker before the web app: an older worker cannot read a table of other data.
 - **Several Google Sheets (F3.2)** needs no migration, settings or jobs, and no new Google permission. Deploy the worker before the web app: an older worker reads the first tab whatever was chosen, and cannot read a tab of other data.
 - **AI help with data (D3.4)** needs no migration, settings or jobs. Deploy the worker before the web app: an older worker would ignore the clean-up rules and links chosen on the mapping page.

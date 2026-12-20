@@ -1,4 +1,4 @@
-import { decryptCredentials, isTableKind } from '@koora/connectors';
+import { decryptCredentials, isRowSourceKind } from '@koora/connectors';
 import { prisma } from '@koora/db';
 
 /**
@@ -59,12 +59,12 @@ export type NextSync =
   | { name: 'parse-import'; data: { importRunId: string; organisationId: string } };
 
 /**
- * The job that "Sync now" needs. A spreadsheet or Airtable source has its
+ * The job that "Sync now" needs. A spreadsheet, Airtable or REST API source has its
  * columns found and mapped before its first real sync.
  */
 export async function nextSyncJob(source: { id: string; kind: string; organisationId: string }): Promise<NextSync> {
   const { id: dataSourceId, kind, organisationId } = source;
-  if (!isTableKind(kind)) return { name: 'connector-sync', data: { dataSourceId } };
+  if (!isRowSourceKind(kind)) return { name: 'connector-sync', data: { dataSourceId } };
 
   const sheet = await findSheetImport(dataSourceId);
   if (sheet?.state === 'pending') return { error: 'Map its columns first.' };

@@ -1,7 +1,7 @@
 import { auth } from '@clerk/nextjs/server';
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@koora/db';
-import { googleSheetsConnector, airtableConnector } from '@koora/connectors';
+import { googleSheetsConnector, airtableConnector, isRowSourceKind, restApiConnector } from '@koora/connectors';
 import type { ConnectorAdapter } from '@koora/connectors';
 import { getImportQueue, IMPORT_JOB_OPTIONS } from '@/lib/queues';
 import { confirmMappingsSchema, parseBody } from '@/lib/validation';
@@ -15,6 +15,7 @@ function resolveDetectColumnsConnector(kind: string): ConnectorAdapter | null {
   switch (kind) {
     case 'GOOGLE_SHEETS': return googleSheetsConnector;
     case 'AIRTABLE': return airtableConnector;
+    case 'REST_API': return restApiConnector;
     default: return null;
   }
 }
@@ -122,7 +123,7 @@ export async function POST(
     file = { fileName: meta.fileName, fileSize: meta.fileSize, fileKey: meta.fileKey, ext: meta.ext, remap: true };
   }
 
-  if (dataSource.kind === 'GOOGLE_SHEETS' || dataSource.kind === 'AIRTABLE') {
+  if (isRowSourceKind(dataSource.kind)) {
     const sheet = await findSheetImport(dataSourceId);
     if (sheet && sheet.state !== 'people') {
       return NextResponse.json({ error: 'This source holds other data than people, so its columns are mapped on its import page.' }, { status: 409 });

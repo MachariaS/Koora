@@ -6,6 +6,7 @@
 import { lookup as dnsLookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
 import { INDUSTRIES } from '@koora/agent';
+import { isPrivateAddress } from '@koora/connectors';
 import { getAIClient, logPrompt } from '@platform/ai';
 
 const TIMEOUT_MS = 5000;
@@ -24,37 +25,8 @@ type Lookup = (host: string) => Promise<{ address: string }[]>;
 
 const defaultLookup: Lookup = (host) => dnsLookup(host, { all: true });
 
-/** True for loopback, private, link-local, carrier-grade NAT, multicast and reserved ranges. */
-export function isPrivateAddress(address: string): boolean {
-  if (isIP(address) === 4) {
-    const [a, b] = address.split('.').map(Number);
-    return (
-      a === 0 ||
-      a === 10 ||
-      a === 127 ||
-      (a === 100 && b >= 64 && b <= 127) ||
-      (a === 169 && b === 254) ||
-      (a === 172 && b >= 16 && b <= 31) ||
-      (a === 192 && b === 168) ||
-      (a === 192 && b === 0) ||
-      (a === 198 && (b === 18 || b === 19)) ||
-      a >= 224
-    );
-  }
-  const v6 = address.toLowerCase();
-  if (v6.startsWith('::ffff:')) return isPrivateAddress(v6.slice(7));
-  return (
-    v6 === '::' ||
-    v6 === '::1' ||
-    v6.startsWith('fc') ||
-    v6.startsWith('fd') ||
-    v6.startsWith('fe8') ||
-    v6.startsWith('fe9') ||
-    v6.startsWith('fea') ||
-    v6.startsWith('feb') ||
-    v6.startsWith('ff')
-  );
-}
+// Shared with the REST API source, so both refuse the same addresses.
+export { isPrivateAddress };
 
 /** Refuses anything but https on the default port to a host with only public addresses. */
 export async function assertPublicUrl(raw: string, lookup: Lookup = defaultLookup): Promise<URL> {

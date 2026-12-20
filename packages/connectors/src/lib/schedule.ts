@@ -12,7 +12,7 @@ export interface SyncSchedule {
 }
 
 /** Source kinds with a connector that can pull data on its own. */
-export const SYNCABLE_KINDS = ['GREENHOUSE', 'BAMBOOHR', 'GOOGLE_SHEETS', 'AIRTABLE'] as const;
+export const SYNCABLE_KINDS = ['GREENHOUSE', 'BAMBOOHR', 'GOOGLE_SHEETS', 'AIRTABLE', 'REST_API'] as const;
 
 export function isSyncableKind(kind: string): boolean {
   return (SYNCABLE_KINDS as readonly string[]).includes(kind);

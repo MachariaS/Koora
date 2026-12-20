@@ -29,6 +29,7 @@ enum DataSourceKind {
   AIRTABLE
   WORKDAY
   CUSTOM
+  REST_API
 }
 
 /// How often a connected source syncs on its own (F2.7).

@@ -44,6 +44,37 @@ export const airtableConnectSchema = z.object({
   baseId: z.string().trim().min(1, 'baseId is required.'),
 });
 
+const restParam = z.string().trim().min(1, 'Enter the parameter’s name.').max(60).regex(/^[A-Za-z0-9_.\-[\]]+$/, 'A parameter name has letters, numbers, _ . - [ ] only.');
+const restPath = z.string().trim().max(200).regex(/^[^\s]*$/, 'A path has no spaces, such as data.items.');
+const secret = (label: string) => z.string().trim().min(1, `${label} is required.`).max(4000);
+
+/** Any REST API that answers with JSON (D1.3). Secrets are stored encrypted and never sent back. */
+export const restApiConnectSchema = z.object({
+  name: z.string().trim().max(120).optional(),
+  url: z.string().trim().min(1, 'Enter the API’s address.').max(2000).url('Enter the full address, starting with https://').startsWith('https://', 'The address must start with https://'),
+  auth: z.discriminatedUnion('type', [
+    z.object({ type: z.literal('none') }),
+    z.object({
+      type: z.literal('header'),
+      name: z.string().trim().min(1, 'Enter the header’s name.').max(60).regex(/^[A-Za-z0-9-]+$/, 'A header name has letters, numbers and - only.')
+        .refine((n) => !['host', 'content-length', 'connection', 'transfer-encoding', 'cookie', 'accept-encoding'].includes(n.toLowerCase()), 'Koora sets that header itself.'),
+      value: secret('The key'),
+    }),
+    z.object({ type: z.literal('query'), name: restParam, value: secret('The key') }),
+    z.object({ type: z.literal('bearer'), token: secret('The token') }),
+    z.object({ type: z.literal('basic'), username: z.string().trim().min(1, 'The user name is required.').max(200).regex(/^[^:]*$/, 'A user name cannot hold a colon.'), password: z.string().max(4000) }),
+  ]),
+  rowsPath: restPath.default(''),
+  pagination: z.discriminatedUnion('type', [
+    z.object({ type: z.literal('none') }),
+    z.object({ type: z.literal('page'), param: restParam, start: z.number().int().min(0).max(1).default(1), sizeParam: restParam.optional(), size: z.number().int().min(1).max(10_000).optional() }),
+    z.object({ type: z.literal('offset'), offsetParam: restParam, limitParam: restParam, limit: z.number().int().min(1).max(10_000) }),
+    z.object({ type: z.literal('cursor'), param: restParam, cursorPath: restPath.min(1, 'Enter where the cursor is in the answer.') }),
+    z.object({ type: z.literal('next'), nextPath: restPath.optional() }),
+  ]),
+});
+export type RestApiConnectInput = z.infer<typeof restApiConnectSchema>;
+
 export const confirmMappingsSchema = z.object({
   mappings: z
     .array(
