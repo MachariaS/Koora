@@ -3,6 +3,7 @@ import Papa from 'papaparse';
 import * as XLSX from 'xlsx';
 import { suggestFileLinks } from '@koora/analytics';
 import { MAX_DATASET_IMPORT_ROWS, prisma, type DatasetDraft } from '@koora/db';
+import { readSheetRows } from '@koora/connectors';
 import { readImportFile } from '@koora/storage';
 import { saveFieldMappings, suggestFieldMappings } from '../lib/mappingSuggestions.js';
 import { draftDataset, looksLikePeople, suggestDataset } from '../lib/datasetSuggestions.js';
@@ -11,7 +12,8 @@ import { draftDataset, looksLikePeople, suggestDataset } from '../lib/datasetSug
 
 export interface ParseImportJobData {
   importRunId: string;
-  fileKey: string;
+  /** The uploaded file. Missing when the import reads a Google Sheets tab. */
+  fileKey?: string;
   organisationId: string;
 }
 
@@ -56,6 +58,13 @@ function parseXlsx(data: Buffer): ParsedFile {
   return { columns, sampleRows, totalRows: rows.length, rows: rows.slice(0, MAX_DATASET_IMPORT_ROWS) };
 }
 
+/** A Google Sheets tab chosen as "other data", read with the source's own sign-in. */
+async function parseSheet(dataSourceId: string): Promise<ParsedFile> {
+  const dataSource = await prisma.dataSource.findUniqueOrThrow({ where: { id: dataSourceId } });
+  const { columns, rows } = await readSheetRows(dataSource, true);
+  return { columns, sampleRows: rows.slice(0, 5), totalRows: rows.length, rows: rows.slice(0, MAX_DATASET_IMPORT_ROWS) };
+}
+
 // ── Job processor ─────────────────────────────────────────────────────────────
 
 export async function parseImportProcessor(job: Job<ParseImportJobData>): Promise<void> {
@@ -72,13 +81,18 @@ export async function parseImportProcessor(job: Job<ParseImportJobData>): Promis
   });
   if (!importRun) throw new Error(`ImportRun ${importRunId} not found`);
 
-  const meta = (importRun.metadata ?? {}) as { ext?: string; fileName?: string };
-  const isXlsx = meta.ext === 'xlsx' || fileKey.endsWith('.xlsx');
-
-  const data = await readImportFile(fileKey);
-  const { columns, sampleRows, totalRows, rows } = isXlsx
-    ? parseXlsx(data)
-    : parseCsv(data.toString('utf-8'));
+  const meta = (importRun.metadata ?? {}) as { ext?: string; fileName?: string; sheet?: boolean };
+  let parsed: ParsedFile;
+  if (meta.sheet) {
+    parsed = await parseSheet(importRun.dataSourceId);
+    if (parsed.totalRows === 0) throw new Error('This tab has no rows under its column headers');
+  } else {
+    if (!fileKey) throw new Error('No fileKey for this import');
+    const data = await readImportFile(fileKey);
+    const isXlsx = meta.ext === 'xlsx' || fileKey.endsWith('.xlsx');
+    parsed = isXlsx ? parseXlsx(data) : parseCsv(data.toString('utf-8'));
+  }
+  const { columns, sampleRows, totalRows, rows } = parsed;
 
   await prisma.importRun.update({
     where: { id: importRunId },
@@ -104,7 +118,7 @@ export async function parseImportProcessor(job: Job<ParseImportJobData>): Promis
   // People data, or a custom dataset (F3.2)? The AI is asked to name a
   // dataset only when the file does not look like people.
   const people = looksLikePeople(suggestions);
-  const fileName = meta.fileName ?? fileKey;
+  const fileName = meta.fileName ?? fileKey ?? 'Data';
   const datasetDraft = people
     ? draftDataset(fileName, columns, rows)
     : await suggestDataset({ organisationId: job.data.organisationId, fileName, columns, rows });

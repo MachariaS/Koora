@@ -36,6 +36,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Privacy policy: Gemini row and AI section updated to describe the redaction.
 
 ### Added
+- Several Google Sheets (F3.2): paste up to 10 spreadsheet links and connect them with one Google
+  sign-in, then choose which tabs of each to read. Each tab becomes its own data source, read as
+  people or as other data such as visits or costs. Other data fills a dataset, and each sync
+  replaces that tab's rows; an empty sheet or a missing column keeps the rows you have and says why.
+  "Choose tabs" adds more tabs later. Renaming or moving a tab does not break its source.
 - Help with your data (D3.4). Importing a dataset now proposes clean-up, such as reading "N/A" as
   empty and "KES 1,200" as a number, merging spellings and leaving out Total rows, and suggests
   links to data you already have. You choose what to keep, and the import says what it did.

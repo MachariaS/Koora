@@ -4,15 +4,15 @@ const SECRET = process.env.CLERK_SECRET_KEY ?? 'dev-fallback-secret';
 const TTL_MS = 10 * 60 * 1000; // 10 minutes
 
 interface OAuthStatePayload {
-  spreadsheetId: string;
+  spreadsheetIds: string[];
   clerkId: string;
   nonce: string;
   exp: number;
 }
 
-export function createOAuthState(spreadsheetId: string, clerkId: string): string {
+export function createOAuthState(spreadsheetIds: string[], clerkId: string): string {
   const payload: OAuthStatePayload = {
-    spreadsheetId,
+    spreadsheetIds,
     clerkId,
     nonce: randomBytes(16).toString('hex'),
     exp: Date.now() + TTL_MS,
@@ -25,7 +25,7 @@ export function createOAuthState(spreadsheetId: string, clerkId: string): string
 export function verifyOAuthState(
   state: string,
   clerkId: string,
-): { valid: false } | { valid: true; spreadsheetId: string } {
+): { valid: false } | { valid: true; spreadsheetIds: string[] } {
   try {
     const dot = state.lastIndexOf('.');
     if (dot === -1) return { valid: false };
@@ -41,7 +41,8 @@ export function verifyOAuthState(
     const payload = JSON.parse(Buffer.from(encoded, 'base64url').toString()) as OAuthStatePayload;
     if (payload.clerkId !== clerkId) return { valid: false };
     if (Date.now() > payload.exp) return { valid: false };
-    return { valid: true, spreadsheetId: payload.spreadsheetId };
+    if (!Array.isArray(payload.spreadsheetIds) || payload.spreadsheetIds.length === 0) return { valid: false };
+    return { valid: true, spreadsheetIds: payload.spreadsheetIds };
   } catch {
     return { valid: false };
   }

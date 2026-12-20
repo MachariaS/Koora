@@ -355,6 +355,7 @@ settings a report stays approved and its page says it was not sent.
 
 ## Things to know
 
+- **Several Google Sheets (F3.2)** needs no migration, settings or jobs, and no new Google permission. Deploy the worker before the web app: an older worker reads the first tab whatever was chosen, and cannot read a tab of other data.
 - **AI help with data (D3.4)** needs no migration, settings or jobs. Deploy the worker before the web app: an older worker would ignore the clean-up rules and links chosen on the mapping page.
 - **Ask to build or change a card (D3.1)** needs no migration, settings or jobs. The worker shares the changed packages, so deploy it along with the web app.
 - **Chart marks and forecasts (D3.3)** need no migration, settings or jobs. The worker shares the changed packages, so deploy it along with the web app.

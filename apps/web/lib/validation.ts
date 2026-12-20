@@ -169,6 +169,15 @@ export const uploadCompleteSchema = z.object({
   fileName: importFileName,
 });
 
+/** Tabs of a connected spreadsheet to read, each as people or as other data. */
+export const sheetTabsSchema = z.object({
+  tabs: z
+    .array(z.object({ sheetId: z.number().int().nonnegative(), as: z.enum(['people', 'dataset']) }))
+    .min(1, 'Choose at least one tab.')
+    .max(20, 'Choose up to 20 tabs at a time.')
+    .refine((tabs) => new Set(tabs.map((t) => t.sheetId)).size === tabs.length, 'A tab was chosen twice.'),
+});
+
 export async function parseBody<T extends z.ZodTypeAny>(
   request: Request,
   schema: T,

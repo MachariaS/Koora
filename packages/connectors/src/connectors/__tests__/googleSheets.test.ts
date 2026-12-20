@@ -3,7 +3,7 @@ import type { DataSource } from '@prisma/client';
 import { prisma } from '@koora/db';
 import { deleteTestOrg, hasTestDatabase } from '@koora/db/src/testing';
 import { decryptCredentials, encryptCredentials } from '../../lib/credentials';
-import { googleSheetsConnector, type GoogleSheetsCredentials } from '../googleSheets';
+import { googleSheetsConnector, listSpreadsheetTabs, readSheetRows, type GoogleSheetsCredentials } from '../googleSheets';
 import { confirmMappings, createSource } from './helpers';
 
 // ── googleapis stand-in ───────────────────────────────────────────────────────
@@ -11,7 +11,10 @@ import { confirmMappings, createSource } from './helpers';
 const google = vi.hoisted(() => ({
   tabTitle: "Team's Sheet" as string | undefined,
   title: 'Sample – Employees',
-  values: [] as string[][] | null,
+  values: [] as unknown[][] | null,
+  /** Several tabs, when a test needs more than the one above. */
+  tabs: null as Array<{ sheetId: number; title: string; sheetType?: string }> | null,
+  options: [] as Array<string | undefined>,
   refresh: { access_token: 'fresh-token', refresh_token: 'rotated-refresh', expiry_date: 9_999_999_999_999 } as Record<string, unknown>,
   refreshError: null as Error | null,
   getStatus: 200,
@@ -36,13 +39,19 @@ vi.mock('googleapis', () => {
       async get(params: { fields?: string }) {
         if (google.getError) throw google.getError;
         if (params.fields) {
+          if (google.tabs) return { data: { properties: { title: google.title }, sheets: google.tabs.map((properties) => ({ properties })) } };
           return { data: { properties: { title: google.title }, sheets: google.tabTitle ? [{ properties: { title: google.tabTitle } }] : [] } };
         }
         return { status: google.getStatus, data: {} };
       },
       values: {
-        async get(params: { range: string }) {
+        async batchGet(params: { ranges: string[] }) {
+          google.ranges.push(...params.ranges);
+          return { data: { valueRanges: params.ranges.map((range) => (range.startsWith("'Empty") ? { range } : { range, values: [[' Month ', '', 'Visits']] })) } };
+        },
+        async get(params: { range: string; valueRenderOption?: string }) {
           google.ranges.push(params.range);
+          google.options.push(params.valueRenderOption);
           return { data: { values: google.values } };
         },
       },
@@ -61,6 +70,8 @@ const validCreds = (): GoogleSheetsCredentials => ({
 const expiredCreds = (): GoogleSheetsCredentials => ({ ...validCreds(), accessToken: 'stale', tokenExpiry: Date.now() - HOUR });
 
 beforeEach(() => {
+  google.tabs = null;
+  google.options = [];
   google.tabTitle = "Team's Sheet";
   google.values = [
     ['Full Name ', 'Email', 'Dept'],
@@ -273,5 +284,44 @@ describe.skipIf(!hasTestDatabase)('google sheets sync', () => {
     const creds = decryptCredentials<GoogleSheetsCredentials>(stored.credentials, ds.organisationId);
     expect(creds).toMatchObject({ accessToken: 'fresh-2', refreshToken: 'refresh-1' });
     expect(creds.tokenExpiry).toBeGreaterThan(Date.now());
+  });
+});
+
+describe('choosing tabs', () => {
+  const source = (creds: GoogleSheetsCredentials) =>
+    ({ id: 'ds1', organisationId: 'org1', credentials: encryptCredentials(creds, 'org1') }) as unknown as DataSource;
+
+  it('lists the tabs that hold cells, with their headers', async () => {
+    google.tabs = [{ sheetId: 0, title: 'Staff' }, { sheetId: 7, title: "Q1 '26 visits" }, { sheetId: 8, title: 'Chart1', sheetType: 'OBJECT' }, { sheetId: 9, title: 'Empty' }];
+    const found = await listSpreadsheetTabs(source(validCreds()));
+    expect(found).toEqual({
+      spreadsheetId: 'sheet_123',
+      title: 'Sample – Employees',
+      tabs: [
+        { sheetId: 0, title: 'Staff', headers: ['Month', 'Visits'] },
+        { sheetId: 7, title: "Q1 '26 visits", headers: ['Month', 'Visits'] },
+        { sheetId: 9, title: 'Empty', headers: [] },
+      ],
+    });
+    expect(google.ranges).toContain("'Q1 ''26 visits'!1:1");
+  });
+
+  it('reads the chosen tab by its ID, so a rename or reorder changes nothing', async () => {
+    google.tabs = [{ sheetId: 3, title: 'New first tab' }, { sheetId: 7, title: 'Renamed visits' }];
+    google.values = [['Month', 'Visits', '', 'Visits'], ['Jan 2026', 1200, 'x', 5], ['', ' '], ['Feb 2026', 0.5]];
+    const { columns, rows } = await readSheetRows(source({ ...validCreds(), sheetId: 7 }), true);
+    expect(google.ranges).toEqual(["'Renamed visits'"]);
+    expect(google.options).toEqual(['UNFORMATTED_VALUE']);
+    expect(columns).toEqual(['Month', 'Visits']);
+    expect(rows).toEqual([{ Month: 'Jan 2026', Visits: 1200 }, { Month: 'Feb 2026', Visits: 0.5 }]);
+  });
+
+  it('reads tab 0 when chosen, and never another tab when the chosen one is gone', async () => {
+    google.tabs = [{ sheetId: 5, title: 'Other' }, { sheetId: 0, title: 'Original' }];
+    await readSheetRows(source({ ...validCreds(), sheetId: 0 }), false);
+    expect(google.ranges).toEqual(["'Original'"]);
+    expect(google.options).toEqual([undefined]);
+    await expect(readSheetRows(source({ ...validCreds(), sheetId: 7 }), false)).rejects.toThrow('was deleted');
+    expect(google.ranges).toHaveLength(1);
   });
 });

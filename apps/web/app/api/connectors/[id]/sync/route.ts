@@ -4,6 +4,7 @@ import { prisma } from '@koora/db';
 import { getImportQueue, IMPORT_JOB_OPTIONS } from '@/lib/queues';
 import { requireManager } from '@/lib/agent/session';
 import { audit } from '@/lib/audit';
+import { findSheetImport } from '@/lib/sheetSources';
 
 export async function POST(
   _request: NextRequest,
@@ -33,10 +34,22 @@ export async function POST(
     );
   }
 
+  // A tab of other data is mapped on the import page first (its columns are read again if that failed).
+  const sheet = dataSource.kind === 'GOOGLE_SHEETS' ? await findSheetImport(dataSourceId) : null;
+  if (sheet?.state === 'pending') {
+    return NextResponse.json({ error: 'Map this tab’s columns first.' }, { status: 409 });
+  }
+  if (sheet?.state === 'failed') {
+    const { importRunId } = sheet;
+    await prisma.importRun.update({ where: { id: importRunId }, data: { status: 'QUEUED', completedAt: null } });
+    const job = await getImportQueue().add('parse-import', { importRunId, organisationId: dataSource.organisationId }, IMPORT_JOB_OPTIONS);
+    return NextResponse.json({ jobId: job.id, jobName: 'parse-import', importRunId });
+  }
+
   // Spreadsheet-like sources need their columns mapped before the first real
   // sync. If no FieldMapping rows exist yet (e.g. a source connected before
   // this flow existed), detect columns instead so the user can map them.
-  if (dataSource.kind === 'GOOGLE_SHEETS' || dataSource.kind === 'AIRTABLE') {
+  if (sheet?.state !== 'dataset' && (dataSource.kind === 'GOOGLE_SHEETS' || dataSource.kind === 'AIRTABLE')) {
     const fieldMappingCount = await prisma.fieldMapping.count({ where: { dataSourceId } });
     if (fieldMappingCount === 0) {
       const job = await getImportQueue().add('detect-columns', { dataSourceId }, IMPORT_JOB_OPTIONS);

@@ -41,7 +41,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     prisma.user.findUnique({ where: { clerkId: userId }, select: { id: true, organisationId: true } }),
     prisma.importRun.findUnique({
       where: { id: importRunId },
-      include: { dataSource: { select: { id: true, organisationId: true } } },
+      include: { dataSource: { select: { id: true, organisationId: true, kind: true } } },
     }),
   ]);
   if (!importRun || !user?.organisationId || importRun.dataSource.organisationId !== user.organisationId) {
@@ -160,7 +160,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     where: { id: importRunId },
     data: { metadata: JSON.parse(JSON.stringify({ ...meta, datasetTarget: target })) },
   });
-  await prisma.dataSource.update({ where: { id: importRun.dataSource.id }, data: { name: `${dataset.name} (upload)` } });
+  await prisma.dataSource.update({ where: { id: importRun.dataSource.id }, data: { name: `${dataset.name} (${importRun.dataSource.kind === 'GOOGLE_SHEETS' ? 'Google Sheets' : 'upload'})` } });
 
   await getImportQueue().add('process-import', { importRunId }, IMPORT_JOB_OPTIONS);
   await audit(manager, 'import.confirm', { type: 'import', id: importRunId, label: dataset.name }, {

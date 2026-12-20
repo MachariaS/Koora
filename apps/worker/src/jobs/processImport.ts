@@ -14,6 +14,7 @@ import {
   valueMeaningsFor,
 } from '@koora/db';
 import { Prisma } from '@prisma/client';
+import { readSheetRows } from '@koora/connectors';
 import { readImportFile } from '@koora/storage';
 import type { DatasetTarget } from '@koora/db';
 import { processDatasetImport } from './processDatasetImport.js';
@@ -129,24 +130,32 @@ export async function processImportProcessor(job: Job<ProcessImportJobData>): Pr
 
   if (!importRun) throw new Error(`ImportRun ${importRunId} not found`);
 
-  const meta = (importRun.metadata ?? {}) as { fileKey?: string; ext?: string; datasetTarget?: DatasetTarget };
-  const fileKey = meta.fileKey;
-  if (!fileKey) throw new Error('No fileKey in ImportRun metadata');
+  const meta = (importRun.metadata ?? {}) as { fileKey?: string; ext?: string; sheet?: boolean; datasetTarget?: DatasetTarget };
 
   const { dataSource } = importRun;
   const organisationId = dataSource.organisation.id;
 
+  /** The rows of the uploaded file, or of the Google Sheets tab this import reads. */
+  const readRows = async (): Promise<RawRow[]> => {
+    // People are read as the sheet shows them, as a sync reads them; datasets need plain numbers.
+    if (meta.sheet) return (await readSheetRows(dataSource, Boolean(meta.datasetTarget))).rows;
+    if (!meta.fileKey) throw new Error('No fileKey in ImportRun metadata');
+    const file = await readImportFile(meta.fileKey);
+    const xlsx = meta.ext === 'xlsx' || meta.fileKey.endsWith('.xlsx');
+    return xlsx ? parseXlsxFull(file) : parseCsvFull(file.toString('utf-8'));
+  };
+
   // A file the user chose to import as a custom dataset (F3.2).
   if (meta.datasetTarget) {
-    const file = await readImportFile(fileKey);
-    const xlsx = meta.ext === 'xlsx' || fileKey.endsWith('.xlsx');
-    return processDatasetImport({
+    await processDatasetImport({
       importRunId,
       organisationId,
       dataSourceId: dataSource.id,
       target: meta.datasetTarget,
-      rows: xlsx ? parseXlsxFull(file) : parseCsvFull(file.toString('utf-8')),
+      rows: await readRows(),
+      replace: meta.sheet,
     });
+    return;
   }
 
   // Build sourceField → canonicalField lookup
@@ -165,9 +174,7 @@ export async function processImportProcessor(job: Job<ProcessImportJobData>): Pr
   });
   const customValues: Array<Record<string, string | number> | undefined> = [];
 
-  const data = await readImportFile(fileKey);
-  const isXlsx = meta.ext === 'xlsx' || fileKey.endsWith('.xlsx');
-  const rows = isXlsx ? parseXlsxFull(data) : parseCsvFull(data.toString('utf-8'));
+  const rows = await readRows();
 
   // Rows update the people this source already holds (by ID, email, then name), so
   // reading the file again after its mapping changed (F3.5) never adds everyone twice.

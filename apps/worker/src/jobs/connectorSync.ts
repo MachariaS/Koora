@@ -1,7 +1,9 @@
 import type { Job } from 'bullmq';
-import { prisma, recordActivation } from '@koora/db';
+import { prisma, recordActivation, type DatasetTarget } from '@koora/db';
+import { readSheetRows } from '@koora/connectors';
 import { resolveConnector } from '../lib/resolveConnector.js';
 import { recordSyncFailure, recordSyncSuccess } from '../lib/syncAlerts.js';
+import { processDatasetImport } from './processDatasetImport.js';
 
 export interface ConnectorSyncJobData {
   dataSourceId: string;
@@ -12,6 +14,16 @@ export interface ConnectorSyncJobData {
 /** Whether a throw now is final: no retry left. */
 function isFinalAttempt(job: Job): boolean {
   return (job.attemptsMade ?? 0) + 1 >= (job.opts?.attempts ?? 1);
+}
+
+/** The dataset a Google Sheets tab was mapped to, when it holds other data than people. */
+async function sheetDatasetTarget(dataSourceId: string): Promise<DatasetTarget | null> {
+  const run = await prisma.importRun.findFirst({
+    where: { dataSourceId, metadata: { path: ['sheet'], equals: true } },
+    orderBy: { createdAt: 'desc' },
+    select: { metadata: true },
+  });
+  return (run?.metadata as { datasetTarget?: DatasetTarget } | null)?.datasetTarget ?? null;
 }
 
 export async function connectorSyncProcessor(
@@ -42,6 +54,24 @@ export async function connectorSyncProcessor(
   });
 
   try {
+    const target = dataSource.kind === 'GOOGLE_SHEETS' ? await sheetDatasetTarget(dataSourceId) : null;
+    if (target) {
+      const { rows } = await readSheetRows(dataSource, true);
+      const { error } = await processDatasetImport({
+        importRunId: importRun.id,
+        organisationId: dataSource.organisationId,
+        dataSourceId,
+        // Links were made on the first import. One removed since must stay removed.
+        target: { ...target, links: undefined },
+        rows,
+        replace: true,
+      });
+      // Reading the same sheet again would fail the same way, so this is final.
+      if (error) await recordSyncFailure(dataSourceId, error);
+      else await recordSyncSuccess(dataSourceId);
+      return;
+    }
+
     const result = await connector.sync(dataSource, prisma);
 
     const hasCriticalError =

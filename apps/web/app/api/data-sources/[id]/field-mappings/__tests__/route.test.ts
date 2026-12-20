@@ -4,7 +4,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const db = vi.hoisted(() => ({
   user: { findUnique: vi.fn() },
   dataSource: { findUnique: vi.fn() },
-  importRun: { findMany: vi.fn(), create: vi.fn() },
+  importRun: { findMany: vi.fn(), findFirst: vi.fn(), create: vi.fn() },
+  fieldMapping: { count: vi.fn() },
 }));
 const queue = vi.hoisted(() => ({ add: vi.fn() }));
 const mappings = vi.hoisted(() => ({ saveMappingChoices: vi.fn(), currentChoices: vi.fn() }));
@@ -65,6 +66,15 @@ describe('POST /api/data-sources/[id]/field-mappings — editing a mapping (F3.5
     expect(await res.json()).toEqual({ ok: true, previous: PREVIOUS });
     expect(db.importRun.create).not.toHaveBeenCalled();
     expect(queue.add).toHaveBeenCalledWith('connector-sync', { dataSourceId: 'ds1' }, {});
+  });
+
+  it('refuses a Google Sheets tab that holds other data than people', async () => {
+    db.dataSource.findUnique.mockResolvedValue({ id: 'ds1', organisationId: 'org1', kind: 'GOOGLE_SHEETS' });
+    db.importRun.findFirst.mockResolvedValue({ id: 'run1', status: 'COMPLETE', metadata: { sheet: true, datasetTarget: { datasetId: 'd1' } } });
+    db.fieldMapping.count.mockResolvedValue(0);
+    expect((await POST(post(), params)).status).toBe(409);
+    expect(mappings.saveMappingChoices).not.toHaveBeenCalled();
+    expect(queue.add).not.toHaveBeenCalled();
   });
 
   it('refuses while an import of the file is running, with no file or an expired one, or for a dataset import', async () => {

@@ -8,6 +8,7 @@ import { confirmMappingsSchema, parseBody } from '@/lib/validation';
 import { MappingError, currentChoices, saveMappingChoices } from '@/lib/mappings';
 import { requireManager } from '@/lib/agent/session';
 import { audit } from '@/lib/audit';
+import { findSheetImport } from '@/lib/sheetSources';
 import { FILE_DELETED_MESSAGE, fileDeleted } from '@/lib/imports';
 
 function resolveDetectColumnsConnector(kind: string): ConnectorAdapter | null {
@@ -119,6 +120,13 @@ export async function POST(
     }
     if (fileDeleted(meta)) return NextResponse.json({ error: FILE_DELETED_MESSAGE }, { status: 409 });
     file = { fileName: meta.fileName, fileSize: meta.fileSize, fileKey: meta.fileKey, ext: meta.ext, remap: true };
+  }
+
+  if (dataSource.kind === 'GOOGLE_SHEETS') {
+    const sheet = await findSheetImport(dataSourceId);
+    if (sheet && sheet.state !== 'people') {
+      return NextResponse.json({ error: 'This tab holds other data than people, so its columns are mapped on its import page.' }, { status: 409 });
+    }
   }
 
   const previous = await currentChoices(dataSourceId);

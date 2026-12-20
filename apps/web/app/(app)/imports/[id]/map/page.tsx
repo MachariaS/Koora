@@ -8,6 +8,8 @@ import { WaitingForReady } from './WaitingForReady';
 
 interface ImportRunMetadata {
   fileName?: string;
+  /** Reads a Google Sheets tab rather than a file. */
+  sheet?: boolean;
   sampleRows?: Record<string, string | number | boolean | null>[];
   suggestedTarget?: 'people' | 'dataset';
   datasetDraft?: DatasetDraft;
@@ -54,7 +56,10 @@ export default async function MapPage({
       <main className="space-y-6">
         <h2 className="text-2xl font-semibold text-white">Import failed</h2>
         <div className="rounded-2xl border border-red-900 bg-red-950/40 p-6 text-sm text-red-300">
-          Column detection failed for <strong>{fileName}</strong>. Please try uploading again.
+          Column detection failed for <strong>{fileName}</strong>.{' '}
+          {meta.sheet
+            ? 'Check that the tab still has column headers in row 1 and rows under them, then press Try again on the Data sources page.'
+            : 'Please try uploading again.'}
         </div>
       </main>
     );

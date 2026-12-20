@@ -9,6 +9,8 @@ import { decryptCredentials, encryptCredentials } from '../lib/credentials';
 
 export interface GoogleSheetsCredentials {
   spreadsheetId: string;
+  /** Google's ID of the tab to read, which a rename keeps. Without it, the first tab is read. */
+  sheetId?: number;
   accessToken: string;
   refreshToken: string;
   tokenExpiry: number; // Unix ms
@@ -67,24 +69,33 @@ async function getValidAccessToken(
 
 type SheetsClient = ReturnType<typeof google.sheets>;
 
-/**
- * Reads every value on the spreadsheet's first tab, whatever it is named
- * (users rarely keep the default "Sheet1").
- */
-async function readFirstTab(sheets: SheetsClient, spreadsheetId: string): Promise<{ title: string | null; values: string[][] }> {
+/** Quotes a tab name (escaping ') so names with spaces or symbols parse as a range. */
+const tabRange = (title: string) => `'${title.replace(/'/g, "''")}'`;
+
+/** Reads every value on the source's tab: the one chosen, or the first, whatever it is named. */
+async function readTab(
+  sheets: SheetsClient,
+  creds: Pick<GoogleSheetsCredentials, 'spreadsheetId' | 'sheetId'>,
+  raw = false,
+): Promise<{ title: string | null; values: unknown[][] }> {
+  const { spreadsheetId, sheetId } = creds;
   const meta = await sheets.spreadsheets.get({
     spreadsheetId,
-    fields: 'properties.title,sheets.properties.title',
+    fields: 'properties.title,sheets.properties(sheetId,title)',
   });
-  const title = meta.data.sheets?.[0]?.properties?.title;
-  if (!title) throw new Error('Spreadsheet has no tabs');
+  const tabs = meta.data.sheets ?? [];
+  if (!tabs[0]?.properties?.title) throw new Error('Spreadsheet has no tabs');
+  const title = (sheetId === undefined ? tabs[0] : tabs.find((t) => t.properties?.sheetId === sheetId))?.properties?.title;
+  // Never fall back to another tab: it would hold other data.
+  if (!title) throw new Error('The tab this source reads was deleted from the spreadsheet');
 
   const res = await sheets.spreadsheets.values.get({
     spreadsheetId,
-    // Quote the tab name (escaping ') so names with spaces or symbols parse.
-    range: `'${title.replace(/'/g, "''")}'`,
+    range: tabRange(title),
+    // Numbers without their formatting ("1,200" as 1200), dates as the sheet shows them.
+    ...(raw ? { valueRenderOption: 'UNFORMATTED_VALUE', dateTimeRenderOption: 'FORMATTED_STRING' } : {}),
   });
-  return { title: meta.data.properties?.title?.trim() || null, values: (res.data.values as string[][] | null) ?? [] };
+  return { title: meta.data.properties?.title?.trim() || null, values: (res.data.values as unknown[][] | null) ?? [] };
 }
 
 /**
@@ -100,7 +111,7 @@ async function nameAfterSheet(prisma: PrismaClient, dataSource: DataSource, spre
 
 type RawRow = Record<string, string>;
 
-function sheetToRows(values: string[][]): { headers: string[]; rows: RawRow[] } {
+function sheetToRows(values: unknown[][]): { headers: string[]; rows: RawRow[] } {
   if (values.length === 0) return { headers: [], rows: [] };
   const [headerRow, ...dataRows] = values;
   const headers = (headerRow ?? []).map((h) => String(h).trim());
@@ -167,9 +178,9 @@ export const googleSheetsConnector: ConnectorAdapter = {
     oauth2.setCredentials({ access_token: accessToken });
     const sheets = google.sheets({ version: 'v4', auth: oauth2 });
 
-    let values: string[][];
+    let values: unknown[][];
     try {
-      const sheet = await readFirstTab(sheets, creds.spreadsheetId);
+      const sheet = await readTab(sheets, creds);
       values = sheet.values;
       await nameAfterSheet(prisma, dataSource, creds.spreadsheetId, sheet.title);
     } catch (err) {
@@ -206,13 +217,81 @@ export const googleSheetsConnector: ConnectorAdapter = {
     oauth2.setCredentials({ access_token: accessToken });
     const sheets = google.sheets({ version: 'v4', auth: oauth2 });
 
-    const { title, values } = await readFirstTab(sheets, creds.spreadsheetId);
+    const { title, values } = await readTab(sheets, creds);
     await nameAfterSheet(defaultPrisma, dataSource, creds.spreadsheetId, title);
 
     const { headers, rows } = sheetToRows(values);
     return { columns: headers, sampleRows: rows.slice(0, 3) };
   },
 };
+
+// ── Tabs and rows for the chooser and for datasets ────────────────────────────
+
+/** A signed-in client for a stored source, with its token refreshed if needed. */
+async function clientFor(dataSource: DataSource): Promise<{ sheets: SheetsClient; creds: GoogleSheetsCredentials }> {
+  const creds = decryptCredentials<GoogleSheetsCredentials>(dataSource.credentials, dataSource.organisationId);
+  const accessToken = await getValidAccessToken(creds, {
+    dataSourceId: dataSource.id,
+    organisationId: dataSource.organisationId,
+    prisma: defaultPrisma,
+  });
+  const oauth2 = makeOAuth2Client();
+  oauth2.setCredentials({ access_token: accessToken });
+  return { sheets: google.sheets({ version: 'v4', auth: oauth2 }), creds };
+}
+
+export interface SpreadsheetTab {
+  sheetId: number;
+  title: string;
+  /** The column headers in row 1. */
+  headers: string[];
+}
+
+/** The spreadsheet a source reads, with every tab in it that can hold data. */
+export async function listSpreadsheetTabs(dataSource: DataSource): Promise<{ spreadsheetId: string; title: string; tabs: SpreadsheetTab[] }> {
+  const { sheets, creds } = await clientFor(dataSource);
+  const meta = await sheets.spreadsheets.get({
+    spreadsheetId: creds.spreadsheetId,
+    fields: 'properties.title,sheets.properties(sheetId,title,sheetType)',
+  });
+  const tabs = (meta.data.sheets ?? []).flatMap(({ properties: p }) =>
+    // Chart tabs have no cells.
+    p?.title && typeof p.sheetId === 'number' && (!p.sheetType || p.sheetType === 'GRID') ? [{ sheetId: p.sheetId, title: p.title }] : [],
+  );
+  const rows = tabs.length
+    ? (await sheets.spreadsheets.values.batchGet({ spreadsheetId: creds.spreadsheetId, ranges: tabs.map((t) => `${tabRange(t.title)}!1:1`) })).data.valueRanges
+    : [];
+  return {
+    spreadsheetId: creds.spreadsheetId,
+    title: meta.data.properties?.title?.trim() || 'Spreadsheet',
+    tabs: tabs.map((t, i) => ({
+      ...t,
+      headers: ((rows?.[i]?.values?.[0] ?? []) as unknown[]).map((h) => String(h).trim()).filter(Boolean),
+    })),
+  };
+}
+
+/**
+ * Every row of a source's tab, for imports that go through the mapping page.
+ * `raw` gives numbers without their formatting, which a dataset needs.
+ */
+export async function readSheetRows(dataSource: DataSource, raw: boolean): Promise<{ columns: string[]; rows: Record<string, string | number | boolean | null>[] }> {
+  const { sheets, creds } = await clientFor(dataSource);
+  const { values } = await readTab(sheets, creds, raw);
+  const headers = (values[0] ?? []).map((h) => String(h ?? '').trim());
+  const rows = values.slice(1).flatMap((row) => {
+    if (!row.some((v) => String(v ?? '').trim() !== '')) return [];
+    const out: Record<string, string | number | boolean | null> = {};
+    headers.forEach((h, i) => {
+      // A column without a name cannot be mapped; of two with one name, the first is kept.
+      if (!h || h in out) return;
+      const v = row[i];
+      out[h] = typeof v === 'number' || typeof v === 'boolean' ? v : typeof v === 'string' && v.trim() ? v.trim() : null;
+    });
+    return [out];
+  });
+  return { columns: [...new Set(headers.filter(Boolean))], rows };
+}
 
 // ── Exported helper: build the OAuth2 client for callback route ───────────────
 export { makeOAuth2Client };

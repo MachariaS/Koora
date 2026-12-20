@@ -3,6 +3,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { MappingModal, type MappingSaved } from '@/components/data-sources/MappingModal';
+import { SheetTabsModal, type SheetTabsChosen } from '@/components/data-sources/SheetTabsModal';
+import type { SheetImport } from '@/lib/sheetSources';
+import { readSpreadsheetLinks } from '@/lib/spreadsheetLinks';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -28,7 +31,11 @@ interface DataSourceRow {
   lastSyncAttemptAt: string | null;
   lastSyncError: string | null;
   syncFailureCount: number;
-  _count: { employees: number; importRuns: number };
+  _count: { employees: number; importRuns: number; datasetRows: number };
+  /** The dataset its rows are in, when they are not people. */
+  datasetName?: string | null;
+  /** A Google Sheets tab chosen as other data, mapped on the import page. */
+  sheetImport?: SheetImport | null;
   fieldMappings: FieldMappingSummary[];
   /** An upload whose file the retention job deleted (F3.9): its mapping can no longer be edited. */
   fileExpired?: boolean;
@@ -360,11 +367,13 @@ function BambooHRModal({ onClose, onSuccess }: { onClose: () => void; onSuccess:
 // ── Google Sheets modal ───────────────────────────────────────────────────────
 
 function GoogleSheetsModal({ onClose }: { onClose: () => void }) {
-  const [spreadsheetId, setSpreadsheetId] = useState('');
+  const [links, setLinks] = useState('');
+  const [error, setError] = useState<string | null>(null);
 
   function startOAuth() {
-    if (!spreadsheetId.trim()) return;
-    window.location.href = `/api/connectors/google/auth?spreadsheetId=${encodeURIComponent(spreadsheetId.trim())}`;
+    const read = readSpreadsheetLinks(links);
+    if ('error' in read) { setError(read.error); return; }
+    window.location.href = `/api/connectors/google/auth?spreadsheetId=${encodeURIComponent(read.ids.join(','))}`;
   }
 
   return (
@@ -374,17 +383,19 @@ function GoogleSheetsModal({ onClose }: { onClose: () => void }) {
         <h2 className="text-base font-semibold text-white">Connect Google Sheets</h2>
       </div>
       <p className="mb-4 text-sm text-neutral-400">
-        Paste the link to your Google Sheet (or just its ID). The first tab is imported, with
-        column headers in row 1.
+        Paste the link to your spreadsheet, or several with one on each line. After you sign in to Google,
+        you choose which tabs to read.
       </p>
       <label className="block space-y-1.5">
-        <span className="text-xs font-medium text-neutral-400">Sheet link or ID *</span>
-        <input value={spreadsheetId} onChange={(e) => setSpreadsheetId(e.target.value)} placeholder="https://docs.google.com/spreadsheets/d/…/edit"
+        <span className="text-xs font-medium text-neutral-400">Spreadsheet links *</span>
+        <textarea value={links} onChange={(e) => { setLinks(e.target.value); setError(null); }} rows={4}
+          placeholder="https://docs.google.com/spreadsheets/d/…/edit"
           className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-2 font-mono text-sm text-white placeholder-neutral-600 focus:border-teal-500 focus:outline-none" />
       </label>
+      {error && <p className="mt-2 text-sm text-red-400">{error}</p>}
       <div className="mt-5 flex gap-2">
         <button onClick={onClose} className="flex-1 rounded-lg border border-neutral-700 py-2 text-sm text-neutral-400 hover:text-neutral-200">Cancel</button>
-        <button onClick={startOAuth} disabled={!spreadsheetId.trim()} className="flex-1 rounded-lg bg-teal-600 py-2 text-sm font-semibold text-white hover:bg-teal-500 disabled:opacity-50">
+        <button onClick={startOAuth} disabled={!links.trim()} className="flex-1 rounded-lg bg-teal-600 py-2 text-sm font-semibold text-white hover:bg-teal-500 disabled:opacity-50">
           Authorise with Google →
         </button>
       </div>
@@ -583,7 +594,10 @@ function DisconnectModal({
   const [loading, setLoading] = useState(false);
   const [purge, setPurge] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const count = source._count.employees;
+  const records = [
+    source._count.employees > 0 && `${source._count.employees.toLocaleString()} employee record${source._count.employees === 1 ? '' : 's'}`,
+    source._count.datasetRows > 0 && `${source._count.datasetRows.toLocaleString()} dataset row${source._count.datasetRows === 1 ? '' : 's'}`,
+  ].filter(Boolean).join(' and ');
 
   async function disconnect() {
     setLoading(true); setError(null);
@@ -603,12 +617,12 @@ function DisconnectModal({
         This removes <strong className="text-neutral-200">{source.name}</strong> with its column mappings and
         import history.
       </p>
-      {count > 0 && (
+      {records && (
         <label className="mb-5 flex cursor-pointer items-start gap-3 rounded-xl border border-neutral-800 bg-neutral-950/50 p-3">
           <input type="checkbox" checked={purge} onChange={(e) => setPurge(e.target.checked)}
             className="mt-0.5 h-4 w-4 accent-red-500" />
           <span className="text-sm text-neutral-300">
-            Also delete the {count.toLocaleString()} employee record{count === 1 ? '' : 's'} imported from it
+            Also delete the {records} imported from it
             <span className="mt-0.5 block text-xs text-neutral-500">
               {purge ? 'They will disappear from your dashboard. This cannot be undone.' : 'They stay on your dashboard.'}
             </span>
@@ -795,6 +809,7 @@ function SyncSchedule({ source, onSaved }: { source: DataSourceRow; onSaved: (up
 }
 
 export default function DataSourcesPage() {
+  const router = useRouter();
   const searchParams = useSearchParams();
   const [sources, setSources] = useState<DataSourceRow[]>([]);
   const [loading, setLoading] = useState(true);
@@ -809,6 +824,8 @@ export default function DataSourcesPage() {
   const [mappingUndo, setMappingUndo] = useState<{ dataSourceId: string; name: string; previous: MappingSaved['previous'] } | null>(null);
   const [undoing, setUndoing] = useState(false);
   const autoOpenedRef = useRef<Set<string>>(new Set());
+  // Spreadsheets whose tabs are still to be chosen, and what was chosen on the ones before.
+  const [choosing, setChoosing] = useState<{ ids: string[]; total: number; chosen: SheetTabsChosen } | null>(null);
   // Connectors matching the systems named in the sign-up wizard (O1).
   const suggested = new Set((searchParams.get('suggested') ?? '').split(',').filter(Boolean));
   const welcome = searchParams.get('welcome') === '1';
@@ -839,11 +856,12 @@ export default function DataSourcesPage() {
       const connected = searchParams.get('connected');
       const error = searchParams.get('error');
       if (connected === 'google') {
-        flashToast('Google Sheets connected successfully!');
-        const fresh = data
-          .filter((s) => s.kind === 'GOOGLE_SHEETS' && s.fieldMappings.length === 0)
-          .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())[0];
-        if (fresh) setPollingIds((prev) => new Set(prev).add(fresh.id));
+        // Only sources in this organisation's own list; anything else in the link is ignored.
+        const asked = (searchParams.get('choose') ?? '').split(',');
+        const ids = data.filter((s) => s.kind === 'GOOGLE_SHEETS' && asked.includes(s.id)).map((s) => s.id);
+        if (ids.length > 0) setChoosing({ ids, total: ids.length, chosen: { people: [], datasets: [] } });
+        // So a reload does not ask again.
+        router.replace('/data-sources');
       }
       if (error) flashToast(`Connection error: ${error}`);
     });
@@ -864,7 +882,8 @@ export default function DataSourcesPage() {
             if (next.has(src.id) && src.fieldMappings.length > 0) {
               next.delete(src.id);
               changed = true;
-              if (!autoOpenedRef.current.has(src.id)) {
+              // One window at a time: the others wait behind their "Map columns" button.
+              if (autoOpenedRef.current.size === 0) {
                 autoOpenedRef.current.add(src.id);
                 openMapping(src.id, 'setup');
               }
@@ -884,7 +903,11 @@ export default function DataSourcesPage() {
       const res = await fetch(`/api/connectors/${id}/sync`, { method: 'POST' });
       if (res.ok) {
         const body = (await res.json()) as { jobName?: string };
-        if (body.jobName === 'detect-columns') {
+        if (body.jobName === 'parse-import') {
+          void fetchSources();
+          flashToast('Reading the columns again…');
+        } else if (body.jobName === 'detect-columns') {
+          autoOpenedRef.current.clear();
           setPollingIds((prev) => new Set(prev).add(id));
           flashToast('Detecting columns from your data…');
         } else {
@@ -897,6 +920,31 @@ export default function DataSourcesPage() {
     } finally {
       setSyncing((s) => { const n = new Set(s); n.delete(id); return n; });
     }
+  }
+
+  /** Moves on to the next spreadsheet, or to mapping when every one has been seen. */
+  function tabsDone(chosen: SheetTabsChosen = { people: [], datasets: [] }) {
+    if (!choosing) return;
+    const all = {
+      people: [...choosing.chosen.people, ...chosen.people],
+      datasets: [...choosing.chosen.datasets, ...chosen.datasets],
+    };
+    const ids = choosing.ids.slice(1);
+    if (ids.length > 0) {
+      setChoosing({ ...choosing, ids, chosen: all });
+      return;
+    }
+    setChoosing(null);
+    const total = all.people.length + all.datasets.length;
+    if (total === 0) return;
+    if (total === 1 && all.datasets[0]) {
+      router.push(`/imports/${all.datasets[0].importRunId}/map`);
+      return;
+    }
+    autoOpenedRef.current.clear();
+    setPollingIds((prev) => new Set([...prev, ...all.people]));
+    void fetchSources();
+    flashToast(total === 1 ? 'Detecting columns…' : `${total} tabs connected. Map the columns of each one below.`);
   }
 
   function openDisconnect(source: DataSourceRow) {
@@ -983,6 +1031,15 @@ export default function DataSourcesPage() {
           onSaved={() => { closeModal(); void fetchSources(); flashToast('Data source renamed.'); }}
         />
       )}
+      {choosing && (
+        <SheetTabsModal
+          key={choosing.ids[0]}
+          dataSourceId={choosing.ids[0]!}
+          position={choosing.total > 1 ? `${choosing.total - choosing.ids.length + 1} of ${choosing.total}` : undefined}
+          onClose={() => tabsDone()}
+          onChosen={tabsDone}
+        />
+      )}
       {mappingTarget && (
         <MappingModal
           dataSourceId={mappingTarget}
@@ -1038,14 +1095,18 @@ export default function DataSourcesPage() {
 
         {sources.map((src) => {
           const detecting = pollingIds.has(src.id);
+          const sheet = src.sheetImport?.state ?? null;
+          const pendingSheet = sheet === 'pending';
           const needsMapping =
+            (sheet === null || sheet === 'people') &&
             (src.kind === 'GOOGLE_SHEETS' || src.kind === 'AIRTABLE') &&
             src.fieldMappings.length > 0 &&
             !src.fieldMappings.some((fm) => fm.confirmedByUser);
           // Sources whose columns were mapped by hand can have that mapping changed (F3.5).
           const canEditMapping =
             ['CSV', 'GOOGLE_SHEETS', 'AIRTABLE'].includes(src.kind) &&
-            src.fieldMappings.some((fm) => fm.confirmedByUser);
+            src.fieldMappings.some((fm) => fm.confirmedByUser) &&
+            sheet !== 'dataset';
 
           return (
             <div
@@ -1058,15 +1119,21 @@ export default function DataSourcesPage() {
                 <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-neutral-500">
                   <StatusBadge status={src.status} />
                   {src.lastSyncedAt && <span>Last synced {timeAgo(src.lastSyncedAt)}</span>}
-                  <span>{src._count.employees.toLocaleString()} employees</span>
-                  {needsMapping && !detecting && (
+                  {(src._count.employees > 0 || (!src.datasetName && !sheet)) && (
+                    <span>{src._count.employees.toLocaleString()} employees</span>
+                  )}
+                  {src.datasetName && (
+                    <span>{src._count.datasetRows.toLocaleString()} rows in {src.datasetName}</span>
+                  )}
+                  {sheet === 'failed' && <span className="text-red-400">Its columns could not be read</span>}
+                  {(needsMapping || pendingSheet) && !detecting && (
                     <span className="inline-flex items-center rounded-full bg-amber-500/15 px-2 py-0.5 text-xs font-medium text-amber-400 ring-1 ring-amber-500/30">
                       Mapping required
                     </span>
                   )}
                 </div>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 {detecting && (
                   <span className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-700 px-3 py-1.5 text-xs font-medium text-neutral-400">
                     <svg className="h-3.5 w-3.5 animate-spin text-teal-500" viewBox="0 0 24 24" fill="none" aria-hidden="true">
@@ -1084,13 +1151,21 @@ export default function DataSourcesPage() {
                     Map columns →
                   </button>
                 )}
-                {!detecting && !needsMapping && ['GREENHOUSE', 'BAMBOOHR', 'GOOGLE_SHEETS', 'AIRTABLE'].includes(src.kind) && (
+                {pendingSheet && (
+                  <a
+                    href={`/imports/${src.sheetImport!.importRunId}/map`}
+                    className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-1.5 text-xs font-medium text-amber-400 transition hover:bg-amber-500/20"
+                  >
+                    Map columns →
+                  </a>
+                )}
+                {!detecting && !needsMapping && !pendingSheet && ['GREENHOUSE', 'BAMBOOHR', 'GOOGLE_SHEETS', 'AIRTABLE'].includes(src.kind) && (
                   <button
                     onClick={() => triggerSync(src.id)}
                     disabled={syncing.has(src.id)}
                     className="rounded-lg border border-neutral-700 px-3 py-1.5 text-xs font-medium text-neutral-300 transition hover:border-teal-500 hover:text-teal-400 disabled:opacity-50"
                   >
-                    {syncing.has(src.id) ? 'Syncing…' : 'Sync now'}
+                    {syncing.has(src.id) ? 'Syncing…' : sheet === 'failed' ? 'Try again' : 'Sync now'}
                   </button>
                 )}
                 {!detecting && !needsMapping && canEditMapping && (
@@ -1101,6 +1176,14 @@ export default function DataSourcesPage() {
                     className="rounded-lg border border-neutral-800 px-3 py-1.5 text-xs font-medium text-neutral-400 transition hover:border-neutral-600 hover:text-neutral-200 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:border-neutral-800 disabled:hover:text-neutral-400"
                   >
                     {src.fileExpired ? 'File expired' : 'Edit mapping'}
+                  </button>
+                )}
+                {src.kind === 'GOOGLE_SHEETS' && !detecting && (
+                  <button
+                    onClick={() => setChoosing({ ids: [src.id], total: 1, chosen: { people: [], datasets: [] } })}
+                    className="rounded-lg border border-neutral-800 px-3 py-1.5 text-xs font-medium text-neutral-400 transition hover:border-neutral-600 hover:text-neutral-200"
+                  >
+                    Choose tabs
                   </button>
                 )}
                 <button
@@ -1125,7 +1208,7 @@ export default function DataSourcesPage() {
                   Delete
                 </button>
               </div>
-              {['GREENHOUSE', 'BAMBOOHR', 'GOOGLE_SHEETS', 'AIRTABLE'].includes(src.kind) && !detecting && !needsMapping && (
+              {['GREENHOUSE', 'BAMBOOHR', 'GOOGLE_SHEETS', 'AIRTABLE'].includes(src.kind) && !detecting && !needsMapping && !pendingSheet && sheet !== 'failed' && (
                 <SyncSchedule
                   source={src}
                   onSaved={(update) =>
