@@ -1,9 +1,13 @@
-import { getActiveProviderName } from './providers';
+import { PROVIDERS, getActiveProviderName } from './providers';
 
 export const MODELS = {
   groq: {
-    DEFAULT: 'llama-3.3-70b-versatile',
-    FAST: 'llama-3.1-8b-instant',
+    get DEFAULT() {
+      return PROVIDERS.groq.defaultModel;
+    },
+    get FAST() {
+      return PROVIDERS.groq.fallbackModel!;
+    },
   },
   gemini: {
     DEFAULT: 'gemini-2.5-flash',

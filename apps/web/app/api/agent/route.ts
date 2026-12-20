@@ -188,6 +188,8 @@ export async function POST(request: NextRequest) {
           message:
             aiError instanceof AIRateLimitError
               ? 'AI is busy, try again in a moment.'
+              : aiError.statusCode === 413
+                ? 'This request is larger than Koora’s AI plan allows. Trying again will not help; please contact support.'
               : 'The agent could not finish. Try again.',
         });
       } finally {

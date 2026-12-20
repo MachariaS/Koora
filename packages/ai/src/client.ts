@@ -4,6 +4,23 @@ import { AIProviderError } from './errors';
 
 const clientCache = new Map<string, OpenAI>();
 
+/** Reply room added for a model that thinks before it answers; its thinking counts towards the reply limit. */
+const REASONING_ROOM = 1024;
+
+/** Keeps a reasoning model's thinking short, and stops it from using up the reply the caller asked for. */
+export function withReasoningRoom<T extends { model: string; max_tokens?: number | null }>(body: T): T {
+  if (!body.model.startsWith('openai/gpt-oss')) return body;
+  return { reasoning_effort: 'low', ...body, ...(body.max_tokens ? { max_tokens: body.max_tokens + REASONING_ROOM } : {}) };
+}
+
+function createClient(provider: ProviderConfig): OpenAI {
+  const client = new OpenAI({ apiKey: provider.apiKey, baseURL: provider.baseURL });
+  const completions = client.chat.completions;
+  const create = completions.create.bind(completions) as (body: { model: string }, options?: unknown) => unknown;
+  completions.create = ((body: { model: string }, options?: unknown) => create(withReasoningRoom(body), options)) as typeof completions.create;
+  return client;
+}
+
 export interface AIClientOptions {
   /**
    * Set when the prompt carries customer data. If the active provider may not
@@ -27,10 +44,7 @@ export function getAIClient(options: AIClientOptions = {}): { client: OpenAI; pr
 
   let client = clientCache.get(providerName);
   if (!client) {
-    client = new OpenAI({
-      apiKey: provider.apiKey,
-      baseURL: provider.baseURL,
-    });
+    client = createClient(provider);
     clientCache.set(providerName, client);
   }
 
@@ -42,10 +56,7 @@ export function getClientForProvider(providerName: 'groq' | 'gemini' | 'ollama')
 
   let client = clientCache.get(providerName);
   if (!client) {
-    client = new OpenAI({
-      apiKey: provider.apiKey,
-      baseURL: provider.baseURL,
-    });
+    client = createClient(provider);
     clientCache.set(providerName, client);
   }
 

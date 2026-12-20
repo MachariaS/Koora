@@ -20,8 +20,13 @@ export const PROVIDERS: Record<ProviderName, ProviderConfig> = {
     get apiKey() {
       return process.env.GROQ_API_KEY ?? '';
     },
-    defaultModel: 'llama-3.3-70b-versatile',
-    fallbackModel: 'llama-3.1-8b-instant',
+    // Groq retires models at short notice, so both can be changed without a release.
+    get defaultModel() {
+      return process.env.GROQ_MODEL || 'openai/gpt-oss-120b';
+    },
+    get fallbackModel() {
+      return process.env.GROQ_FAST_MODEL || 'openai/gpt-oss-20b';
+    },
     maxContextTokens: 32768,
     requestsPerMinute: 30,
     requestsPerDay: 14400,

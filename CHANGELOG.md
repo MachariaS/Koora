@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Fixed
+- AI features failed with "The agent could not finish" because Groq withdrew the Llama models Koora
+  used. They now use GPT-OSS, and `GROQ_MODEL` and `GROQ_FAST_MODEL` change the models without a
+  release. A request too large for the AI plan now says so.
+
 ### Security
 - The admin console now has its own authenticator check (O4): staff scan a QR code on their first
   visit and enter a six-digit code for each sign-in session after that. It comes with single-use
