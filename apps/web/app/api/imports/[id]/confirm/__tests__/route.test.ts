@@ -5,7 +5,7 @@ const { db, queue } = vi.hoisted(() => ({
   db: {
     user: { findUnique: vi.fn() },
     importRun: { findUnique: vi.fn(), update: vi.fn() },
-    fieldMapping: { findMany: vi.fn(), update: vi.fn() },
+    fieldMapping: { findMany: vi.fn(), update: vi.fn(), count: vi.fn() },
     $transaction: vi.fn(),
   },
   queue: { add: vi.fn() },
@@ -44,6 +44,8 @@ beforeEach(() => {
   vi.clearAllMocks();
   db.user.findUnique.mockResolvedValue({ id: 'u1', organisationId: 'org1', role: 'OWNER' });
   db.importRun.findUnique.mockResolvedValue({ id: 'run1', dataSourceId: 'ds1', dataSource: { organisationId: 'org1' } });
+  // Another column already holds the name, unless a test says otherwise.
+  db.fieldMapping.count.mockResolvedValue(1);
   db.fieldMapping.update.mockImplementation((args: unknown) => args);
   db.$transaction.mockImplementation(async (ops: unknown[]) => ops);
 });
@@ -96,6 +98,16 @@ describe('POST /api/imports/[id]/confirm', () => {
   it('allows skipping a sensitive column', async () => {
     db.fieldMapping.findMany.mockResolvedValue([row('m1', 'Medical Condition', { sensitiveCategory: 'health' })]);
     expect((await POST(post([{ fieldMappingId: 'm1', canonicalField: null }]), params)).status).toBe(200);
+  });
+
+  it('refuses a mapping with no column for the name', async () => {
+    db.fieldMapping.count.mockResolvedValue(0);
+    db.fieldMapping.findMany.mockResolvedValue([row('m1', 'Interview ID'), row('m2', 'Stage')]);
+    const res = await POST(post([{ fieldMappingId: 'm1', canonicalField: 'externalId' }, { fieldMappingId: 'm2', canonicalField: null }]), params);
+    expect(res.status).toBe(422);
+    expect(((await res.json()) as { error: string }).error).toContain('Full name');
+    expect(db.$transaction).not.toHaveBeenCalled();
+    expect(queue.add).not.toHaveBeenCalled();
   });
 
   it('refuses unknown fields, bad keys and clashing keys', async () => {

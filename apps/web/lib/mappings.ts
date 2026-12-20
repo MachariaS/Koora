@@ -76,6 +76,12 @@ export async function saveMappingChoices(dataSourceId: string, choices: Choice[]
     ];
   });
 
+  // Every row without a name is refused, so a mapping without one can never import anything.
+  const named = choices.some((c) => c.canonicalField === 'fullName' && byId.has(c.fieldMappingId));
+  if (!named && (await prisma.fieldMapping.count({ where: { dataSourceId, canonicalField: 'fullName', id: { notIn: [...byId.keys()] } } })) === 0) {
+    throw new MappingError('Map a column to Full name, which every person needs. If these rows are not people, read them as other data (a dataset) instead.');
+  }
+
   await prisma.$transaction(updates);
   return updates.length;
 }

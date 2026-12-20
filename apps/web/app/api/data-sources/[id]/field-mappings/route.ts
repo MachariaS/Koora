@@ -122,10 +122,10 @@ export async function POST(
     file = { fileName: meta.fileName, fileSize: meta.fileSize, fileKey: meta.fileKey, ext: meta.ext, remap: true };
   }
 
-  if (dataSource.kind === 'GOOGLE_SHEETS') {
+  if (dataSource.kind === 'GOOGLE_SHEETS' || dataSource.kind === 'AIRTABLE') {
     const sheet = await findSheetImport(dataSourceId);
     if (sheet && sheet.state !== 'people') {
-      return NextResponse.json({ error: 'This tab holds other data than people, so its columns are mapped on its import page.' }, { status: 409 });
+      return NextResponse.json({ error: 'This source holds other data than people, so its columns are mapped on its import page.' }, { status: 409 });
     }
   }
 

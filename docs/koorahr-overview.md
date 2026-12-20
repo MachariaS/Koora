@@ -81,9 +81,9 @@ Initial market: East Africa, starting with Kenya, then other English-speaking ma
 | Source | How it connects | Status |
 |---|---|---|
 | CSV / XLSX upload | File upload, up to 4 MB | ✅ Live |
-| Google Sheets | Google sign-in (read-only); paste the sheet link or ID; reads the first tab | ✅ Live (Google app verification pending, see §9) |
+| Google Sheets | Google sign-in (read-only); paste up to 10 sheet links, then choose tabs | ✅ Live (Google app verification pending, see §9) |
 | Greenhouse | Harvest API key | ✅ Live |
-| Airtable | Personal access token, then pick base and table | ✅ Live |
+| Airtable | Personal access token, pick a base, then choose tables | ✅ Live |
 | Lever | OAuth 2.0 | ⏳ "Coming soon" in the app |
 | BambooHR | Subdomain + API key | ⏳ "Coming soon" in the app |
 | Workday | RaaS API | ⏳ "Coming soon" in the app |

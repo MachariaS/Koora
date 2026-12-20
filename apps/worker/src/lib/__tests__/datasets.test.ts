@@ -114,5 +114,6 @@ describe('dataset drafts', () => {
     expect(looksLikePeople([s('email', 0.9)])).toBe(true);
     expect(looksLikePeople([s('email', 0.4)])).toBe(false);
     expect(looksLikePeople([s('department', 0.95)])).toBe(false);
+    expect(looksLikePeople([s('externalId', 0.95)])).toBe(false);
   });
 });

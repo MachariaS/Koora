@@ -20,7 +20,7 @@ const { requirePlatformUser, agent, db, clerk, sendInviteEmail, sendEmail, queue
     createSavedReply: vi.fn(),
     deleteSavedReply: vi.fn(),
   },
-  db: { user: { findUnique: vi.fn() }, fieldMapping: { count: vi.fn() } },
+  db: { user: { findUnique: vi.fn() }, fieldMapping: { count: vi.fn() }, importRun: { findFirst: vi.fn() } },
   clerk: { getSessionList: vi.fn(), revokeSession: vi.fn() },
   sendInviteEmail: vi.fn(),
   sendEmail: vi.fn(),
@@ -219,6 +219,13 @@ describe('console API routes (O5, O8)', () => {
     const res = await supportSync(req('POST'), ctx({ id: 'org1', sourceId: 's1' }));
     expect(await res.json()).toEqual({ jobId: 'job1', jobName: 'connector-sync' });
     expect(queue.add).toHaveBeenCalledWith('connector-sync', { dataSourceId: 's1' }, {});
+  });
+
+  it('syncs a table mapped to a dataset rather than looking for people columns', async () => {
+    agent.authoriseSupportSync.mockResolvedValue({ kind: 'AIRTABLE', name: 'Visits', organisationId: 'org1' });
+    db.importRun.findFirst.mockResolvedValue({ id: 'run1', status: 'COMPLETE', metadata: { sheet: true, datasetTarget: { datasetId: 'd1' } } });
+    const res = await supportSync(req('POST'), ctx({ id: 'org1', sourceId: 's1' }));
+    expect(await res.json()).toMatchObject({ jobName: 'connector-sync' });
   });
 
   it('emails a staff reply to whoever asked, and never emails an internal note', async () => {

@@ -64,6 +64,21 @@ describe.skipIf(!hasTestDatabase)('connectorSync', () => {
     expect(source).toMatchObject({ lastSyncError: 'Greenhouse API error 500', syncFailureCount: 1 });
   });
 
+  it('counts a sync that could not read anything as a failure', async () => {
+    const { ds, outcome } = await syncWith(async () => ({ rowsSynced: 0, rowsFailed: 0, errors: ['Failed to fetch records: Airtable API error 404: gone'] }));
+    await expect(outcome).rejects.toThrow('404');
+
+    const { source, runs } = await stateOf(ds.id);
+    expect(source).toMatchObject({ status: 'ERROR', lastSyncedAt: null, syncFailureCount: 1 });
+    expect(runs[0]).toMatchObject({ status: 'FAILED' });
+  });
+
+  it('does not mind an empty table', async () => {
+    const { ds, outcome } = await syncWith(async () => ({ rowsSynced: 0, rowsFailed: 0, errors: [] }));
+    await outcome;
+    expect((await stateOf(ds.id)).source.status).toBe('ACTIVE');
+  });
+
   it('does not count a failure that will be retried', async () => {
     const org = await createTestOrg(prisma, 'Sync retry');
     orgIds.push(org.id);

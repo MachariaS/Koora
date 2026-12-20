@@ -58,7 +58,7 @@ export default async function MapPage({
         <div className="rounded-2xl border border-red-900 bg-red-950/40 p-6 text-sm text-red-300">
           Column detection failed for <strong>{fileName}</strong>.{' '}
           {meta.sheet
-            ? 'Check that the tab still has column headers in row 1 and rows under them, then press Try again on the Data sources page.'
+            ? 'Check that it still has column headers and rows under them, then press Try again on the Data sources page.'
             : 'Please try uploading again.'}
         </div>
       </main>

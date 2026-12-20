@@ -356,6 +356,7 @@ settings a report stays approved and its page says it was not sent.
 ## Things to know
 
 - **AI models:** Groq retires models at short notice, and every AI feature then fails with a 404 in the logs (`model … does not exist`). Set `GROQ_MODEL` (default `openai/gpt-oss-120b`) and `GROQ_FAST_MODEL` (default `openai/gpt-oss-20b`) on web and worker to switch. Groq's free plan allows 8,000 tokens a minute and 100 requests a day per model, which is too small for the Agent: one request sends more than that. The Agent needs a paid Groq plan.
+- **Several Airtable tables (F3.2)** needs no migration, settings or jobs. Tokens need the `data.records:read` and `schema.bases:read` scopes. Deploy the worker before the web app: an older worker cannot read a table of other data.
 - **Several Google Sheets (F3.2)** needs no migration, settings or jobs, and no new Google permission. Deploy the worker before the web app: an older worker reads the first tab whatever was chosen, and cannot read a tab of other data.
 - **AI help with data (D3.4)** needs no migration, settings or jobs. Deploy the worker before the web app: an older worker would ignore the clean-up rules and links chosen on the mapping page.
 - **Ask to build or change a card (D3.1)** needs no migration, settings or jobs. The worker shares the changed packages, so deploy it along with the web app.

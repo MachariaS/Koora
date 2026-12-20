@@ -46,7 +46,7 @@ export async function GET() {
     },
   });
 
-  // Google Sheets tabs chosen as other data, newest import first.
+  // Spreadsheet tabs and Airtable tables chosen as other data, newest import first.
   const sheetRuns = await prisma.importRun.findMany({
     where: { dataSource: { organisationId: user.organisationId }, ...sheetRunWhere },
     orderBy: { createdAt: 'desc' },

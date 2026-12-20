@@ -4,7 +4,7 @@ type Cells = Record<string, string | number | boolean | null>;
 const sheet = vi.hoisted(() => ({ rows: [] as Record<string, string | number | boolean | null>[], raw: [] as boolean[] }));
 vi.mock('@koora/connectors', async () => ({
   ...(await vi.importActual<object>('@koora/connectors')),
-  readSheetRows: vi.fn(async (_source: unknown, raw: boolean) => {
+  readSourceRows: vi.fn(async (_source: unknown, raw: boolean) => {
     sheet.raw.push(raw);
     return { columns: Object.keys(sheet.rows[0] ?? {}), rows: structuredClone(sheet.rows) };
   }),
@@ -21,7 +21,7 @@ import { asJob } from './fixtures';
 
 const visits = (...rows: [string, string, number][]): Cells[] => rows.map(([Month, Clinic, Visits]) => ({ Month, Clinic, Visits }));
 
-describe.skipIf(!hasTestDatabase)('a Google Sheets tab of other data', { timeout: 20_000 }, () => {
+describe.skipIf(!hasTestDatabase).each(['GOOGLE_SHEETS', 'AIRTABLE'] as const)('a table of other data from %s', { timeout: 20_000 }, (kind) => {
   const orgIds: string[] = [];
   afterAll(async () => {
     for (const id of orgIds) await deleteTestOrg(prisma, id);
@@ -35,7 +35,7 @@ describe.skipIf(!hasTestDatabase)('a Google Sheets tab of other data', { timeout
   async function connect() {
     const org = await createTestOrg(prisma, 'Sheet dataset');
     orgIds.push(org.id);
-    const ds = await prisma.dataSource.create({ data: { organisationId: org.id, name: 'Visits', kind: 'GOOGLE_SHEETS' } });
+    const ds = await prisma.dataSource.create({ data: { organisationId: org.id, name: 'Visits', kind } });
     const run = await prisma.importRun.create({ data: { dataSourceId: ds.id, status: 'QUEUED', metadata: { fileName: 'Visits', sheet: true } } });
     await parseImportProcessor(asJob({ importRunId: run.id, organisationId: org.id }));
     const parsed = await prisma.importRun.findUniqueOrThrow({ where: { id: run.id } });
@@ -71,6 +71,17 @@ describe.skipIf(!hasTestDatabase)('a Google Sheets tab of other data', { timeout
     sheet.rows = visits(['2026-04', 'Karen', 7]);
     await connectorSyncProcessor(asJob({ dataSourceId: ds.id }));
     expect(await counts(dataset.id)).toEqual([1, 7]);
+  });
+
+  it('keeps the choice of other data for a table that has names and emails', async () => {
+    const org = await createTestOrg(prisma, 'Sheet choice');
+    orgIds.push(org.id);
+    sheet.rows = [{ 'Candidate ID': 'CAN-1', 'Full Name': 'Amina Otieno', Email: 'amina@example.com' }];
+    const ds = await prisma.dataSource.create({ data: { organisationId: org.id, name: 'Candidates', kind } });
+    const run = await prisma.importRun.create({ data: { dataSourceId: ds.id, status: 'QUEUED', metadata: { fileName: 'Candidates', sheet: true } } });
+    await parseImportProcessor(asJob({ importRunId: run.id, organisationId: org.id }));
+    const parsed = await prisma.importRun.findUniqueOrThrow({ where: { id: run.id } });
+    expect(parsed.metadata).toMatchObject({ suggestedTarget: 'dataset' });
   });
 
   it('does not double the rows when two syncs run at once', async () => {

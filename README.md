@@ -217,8 +217,8 @@ AI_PROVIDER=ollama pnpm test:ai
 |-----------|----------------|--------|
 | CSV / XLSX upload | File upload in the UI | ✅ Live |
 | Greenhouse | API key (user provides their own) | ✅ Live |
-| Google Sheets | OAuth 2.0, read-only; paste the sheet link or ID; reads the first tab | ✅ Live |
-| Airtable | Personal access token; pick base and table | ✅ Live |
+| Google Sheets | OAuth 2.0, read-only; paste up to 10 sheet links, then choose tabs | ✅ Live |
+| Airtable | Personal access token; pick a base, then choose tables | ✅ Live |
 | BambooHR | Subdomain + API key | Planned |
 | Lever | OAuth 2.0 | Planned |
 | Workday | RaaS API | Planned |

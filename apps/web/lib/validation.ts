@@ -39,16 +39,9 @@ export const airtableBasesSchema = z.object({
   apiKey: z.string().trim().min(1, 'Personal access token is required.'),
 });
 
-export const airtableTablesSchema = z.object({
-  apiKey: z.string().trim().min(1, 'Personal access token is required.'),
-  baseId: z.string().trim().min(1, 'baseId is required.'),
-});
-
 export const airtableConnectSchema = z.object({
   apiKey: z.string().trim().min(1, 'Personal access token is required.'),
   baseId: z.string().trim().min(1, 'baseId is required.'),
-  tableIdOrName: z.string().trim().min(1, 'tableIdOrName is required.'),
-  name: z.string().trim().optional(),
 });
 
 export const confirmMappingsSchema = z.object({
@@ -169,13 +162,13 @@ export const uploadCompleteSchema = z.object({
   fileName: importFileName,
 });
 
-/** Tabs of a connected spreadsheet to read, each as people or as other data. */
+/** Tabs of a connected spreadsheet, or tables of an Airtable base, to read, each as people or as other data. */
 export const sheetTabsSchema = z.object({
   tabs: z
-    .array(z.object({ sheetId: z.number().int().nonnegative(), as: z.enum(['people', 'dataset']) }))
-    .min(1, 'Choose at least one tab.')
-    .max(20, 'Choose up to 20 tabs at a time.')
-    .refine((tabs) => new Set(tabs.map((t) => t.sheetId)).size === tabs.length, 'A tab was chosen twice.'),
+    .array(z.object({ sheetId: z.union([z.number().int().nonnegative(), z.string().min(1).max(100)]), as: z.enum(['people', 'dataset']) }))
+    .min(1, 'Choose at least one to read.')
+    .max(20, 'Choose up to 20 at a time.')
+    .refine((tabs) => new Set(tabs.map((t) => t.sheetId)).size === tabs.length, 'One was chosen twice.'),
 });
 
 export async function parseBody<T extends z.ZodTypeAny>(

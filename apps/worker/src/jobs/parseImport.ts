@@ -3,7 +3,7 @@ import Papa from 'papaparse';
 import * as XLSX from 'xlsx';
 import { suggestFileLinks } from '@koora/analytics';
 import { MAX_DATASET_IMPORT_ROWS, prisma, type DatasetDraft } from '@koora/db';
-import { readSheetRows } from '@koora/connectors';
+import { readSourceRows } from '@koora/connectors';
 import { readImportFile } from '@koora/storage';
 import { saveFieldMappings, suggestFieldMappings } from '../lib/mappingSuggestions.js';
 import { draftDataset, looksLikePeople, suggestDataset } from '../lib/datasetSuggestions.js';
@@ -12,7 +12,7 @@ import { draftDataset, looksLikePeople, suggestDataset } from '../lib/datasetSug
 
 export interface ParseImportJobData {
   importRunId: string;
-  /** The uploaded file. Missing when the import reads a Google Sheets tab. */
+  /** The uploaded file. Missing when the import reads a spreadsheet tab or Airtable table. */
   fileKey?: string;
   organisationId: string;
 }
@@ -58,10 +58,10 @@ function parseXlsx(data: Buffer): ParsedFile {
   return { columns, sampleRows, totalRows: rows.length, rows: rows.slice(0, MAX_DATASET_IMPORT_ROWS) };
 }
 
-/** A Google Sheets tab chosen as "other data", read with the source's own sign-in. */
+/** A spreadsheet tab or Airtable table chosen as "other data", read with the source's own sign-in. */
 async function parseSheet(dataSourceId: string): Promise<ParsedFile> {
   const dataSource = await prisma.dataSource.findUniqueOrThrow({ where: { id: dataSourceId } });
-  const { columns, rows } = await readSheetRows(dataSource, true);
+  const { columns, rows } = await readSourceRows(dataSource, true);
   return { columns, sampleRows: rows.slice(0, 5), totalRows: rows.length, rows: rows.slice(0, MAX_DATASET_IMPORT_ROWS) };
 }
 
@@ -85,7 +85,7 @@ export async function parseImportProcessor(job: Job<ParseImportJobData>): Promis
   let parsed: ParsedFile;
   if (meta.sheet) {
     parsed = await parseSheet(importRun.dataSourceId);
-    if (parsed.totalRows === 0) throw new Error('This tab has no rows under its column headers');
+    if (parsed.totalRows === 0) throw new Error('There are no rows to read under the column headers');
   } else {
     if (!fileKey) throw new Error('No fileKey for this import');
     const data = await readImportFile(fileKey);
@@ -116,8 +116,9 @@ export async function parseImportProcessor(job: Job<ParseImportJobData>): Promis
   await saveFieldMappings(dataSourceId, suggestions);
 
   // People data, or a custom dataset (F3.2)? The AI is asked to name a
-  // dataset only when the file does not look like people.
-  const people = looksLikePeople(suggestions);
+  // dataset only when the file does not look like people. A tab or table gets
+  // here because someone chose "other data", so that choice stands.
+  const people = !meta.sheet && looksLikePeople(suggestions);
   const fileName = meta.fileName ?? fileKey ?? 'Data';
   const datasetDraft = people
     ? draftDataset(fileName, columns, rows)

@@ -3,8 +3,8 @@
 // added in one transaction, each tagged with its data source and import run,
 // so a failed import adds nothing and every row can be traced to its file.
 //
-// A Google Sheets tab is read again on every sync, so its rows replace the ones
-// it brought before. A sheet that is empty or has lost a column changes nothing.
+// A spreadsheet tab or Airtable table is read again on every sync, so its rows replace the ones
+// it brought before. One that is empty or has lost a column changes nothing.
 
 import { createDatasetLink, DatasetLinkError } from '@koora/analytics';
 import {
@@ -47,13 +47,13 @@ export async function processDatasetImport(params: {
   const dataset = await prisma.dataset.findFirst({ where: { id: target.datasetId, organisationId } });
   if (!dataset) return fail('The dataset for this import no longer exists.');
   if (rows.length > MAX_DATASET_IMPORT_ROWS) {
-    return fail(`This ${replace ? 'sheet' : 'file'} has ${rows.length.toLocaleString()} rows; a dataset import takes up to ${MAX_DATASET_IMPORT_ROWS.toLocaleString()}.`);
+    return fail(`This ${replace ? 'source' : 'file'} has ${rows.length.toLocaleString()} rows; a dataset import takes up to ${MAX_DATASET_IMPORT_ROWS.toLocaleString()}.`);
   }
 
   if (replace) {
-    if (rows.length === 0) return fail('The sheet has no rows. The rows already in Koora were kept.');
+    if (rows.length === 0) return fail('This source has no rows. The rows already in Koora were kept.');
     const gone = target.columns.find((c) => !(c.sourceField in rows[0]!));
-    if (gone) return fail(`The sheet no longer has a column called "${gone.sourceField}". The rows already in Koora were kept.`);
+    if (gone) return fail(`This source no longer has a column called "${gone.sourceField}". The rows already in Koora were kept.`);
   }
 
   const columns = await ensureFieldDefinitions(prisma, {
@@ -93,7 +93,7 @@ export async function processDatasetImport(params: {
     data.push({ organisationId, datasetId: dataset.id, dataSourceId, importRunId, attributes });
   });
 
-  if (replace && data.length === 0) return fail('The chosen columns are empty in the sheet. The rows already in Koora were kept.');
+  if (replace && data.length === 0) return fail('The chosen columns are empty in this source. The rows already in Koora were kept.');
 
   await prisma.$transaction([
     ...(replace

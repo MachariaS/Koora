@@ -23,19 +23,20 @@ export async function POST(request: NextRequest) {
 
   const parsed = await parseBody(request, airtableConnectSchema);
   if ('error' in parsed) return parsed.error;
-  const { apiKey, baseId, tableIdOrName, name } = parsed.data;
+  const { apiKey, baseId } = parsed.data;
 
-  const result = await airtableConnector.connect({ apiKey, baseId, tableIdOrName });
+  const result = await airtableConnector.connect({ apiKey, baseId });
   if (!result.success) {
-    return NextResponse.json({ error: result.error ?? 'Invalid token, base, or table.' }, { status: 400 });
+    return NextResponse.json({ error: result.error ?? 'Invalid token or base.' }, { status: 400 });
   }
 
+  // Its tables are chosen next, which names it and starts reading.
   const dataSource = await prisma.dataSource.create({
     data: {
       organisationId: user.organisationId,
-      name: name || 'Airtable',
+      name: 'Airtable',
       kind: 'AIRTABLE',
-      status: 'ACTIVE',
+      status: 'PENDING',
       credentials: encryptCredentials(result.credentials, user.organisationId),
     },
   });

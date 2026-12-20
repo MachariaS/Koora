@@ -2,8 +2,16 @@
 
 import { useEffect, useState } from 'react';
 
+export type TableKind = 'GOOGLE_SHEETS' | 'AIRTABLE';
+
+const WORDS = {
+  GOOGLE_SHEETS: { one: 'tab', file: 'spreadsheet', hint: 'Column headers must be in row 1.', empty: 'This spreadsheet has no tabs with cells.', noHeaders: 'No column headers in row 1' },
+  AIRTABLE: { one: 'table', file: 'base', hint: 'You can choose more later without the token.', empty: 'This base has no tables.', noHeaders: 'No fields' },
+};
+
 interface Tab {
-  sheetId: number;
+  /** Google's number for a tab, or Airtable's ID for a table. */
+  sheetId: number | string;
   title: string;
   headers: string[];
   /** The headers look like a list of people. */
@@ -20,6 +28,7 @@ export interface SheetTabsChosen {
 }
 
 interface Props {
+  kind: TableKind;
   dataSourceId: string;
   /** "2 of 3", when several spreadsheets were connected together. */
   position?: string;
@@ -27,11 +36,12 @@ interface Props {
   onChosen: (chosen: SheetTabsChosen) => void;
 }
 
-/** Picks which tabs of a connected spreadsheet to read, each as people or as other data. */
-export function SheetTabsModal({ dataSourceId, position, onClose, onChosen }: Props) {
+/** Picks which tabs of a connected spreadsheet, or tables of an Airtable base, to read, each as people or as other data. */
+export function SheetTabsModal({ kind, dataSourceId, position, onClose, onChosen }: Props) {
+  const words = WORDS[kind];
   const [title, setTitle] = useState<string | null>(null);
   const [tabs, setTabs] = useState<Tab[]>([]);
-  const [chosen, setChosen] = useState<Record<number, ReadAs>>({});
+  const [chosen, setChosen] = useState<Record<string, ReadAs>>({});
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -43,14 +53,14 @@ export function SheetTabsModal({ dataSourceId, position, onClose, onChosen }: Pr
         const body = (await res.json()) as { title?: string; tabs?: Tab[]; error?: string };
         if (!live) return;
         if (!res.ok || !body.tabs) {
-          setError(body.error ?? 'Could not read this spreadsheet.');
+          setError(body.error ?? `Could not read this ${words.file}.`);
           return;
         }
-        setTitle(body.title ?? 'Spreadsheet');
+        setTitle(body.title ?? words.file);
         setTabs(body.tabs);
-        // A spreadsheet with one tab to read needs no choosing.
+        // A file with one tab or table to read needs no choosing.
         const free = body.tabs.filter((t) => !t.usedBy && t.headers.length > 0);
-        if (free.length === 1) setChosen({ [free[0]!.sheetId]: free[0]!.people ? 'people' : 'dataset' });
+        if (free.length === 1) setChosen({ [free[0]!.sheetId]: (free[0]!.people ? 'people' : 'dataset') satisfies ReadAs } as Record<string, ReadAs>);
       } catch {
         if (live) setError('Network error.');
       }
@@ -58,7 +68,7 @@ export function SheetTabsModal({ dataSourceId, position, onClose, onChosen }: Pr
     return () => {
       live = false;
     };
-  }, [dataSourceId]);
+  }, [dataSourceId, words]);
 
   function toggle(tab: Tab) {
     setChosen((c) => {
@@ -82,7 +92,7 @@ export function SheetTabsModal({ dataSourceId, position, onClose, onChosen }: Pr
       });
       const body = (await res.json()) as Partial<SheetTabsChosen> & { error?: string };
       if (!res.ok) {
-        setError(body.error ?? 'Could not connect these tabs.');
+        setError(body.error ?? `Could not connect these ${words.one}s.`);
         return;
       }
       onChosen({ people: body.people ?? [], datasets: body.datasets ?? [] });
@@ -103,20 +113,20 @@ export function SheetTabsModal({ dataSourceId, position, onClose, onChosen }: Pr
         onClick={(e) => e.stopPropagation()}
       >
         <h2 id="sheet-tabs-title" className="text-base font-semibold text-white">
-          Choose tabs to read
+          Choose {words.one}s to read
           {position && <span className="ml-2 text-xs font-normal text-neutral-500">Spreadsheet {position}</span>}
         </h2>
         <p className="mt-1 text-sm text-neutral-400">
           {title && <strong className="font-medium text-neutral-200">{title}. </strong>}
-          Each tab becomes its own data source. Column headers must be in row 1.
+          Each {words.one} becomes its own data source. {words.hint}
         </p>
 
         <div className="mt-4 min-h-0 flex-1 space-y-2 overflow-y-auto">
-          {!title && !error && <p className="py-6 text-center text-sm text-neutral-500">Reading the tabs…</p>}
-          {title && tabs.length === 0 && <p className="text-sm text-neutral-500">This spreadsheet has no tabs with cells.</p>}
+          {!title && !error && <p className="py-6 text-center text-sm text-neutral-500">Reading the {words.one}s…</p>}
+          {title && tabs.length === 0 && <p className="text-sm text-neutral-500">{words.empty}</p>}
           {tabs.map((tab) => {
             const picked = tab.sheetId in chosen;
-            const unavailable = tab.usedBy ? `Already connected as ${tab.usedBy}` : tab.headers.length === 0 ? 'No column headers in row 1' : null;
+            const unavailable = tab.usedBy ? `Already connected as ${tab.usedBy}` : tab.headers.length === 0 ? words.noHeaders : null;
             return (
               <div
                 key={tab.sheetId}
@@ -156,7 +166,7 @@ export function SheetTabsModal({ dataSourceId, position, onClose, onChosen }: Pr
           <p className="mt-3 text-xs text-neutral-500">
             People means one row per employee. Choose Other data for anything else, such as visits, targets or costs.
             {picks.filter((t) => chosen[t.sheetId] === 'people').length > 1 &&
-              ' Someone listed on two People tabs is counted twice.'}
+              ` Someone listed on two People ${words.one}s is counted twice.`}
           </p>
         )}
         {error && <p className="mt-3 text-sm text-red-400">{error}</p>}
@@ -169,7 +179,7 @@ export function SheetTabsModal({ dataSourceId, position, onClose, onChosen }: Pr
             disabled={picks.length === 0 || saving}
             className="flex-1 rounded-lg bg-teal-600 py-2 text-sm font-semibold text-white hover:bg-teal-500 disabled:opacity-50"
           >
-            {saving ? 'Connecting…' : picks.length > 1 ? `Read ${picks.length} tabs` : 'Read tab'}
+            {saving ? 'Connecting…' : picks.length > 1 ? `Read ${picks.length} ${words.one}s` : `Read ${words.one}`}
           </button>
         </div>
       </div>

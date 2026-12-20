@@ -14,7 +14,7 @@ import {
   valueMeaningsFor,
 } from '@koora/db';
 import { Prisma } from '@prisma/client';
-import { readSheetRows } from '@koora/connectors';
+import { readSourceRows } from '@koora/connectors';
 import { readImportFile } from '@koora/storage';
 import type { DatasetTarget } from '@koora/db';
 import { processDatasetImport } from './processDatasetImport.js';
@@ -135,10 +135,10 @@ export async function processImportProcessor(job: Job<ProcessImportJobData>): Pr
   const { dataSource } = importRun;
   const organisationId = dataSource.organisation.id;
 
-  /** The rows of the uploaded file, or of the Google Sheets tab this import reads. */
+  /** The rows of the uploaded file, or of the tab or table this import reads. */
   const readRows = async (): Promise<RawRow[]> => {
-    // People are read as the sheet shows them, as a sync reads them; datasets need plain numbers.
-    if (meta.sheet) return (await readSheetRows(dataSource, Boolean(meta.datasetTarget))).rows;
+    // People are read as the source shows them, as a sync reads them; datasets need plain numbers.
+    if (meta.sheet) return (await readSourceRows(dataSource, Boolean(meta.datasetTarget))).rows;
     if (!meta.fileKey) throw new Error('No fileKey in ImportRun metadata');
     const file = await readImportFile(meta.fileKey);
     const xlsx = meta.ext === 'xlsx' || meta.fileKey.endsWith('.xlsx');

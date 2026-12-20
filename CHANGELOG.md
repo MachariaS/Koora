@@ -7,6 +7,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ## [Unreleased]
 
 ### Fixed
+- A Google Sheets tab chosen as other data could open its import page set to people, and then fail on
+  every row. The choice now stands, an ID column alone no longer suggests people, and a people
+  mapping without a name column is refused with an explanation.
+- A connector sync that read nothing because of an error was shown as successful. It now retries
+  and reports the error. Syncing a dataset source from the admin console works too.
+- Airtable linked records are read as names instead of record IDs, and empty columns are kept.
 - AI features failed with "The agent could not finish" because Groq withdrew the Llama models Koora
   used. They now use GPT-OSS, and `GROQ_MODEL` and `GROQ_FAST_MODEL` change the models without a
   release. A request too large for the AI plan now says so.
@@ -41,6 +47,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Privacy policy: Gemini row and AI section updated to describe the redaction.
 
 ### Added
+- Several Airtable tables (F3.2): connect a base once, then choose which of its tables to read and
+  whether each holds people or other data. Choose more later without the token.
 - Several Google Sheets (F3.2): paste up to 10 spreadsheet links and connect them with one Google
   sign-in, then choose which tabs of each to read. Each tab becomes its own data source, read as
   people or as other data such as visits or costs. Other data fills a dataset, and each sync

@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { MappingModal, type MappingSaved } from '@/components/data-sources/MappingModal';
-import { SheetTabsModal, type SheetTabsChosen } from '@/components/data-sources/SheetTabsModal';
+import { SheetTabsModal, type SheetTabsChosen, type TableKind } from '@/components/data-sources/SheetTabsModal';
 import type { SheetImport } from '@/lib/sheetSources';
 import { readSpreadsheetLinks } from '@/lib/spreadsheetLinks';
 
@@ -410,19 +410,11 @@ interface AirtableBaseOption {
   name: string;
 }
 
-interface AirtableTableOption {
-  id: string;
-  name: string;
-}
-
-function AirtableModal({ onClose, onSuccess }: { onClose: () => void; onSuccess: () => void }) {
-  const [step, setStep] = useState<'token' | 'base' | 'table'>('token');
+function AirtableModal({ onClose, onConnected }: { onClose: () => void; onConnected: (dataSourceId: string) => void }) {
+  const [step, setStep] = useState<'token' | 'base'>('token');
   const [apiKey, setApiKey] = useState('');
-  const [name, setName] = useState('');
   const [bases, setBases] = useState<AirtableBaseOption[]>([]);
   const [baseId, setBaseId] = useState('');
-  const [tables, setTables] = useState<AirtableTableOption[]>([]);
-  const [tableIdOrName, setTableIdOrName] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -448,45 +440,18 @@ function AirtableModal({ onClose, onSuccess }: { onClose: () => void; onSuccess:
     }
   }
 
-  async function loadTables() {
-    if (!baseId) return;
-    setLoading(true); setError(null);
-    try {
-      const res = await fetch('/api/connectors/airtable/tables', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ apiKey: apiKey.trim(), baseId }),
-      });
-      const body = (await res.json()) as { tables?: AirtableTableOption[]; error?: string };
-      if (!res.ok || !body.tables) { setError(body.error ?? 'Could not list tables.'); return; }
-      if (body.tables.length === 0) { setError('No tables found in this base.'); return; }
-      setTables(body.tables);
-      setTableIdOrName(body.tables[0]!.id);
-      setStep('table');
-    } catch {
-      setError('Network error.');
-    } finally {
-      setLoading(false);
-    }
-  }
-
   async function connect() {
-    if (!tableIdOrName) return;
+    if (!baseId) return;
     setLoading(true); setError(null);
     try {
       const res = await fetch('/api/connectors/airtable/connect', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          apiKey: apiKey.trim(),
-          baseId,
-          tableIdOrName,
-          name: name.trim() || tables.find((t) => t.id === tableIdOrName)?.name || 'Airtable',
-        }),
+        body: JSON.stringify({ apiKey: apiKey.trim(), baseId }),
       });
-      const body = (await res.json()) as { error?: string };
-      if (!res.ok) { setError(body.error ?? 'Connection failed.'); return; }
-      onSuccess();
+      const body = (await res.json()) as { dataSourceId?: string; error?: string };
+      if (!res.ok || !body.dataSourceId) { setError(body.error ?? 'Connection failed.'); return; }
+      onConnected(body.dataSourceId);
     } catch {
       setError('Network error.');
     } finally {
@@ -509,11 +474,6 @@ function AirtableModal({ onClose, onSuccess }: { onClose: () => void; onSuccess:
             <span className="font-mono text-neutral-300">schema.bases:read</span> scopes.
           </p>
           <label className="block space-y-1.5">
-            <span className="text-xs font-medium text-neutral-400">Source name (optional)</span>
-            <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Airtable — Employee Roster"
-              className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-2 text-sm text-white placeholder-neutral-600 focus:border-teal-500 focus:outline-none" />
-          </label>
-          <label className="mt-3 block space-y-1.5">
             <span className="text-xs font-medium text-neutral-400">Personal access token *</span>
             <input value={apiKey} onChange={(e) => setApiKey(e.target.value)} type="password" placeholder="pat••••••••••••••••"
               className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-2 text-sm text-white placeholder-neutral-600 focus:border-teal-500 focus:outline-none" />
@@ -523,7 +483,7 @@ function AirtableModal({ onClose, onSuccess }: { onClose: () => void; onSuccess:
 
       {step === 'base' && (
         <>
-          <p className="mb-4 text-sm text-neutral-400">Select the base that holds your employee data.</p>
+          <p className="mb-4 text-sm text-neutral-400">Select a base. You choose which of its tables to read next.</p>
           <label className="block space-y-1.5">
             <span className="text-xs font-medium text-neutral-400">Base *</span>
             <select value={baseId} onChange={(e) => setBaseId(e.target.value)}
@@ -534,28 +494,11 @@ function AirtableModal({ onClose, onSuccess }: { onClose: () => void; onSuccess:
         </>
       )}
 
-      {step === 'table' && (
-        <>
-          <p className="mb-4 text-sm text-neutral-400">Select the table to sync as employee records.</p>
-          <label className="block space-y-1.5">
-            <span className="text-xs font-medium text-neutral-400">Table *</span>
-            <select value={tableIdOrName} onChange={(e) => setTableIdOrName(e.target.value)}
-              className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-2 text-sm text-white focus:border-teal-500 focus:outline-none">
-              {tables.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
-            </select>
-          </label>
-        </>
-      )}
-
       {error && <p className="mt-2 text-sm text-red-400">{error}</p>}
 
       <div className="mt-5 flex gap-2">
         <button
-          onClick={() => {
-            if (step === 'token') onClose();
-            else if (step === 'base') setStep('token');
-            else setStep('base');
-          }}
+          onClick={() => (step === 'token' ? onClose() : setStep('token'))}
           className="flex-1 rounded-lg border border-neutral-700 py-2 text-sm text-neutral-400 hover:text-neutral-200"
         >
           {step === 'token' ? 'Cancel' : 'Back'}
@@ -566,13 +509,8 @@ function AirtableModal({ onClose, onSuccess }: { onClose: () => void; onSuccess:
           </button>
         )}
         {step === 'base' && (
-          <button onClick={loadTables} disabled={loading} className="flex-1 rounded-lg bg-teal-600 py-2 text-sm font-semibold text-white hover:bg-teal-500 disabled:opacity-50">
-            {loading ? 'Loading…' : 'Continue'}
-          </button>
-        )}
-        {step === 'table' && (
           <button onClick={connect} disabled={loading} className="flex-1 rounded-lg bg-teal-600 py-2 text-sm font-semibold text-white hover:bg-teal-500 disabled:opacity-50">
-            {loading ? 'Connecting…' : 'Connect'}
+            {loading ? 'Connecting…' : 'Choose tables'}
           </button>
         )}
       </div>
@@ -824,8 +762,8 @@ export default function DataSourcesPage() {
   const [mappingUndo, setMappingUndo] = useState<{ dataSourceId: string; name: string; previous: MappingSaved['previous'] } | null>(null);
   const [undoing, setUndoing] = useState(false);
   const autoOpenedRef = useRef<Set<string>>(new Set());
-  // Spreadsheets whose tabs are still to be chosen, and what was chosen on the ones before.
-  const [choosing, setChoosing] = useState<{ ids: string[]; total: number; chosen: SheetTabsChosen } | null>(null);
+  // Spreadsheets (or an Airtable base) whose tabs are still to be chosen, and what was chosen on the ones before.
+  const [choosing, setChoosing] = useState<{ kind: TableKind; ids: string[]; total: number; chosen: SheetTabsChosen } | null>(null);
   // Connectors matching the systems named in the sign-up wizard (O1).
   const suggested = new Set((searchParams.get('suggested') ?? '').split(',').filter(Boolean));
   const welcome = searchParams.get('welcome') === '1';
@@ -859,7 +797,7 @@ export default function DataSourcesPage() {
         // Only sources in this organisation's own list; anything else in the link is ignored.
         const asked = (searchParams.get('choose') ?? '').split(',');
         const ids = data.filter((s) => s.kind === 'GOOGLE_SHEETS' && asked.includes(s.id)).map((s) => s.id);
-        if (ids.length > 0) setChoosing({ ids, total: ids.length, chosen: { people: [], datasets: [] } });
+        if (ids.length > 0) setChoosing({ kind: 'GOOGLE_SHEETS', ids, total: ids.length, chosen: { people: [], datasets: [] } });
         // So a reload does not ask again.
         router.replace('/data-sources');
       }
@@ -944,7 +882,11 @@ export default function DataSourcesPage() {
     autoOpenedRef.current.clear();
     setPollingIds((prev) => new Set([...prev, ...all.people]));
     void fetchSources();
-    flashToast(total === 1 ? 'Detecting columns…' : `${total} tabs connected. Map the columns of each one below.`);
+    flashToast(total === 1 ? 'Detecting columns…' : `${total} sources connected. Map the columns of each one below.`);
+  }
+
+  function chooseTables(kind: TableKind, id: string) {
+    setChoosing({ kind, ids: [id], total: 1, chosen: { people: [], datasets: [] } });
   }
 
   function openDisconnect(source: DataSourceRow) {
@@ -1020,7 +962,16 @@ export default function DataSourcesPage() {
       {modal === 'GREENHOUSE' && <GreenhouseModal onClose={closeModal} onSuccess={afterConnect} />}
       {modal === 'BAMBOOHR' && <BambooHRModal onClose={closeModal} onSuccess={afterConnect} />}
       {modal === 'GOOGLE_SHEETS' && <GoogleSheetsModal onClose={closeModal} />}
-      {modal === 'AIRTABLE' && <AirtableModal onClose={closeModal} onSuccess={afterConnect} />}
+      {modal === 'AIRTABLE' && (
+        <AirtableModal
+          onClose={closeModal}
+          onConnected={(id) => {
+            closeModal();
+            void fetchSources();
+            chooseTables('AIRTABLE', id);
+          }}
+        />
+      )}
       {modal === 'disconnect' && disconnectTarget && (
         <DisconnectModal source={disconnectTarget} onClose={closeModal} onConfirm={afterDisconnect} />
       )}
@@ -1034,6 +985,7 @@ export default function DataSourcesPage() {
       {choosing && (
         <SheetTabsModal
           key={choosing.ids[0]}
+          kind={choosing.kind}
           dataSourceId={choosing.ids[0]!}
           position={choosing.total > 1 ? `${choosing.total - choosing.ids.length + 1} of ${choosing.total}` : undefined}
           onClose={() => tabsDone()}
@@ -1108,6 +1060,10 @@ export default function DataSourcesPage() {
             src.fieldMappings.some((fm) => fm.confirmedByUser) &&
             sheet !== 'dataset';
 
+          // An Airtable base connected without choosing its tables has nothing to sync yet.
+          const noTable =
+            src.kind === 'AIRTABLE' && src.status === 'PENDING' && !src.lastSyncedAt && !sheet && src.fieldMappings.length === 0;
+
           return (
             <div
               key={src.id}
@@ -1159,7 +1115,7 @@ export default function DataSourcesPage() {
                     Map columns →
                   </a>
                 )}
-                {!detecting && !needsMapping && !pendingSheet && ['GREENHOUSE', 'BAMBOOHR', 'GOOGLE_SHEETS', 'AIRTABLE'].includes(src.kind) && (
+                {!detecting && !needsMapping && !pendingSheet && !noTable && ['GREENHOUSE', 'BAMBOOHR', 'GOOGLE_SHEETS', 'AIRTABLE'].includes(src.kind) && (
                   <button
                     onClick={() => triggerSync(src.id)}
                     disabled={syncing.has(src.id)}
@@ -1178,12 +1134,16 @@ export default function DataSourcesPage() {
                     {src.fileExpired ? 'File expired' : 'Edit mapping'}
                   </button>
                 )}
-                {src.kind === 'GOOGLE_SHEETS' && !detecting && (
+                {(src.kind === 'GOOGLE_SHEETS' || src.kind === 'AIRTABLE') && !detecting && (
                   <button
-                    onClick={() => setChoosing({ ids: [src.id], total: 1, chosen: { people: [], datasets: [] } })}
-                    className="rounded-lg border border-neutral-800 px-3 py-1.5 text-xs font-medium text-neutral-400 transition hover:border-neutral-600 hover:text-neutral-200"
+                    onClick={() => chooseTables(src.kind as TableKind, src.id)}
+                    className={
+                      noTable
+                        ? 'rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-1.5 text-xs font-medium text-amber-400 transition hover:bg-amber-500/20'
+                        : 'rounded-lg border border-neutral-800 px-3 py-1.5 text-xs font-medium text-neutral-400 transition hover:border-neutral-600 hover:text-neutral-200'
+                    }
                   >
-                    Choose tabs
+                    {src.kind === 'AIRTABLE' ? 'Choose tables' : 'Choose tabs'}
                   </button>
                 )}
                 <button
@@ -1208,7 +1168,7 @@ export default function DataSourcesPage() {
                   Delete
                 </button>
               </div>
-              {['GREENHOUSE', 'BAMBOOHR', 'GOOGLE_SHEETS', 'AIRTABLE'].includes(src.kind) && !detecting && !needsMapping && !pendingSheet && sheet !== 'failed' && (
+              {['GREENHOUSE', 'BAMBOOHR', 'GOOGLE_SHEETS', 'AIRTABLE'].includes(src.kind) && !detecting && !needsMapping && !pendingSheet && !noTable && sheet !== 'failed' && (
                 <SyncSchedule
                   source={src}
                   onSaved={(update) =>

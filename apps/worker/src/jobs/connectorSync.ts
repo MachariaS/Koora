@@ -1,6 +1,6 @@
 import type { Job } from 'bullmq';
 import { prisma, recordActivation, type DatasetTarget } from '@koora/db';
-import { readSheetRows } from '@koora/connectors';
+import { isTableKind, readSourceRows } from '@koora/connectors';
 import { resolveConnector } from '../lib/resolveConnector.js';
 import { recordSyncFailure, recordSyncSuccess } from '../lib/syncAlerts.js';
 import { processDatasetImport } from './processDatasetImport.js';
@@ -16,7 +16,7 @@ function isFinalAttempt(job: Job): boolean {
   return (job.attemptsMade ?? 0) + 1 >= (job.opts?.attempts ?? 1);
 }
 
-/** The dataset a Google Sheets tab was mapped to, when it holds other data than people. */
+/** The dataset a spreadsheet tab or Airtable table was mapped to, when it holds other data than people. */
 async function sheetDatasetTarget(dataSourceId: string): Promise<DatasetTarget | null> {
   const run = await prisma.importRun.findFirst({
     where: { dataSourceId, metadata: { path: ['sheet'], equals: true } },
@@ -54,9 +54,9 @@ export async function connectorSyncProcessor(
   });
 
   try {
-    const target = dataSource.kind === 'GOOGLE_SHEETS' ? await sheetDatasetTarget(dataSourceId) : null;
+    const target = isTableKind(dataSource.kind) ? await sheetDatasetTarget(dataSourceId) : null;
     if (target) {
-      const { rows } = await readSheetRows(dataSource, true);
+      const { rows } = await readSourceRows(dataSource, true);
       const { error } = await processDatasetImport({
         importRunId: importRun.id,
         organisationId: dataSource.organisationId,
@@ -66,7 +66,7 @@ export async function connectorSyncProcessor(
         rows,
         replace: true,
       });
-      // Reading the same sheet again would fail the same way, so this is final.
+      // Reading the same rows again would fail the same way, so this is final.
       if (error) await recordSyncFailure(dataSourceId, error);
       else await recordSyncSuccess(dataSourceId);
       return;
@@ -78,6 +78,12 @@ export async function connectorSyncProcessor(
       result.errors.length > 0 &&
       result.rowsSynced === 0 &&
       result.errors[0]?.includes('No confirmed column mappings');
+
+    // Nothing was read at all: a deleted table, a refused sign-in, a service that is down.
+    // Thrown, so it is tried again and reported like any other failure.
+    if (!hasCriticalError && result.errors.length > 0 && result.rowsSynced + result.rowsFailed === 0) {
+      throw new Error(result.errors[0]);
+    }
 
     await prisma.importRun.update({
       where: { id: importRun.id },

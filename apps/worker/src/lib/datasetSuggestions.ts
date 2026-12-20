@@ -1,6 +1,7 @@
 // What a file becomes on import (F3.2): people records, or a custom dataset.
 //
-// A file with a confident name, email or employee ID column is people data.
+// A file with a confident name or email column is people data. An ID is not
+// enough: interviews, leave and pay all carry one.
 // Anything else is proposed as a dataset: a name, a type for each column, a
 // time column and its grain. The proposal starts from rules and the AI
 // refines it; the AI never sees health, religion or biometric columns, and
@@ -29,7 +30,7 @@ import {
 import { adviseDataset } from './ai/datasetAdvisor.js';
 import type { ColumnSuggestion } from './mappingSuggestions.js';
 
-const IDENTITY_FIELDS = new Set(['fullName', 'email', 'externalId']);
+const IDENTITY_FIELDS = new Set(['fullName', 'email']);
 /** A period cell, including an xlsx day serial. */
 export function readPeriod(raw: unknown): Date | null {
   if (typeof raw === 'number' || (typeof raw === 'string' && /^\d{5}(\.\d+)?$/.test(raw.trim()))) {
@@ -41,7 +42,7 @@ export function readPeriod(raw: unknown): Date | null {
 
 const TIME_NAMES = /^(date|month|period|week|day|year|quarter|time|timestamp)$|(^|[_\s])(date|month|period|week|quarter)$/i;
 
-/** True when the mapping found a confident name, email or employee ID column. */
+/** True when the mapping found a confident name or email column. */
 export function looksLikePeople(suggestions: ColumnSuggestion[]): boolean {
   return suggestions.some((s) => IDENTITY_FIELDS.has(s.canonicalField) && s.confidence >= 0.7);
 }
