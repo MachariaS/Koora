@@ -25,6 +25,7 @@ vi.mock('@koora/connectors', () => ({
   },
   encryptCredentials: (c: object, org: string) => ({ ...c, org }),
   isTableKind: (kind: string) => kind === 'GOOGLE_SHEETS' || kind === 'AIRTABLE',
+  isRowSourceKind: (kind: string) => kind === 'GOOGLE_SHEETS' || kind === 'AIRTABLE' || kind === 'REST_API',
   listSourceTables: list,
 }));
 vi.mock('@/lib/queues', () => ({ getImportQueue: () => ({ add }), IMPORT_JOB_OPTIONS: {} }));
