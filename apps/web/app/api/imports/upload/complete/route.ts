@@ -4,6 +4,7 @@ import { importFileSize, isOrganisationUploadKey, maxImportBytes } from '@koora/
 import { requireManager } from '@/lib/agent/session';
 import { audit } from '@/lib/audit';
 import { startFileImport } from '@/lib/imports';
+import { importQueueReady, queueDownResponse, queueFailure } from '@/lib/queues';
 import { parseBody, uploadCompleteSchema } from '@/lib/validation';
 
 /**
@@ -37,7 +38,9 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'The file is empty or over the size limit.' }, { status: 422 });
   }
 
-  const started = await startFileImport({ organisationId: user.organisationId, fileName, fileSize, fileKey });
+  if (!(await importQueueReady())) return queueDownResponse();
+  const started = await startFileImport({ organisationId: user.organisationId, fileName, fileSize, fileKey }).catch(queueFailure);
+  if (started instanceof NextResponse) return started;
   await audit(user, 'import.upload', { type: 'import', id: started.importRunId, label: fileName }, { bytes: fileSize });
   return NextResponse.json(started);
 }

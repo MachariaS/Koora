@@ -1,6 +1,6 @@
 import { extname } from 'path';
 import { prisma, recordActivation } from '@koora/db';
-import { getImportQueue, IMPORT_JOB_OPTIONS } from '@/lib/queues';
+import { addImportJob, QUEUE_DOWN_MESSAGE } from '@/lib/queues';
 
 /**
  * Starts the import of a stored file: one data source per file (different
@@ -28,7 +28,15 @@ export async function startFileImport(input: {
     },
   });
 
-  await getImportQueue().add('parse-import', { importRunId: importRun.id, fileKey, organisationId }, IMPORT_JOB_OPTIONS);
+  try {
+    await addImportJob('parse-import', { importRunId: importRun.id, fileKey, organisationId });
+  } catch (err) {
+    await prisma.importRun.update({
+      where: { id: importRun.id },
+      data: { status: 'FAILED', completedAt: new Date(), errorLog: [QUEUE_DOWN_MESSAGE] },
+    });
+    throw err;
+  }
   return { importRunId: importRun.id };
 }
 
@@ -102,7 +110,7 @@ export async function restartImport(run: RestartableRun & { id: string }, organi
 
   const fileKey = kept.fileKey as string | undefined;
   try {
-    await getImportQueue().add('parse-import', { importRunId: run.id, ...(fileKey ? { fileKey } : {}), organisationId }, IMPORT_JOB_OPTIONS);
+    await addImportJob('parse-import', { importRunId: run.id, ...(fileKey ? { fileKey } : {}), organisationId });
   } catch (err) {
     // Nothing will read it, so leave it failed and ready to start again.
     await prisma.importRun.update({

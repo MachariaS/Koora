@@ -41,8 +41,8 @@ export async function GET() {
       },
       // The dataset its rows went to, when they are not people.
       datasetRows: { take: 1, select: { dataset: { select: { name: true } } } },
-      // Only to tell whether an upload's file is still kept (F3.9); never sent.
-      importRuns: { orderBy: { createdAt: 'desc' }, take: 1, select: { metadata: true } },
+      // Whether an upload's file is still kept (F3.9), and the rows its last import could not read (K10).
+      importRuns: { orderBy: { createdAt: 'desc' }, take: 1, select: { metadata: true, status: true, rowsTotal: true, rowsFailed: true } },
     },
   });
 
@@ -62,6 +62,13 @@ export async function GET() {
         source.fieldMappings.some((m) => m.confirmedByUser),
       ),
       fileExpired: source.kind === 'CSV' && importRuns.length > 0 && fileDeleted(importRuns[0].metadata),
+      rowsFailed: failedRows(importRuns[0]),
     })),
   );
+}
+
+/** The rows the latest import could not read, when it still brought others in (K10). */
+function failedRows(run?: { status: string; rowsTotal: number | null; rowsFailed: number | null }) {
+  if (run?.status !== 'COMPLETE' || !run.rowsFailed) return null;
+  return { failed: run.rowsFailed, total: run.rowsTotal ?? run.rowsFailed };
 }

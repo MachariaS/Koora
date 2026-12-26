@@ -61,9 +61,11 @@ Dana Lee,,,,,,Zero hours,unknown,,
     expect(after.errorLog).toEqual([{ row: 3, error: 'Missing required field: fullName' }]);
     expect(after.completedAt).not.toBeNull();
 
+    // Some rows failed: the source stays active, and the run counts the failed rows (K10).
     const source = await prisma.dataSource.findUniqueOrThrow({ where: { id: dataSource.id } });
     expect(source.status).toBe('ACTIVE');
     expect(source.lastSyncedAt).not.toBeNull();
+    expect(source.lastSyncError).toBeNull();
 
     const activation = await prisma.activationEvent.findMany({ where: { organisationId: dataSource.organisationId } });
     expect(activation.map((e) => e.step)).toEqual(['IMPORT_COMPLETED']);
@@ -176,18 +178,40 @@ Amina Otieno,Engineering
     expect(employee.department).toBeNull();
   });
 
-  it('marks the run FAILED when every row fails', async () => {
-    const { importRun, organisationId } = await setup('all-bad.csv', csv(`
+  it('marks the run FAILED and the source in error when every row fails (K10)', async () => {
+    const { importRun, organisationId, dataSource } = await setup('all-bad.csv', csv(`
 Name,Dept
 ,Engineering
 ,Sales
 `), { Name: 'fullName' });
+    const lastGood = new Date('2026-12-01T08:00:00Z');
+    await prisma.dataSource.update({ where: { id: dataSource.id }, data: { status: 'ACTIVE', lastSyncedAt: lastGood } });
 
     await run(importRun.id);
     expect(await prisma.importRun.findUniqueOrThrow({ where: { id: importRun.id } })).toMatchObject({
       status: 'FAILED', rowsTotal: 2, rowsProcessed: 0, rowsFailed: 2,
     });
     expect(await prisma.activationEvent.count({ where: { organisationId } })).toBe(0);
+    // The source says so, and keeps the time of its last good sync.
+    const source = await prisma.dataSource.findUniqueOrThrow({ where: { id: dataSource.id } });
+    expect(source.status).toBe('ERROR');
+    expect(source.lastSyncedAt).toEqual(lastGood);
+    expect(source.lastSyncError).toBe('None of the 2 rows could be imported. Row 2: Missing required field: fullName');
+    expect(source.lastSyncAttemptAt).not.toBeNull();
+  });
+
+  it('clears an earlier error once a later import brings rows in (K10)', async () => {
+    const { importRun, dataSource } = await setup('recovered.csv', csv(`
+Name,Dept
+Amina Otieno,Engineering
+,Sales
+`), { Name: 'fullName' });
+    await prisma.dataSource.update({ where: { id: dataSource.id }, data: { status: 'ERROR', lastSyncError: 'None of the 2 rows could be imported.', syncFailureCount: 1 } });
+
+    await run(importRun.id);
+    const source = await prisma.dataSource.findUniqueOrThrow({ where: { id: dataSource.id } });
+    expect(source).toMatchObject({ status: 'ACTIVE', lastSyncError: null, syncFailureCount: 0 });
+    expect(await prisma.importRun.findUniqueOrThrow({ where: { id: importRun.id } })).toMatchObject({ status: 'COMPLETE', rowsFailed: 1 });
   });
 
   it('completes an empty file without error', async () => {

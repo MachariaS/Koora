@@ -115,6 +115,9 @@ export const SENSITIVE_LABELS: Record<SensitiveCategory, string> = {
 
 // ── Types and values ─────────────────────────────────────────────────────────
 
+// A currency code before an amount ("KES 1,500", "USD1500"), but not the letters of an ID such as "APP-0001" (K2).
+const CURRENCY_CODE = /^[A-Z]{3}(?=[\s\d.])\s?/;
+
 const DATE_LIKE = /^\d{4}-\d{1,2}-\d{1,2}([T ][\d:.]+Z?)?$|^\d{1,2}[/-]\d{1,2}[/-]\d{2,4}$/;
 
 /** Best guess at a column's type from a few sample values. */
@@ -123,7 +126,7 @@ export function inferCustomType(samples: Array<string | number | null | undefine
   if (values.length === 0) return 'string';
   // Real sheets have the odd bad cell: two thirds of the samples decide.
   const most = (test: (v: string) => boolean) => values.filter(test).length >= Math.ceil((values.length * 2) / 3);
-  if (most((v) => /^-?[\d,]*\.?\d+$/.test(v.replace(/^[A-Z]{3}\s?/, '')))) return 'number';
+  if (most((v) => /^-?[\d,]*\.?\d+$/.test(v.replace(CURRENCY_CODE, '')))) return 'number';
   if (most((v) => (DATE_LIKE.test(v) && !Number.isNaN(new Date(v).getTime())) || parsePeriod(v) !== null)) return 'date';
   return 'string';
 }
@@ -143,7 +146,7 @@ export function coerceCustomValue(raw: unknown, type: CustomFieldType): string |
   switch (type) {
     case 'number': {
       if (typeof raw === 'number') return Number.isFinite(raw) ? raw : undefined;
-      const n = Number(String(raw).replace(/^[A-Z]{3}\s?/, '').replace(/,/g, '').trim());
+      const n = Number(String(raw).replace(CURRENCY_CODE, '').replace(/,/g, '').trim());
       return Number.isFinite(n) ? n : undefined;
     }
     case 'date': {

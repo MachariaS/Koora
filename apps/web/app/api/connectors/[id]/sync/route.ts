@@ -1,7 +1,7 @@
 import { auth } from '@clerk/nextjs/server';
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@koora/db';
-import { getImportQueue, IMPORT_JOB_OPTIONS } from '@/lib/queues';
+import { addImportJob, importQueueReady, queueDownResponse, queueFailure } from '@/lib/queues';
 import { requireManager } from '@/lib/agent/session';
 import { audit } from '@/lib/audit';
 import { nextSyncJob } from '@/lib/sheetSources';
@@ -34,9 +34,11 @@ export async function POST(
     );
   }
 
+  if (!(await importQueueReady())) return queueDownResponse();
   const next = await nextSyncJob({ id: dataSourceId, kind: dataSource.kind, organisationId: dataSource.organisationId });
   if ('error' in next) return NextResponse.json({ error: next.error }, { status: 409 });
-  const job = await getImportQueue().add(next.name, next.data, IMPORT_JOB_OPTIONS);
+  const job = await addImportJob(next.name, next.data).catch(queueFailure);
+  if (job instanceof NextResponse) return job;
   if (next.name === 'parse-import') return NextResponse.json({ jobId: job.id, jobName: next.name, importRunId: next.data.importRunId });
   if (next.name === 'detect-columns') return NextResponse.json({ jobId: job.id, jobName: next.name });
   await audit(manager, 'source.sync', { type: 'source', id: dataSourceId, label: dataSource.name });

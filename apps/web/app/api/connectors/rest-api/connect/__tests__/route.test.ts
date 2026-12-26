@@ -16,7 +16,7 @@ const { db, queue, audit, preview, encrypt } = vi.hoisted(() => ({
 vi.mock('@clerk/nextjs/server', () => ({ auth: async () => ({ userId: 'clerk_1' }) }));
 vi.mock('@koora/db', () => ({ prisma: db, recordActivation: vi.fn() }));
 vi.mock('@koora/agent', () => ({ VersionError: class extends Error {}, TeamError: class extends Error {}, canEdit: () => true }));
-vi.mock('@/lib/queues', () => ({ getImportQueue: () => queue, IMPORT_JOB_OPTIONS: {} }));
+vi.mock('@/lib/queues', async () => (await import('@/lib/testing/queueMock')).queueMock(() => queue));
 vi.mock('@/lib/audit', () => ({ audit }));
 vi.mock('@koora/connectors', () => {
   class RestApiError extends Error {

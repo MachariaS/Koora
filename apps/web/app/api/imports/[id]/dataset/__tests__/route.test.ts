@@ -6,11 +6,12 @@ const { db, queue } = vi.hoisted(() => ({
     user: { findUnique: vi.fn() },
     importRun: { findUnique: vi.fn(), update: vi.fn() },
     dataSource: { update: vi.fn() },
-    dataset: { findFirst: vi.fn(), findMany: vi.fn(), create: vi.fn() },
-    dimensionLink: { findMany: vi.fn(), createMany: vi.fn() },
+    dataset: { findFirst: vi.fn(), findMany: vi.fn(), create: vi.fn(), delete: vi.fn() },
+    dimensionLink: { findMany: vi.fn(), createMany: vi.fn(), deleteMany: vi.fn() },
   },
   queue: { add: vi.fn() },
 }));
+const queueState = vi.hoisted(() => ({ down: false }));
 
 const authed = vi.hoisted(() => ({ userId: 'clerk_1' as string | null }));
 vi.mock('@clerk/nextjs/server', () => ({ auth: async () => authed }));
@@ -20,7 +21,7 @@ vi.mock('@koora/db', async () => {
   const dimensions = await vi.importActual<typeof import('@koora/db/src/dimensions')>('@koora/db/src/dimensions');
   return { ...fields, ...datasets, ...dimensions, prisma: db };
 });
-vi.mock('@/lib/queues', () => ({ getImportQueue: () => queue, IMPORT_JOB_OPTIONS: {} }));
+vi.mock('@/lib/queues', async () => (await import('@/lib/testing/queueMock')).queueMock(() => queue, queueState));
 
 import { POST } from '../route';
 
@@ -41,6 +42,7 @@ const body = (extra: object = {}) => ({ name: 'Clinic visits', timeColumn: 'Mont
 
 beforeEach(() => {
   vi.clearAllMocks();
+  queueState.down = false;
   authed.userId = 'clerk_1';
   db.user.findUnique.mockResolvedValue({ id: 'u1', organisationId: 'org1', role: 'ADMIN' });
   db.importRun.findUnique.mockResolvedValue({
@@ -113,6 +115,25 @@ describe('POST /api/imports/[id]/dataset', () => {
       ],
     });
     expect(queue.add).toHaveBeenCalledWith('process-import', { importRunId: 'run1' }, {});
+  });
+
+  it('saves nothing when the import service cannot be reached (K1)', async () => {
+    queueState.down = true;
+    const res = await POST(post(body()), params);
+    expect(res.status).toBe(503);
+    expect((await res.json()).error).toMatch(/could not reach its import service/);
+    expect(db.dataset.create).not.toHaveBeenCalled();
+    expect(db.importRun.update).not.toHaveBeenCalled();
+    expect(db.dataSource.update).not.toHaveBeenCalled();
+  });
+
+  it('removes the new dataset when queueing fails after the check (K1)', async () => {
+    queue.add.mockRejectedValueOnce(new (await import('@/lib/queues')).QueueUnavailableError());
+    const res = await POST(post(body()), params);
+    expect(res.status).toBe(503);
+    expect(db.dataset.delete).toHaveBeenCalledWith({ where: { id: 'set1' } });
+    // The import keeps the metadata it had before, so a retry starts clean.
+    expect(db.importRun.update.mock.calls.at(-1)![0].data.metadata).not.toHaveProperty('datasetTarget');
   });
 
   it('picks a free key when the organisation already has one', async () => {

@@ -3,7 +3,7 @@ import { encryptCredentials, previewRestApi, RestApiError, type RestApiCredentia
 import { prisma, recordActivation } from '@koora/db';
 import { requireManager } from '@/lib/agent/session';
 import { audit } from '@/lib/audit';
-import { getImportQueue, IMPORT_JOB_OPTIONS } from '@/lib/queues';
+import { addImportJob, importQueueReady, queueDownResponse } from '@/lib/queues';
 import { parseBody, restApiConnectSchema } from '@/lib/validation';
 
 /**
@@ -30,6 +30,9 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Koora could not read the API.' }, { status: 502 });
   }
 
+  // Nothing is saved unless the import can be queued (K1).
+  if (!(await importQueueReady())) return queueDownResponse();
+
   const label = (name || new URL(creds.url).hostname).slice(0, 120);
   const dataSource = await prisma.dataSource.create({
     data: {
@@ -46,7 +49,7 @@ export async function POST(request: NextRequest) {
     select: { id: true },
   });
   try {
-    await getImportQueue().add('parse-import', { importRunId: run.id, organisationId }, IMPORT_JOB_OPTIONS);
+    await addImportJob('parse-import', { importRunId: run.id, organisationId });
   } catch (err) {
     console.error('[rest-api/connect] could not queue the import:', err instanceof Error ? err.message : err);
     await prisma.importRun.update({

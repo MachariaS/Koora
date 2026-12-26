@@ -8,7 +8,7 @@ import {
 } from '@koora/connectors';
 import { prisma } from '@koora/db';
 import { deleteImportFile, MAX_PROXIED_BYTES, saveImportFile } from '@koora/storage';
-import { getImportQueue, IMPORT_JOB_OPTIONS } from '@/lib/queues';
+import { addImportJob, importQueueReady, queueDownResponse, queueFailure } from '@/lib/queues';
 import { findSheetImport, nextSyncJob } from '@/lib/sheetSources';
 
 const NOT_ALLOWED = 'The key is wrong, or this push address no longer exists.';
@@ -57,6 +57,9 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     throw err;
   }
 
+  // Nothing is saved unless the rows can be imported (K1).
+  if (!(await importQueueReady())) return queueDownResponse();
+
   const fileKey = await saveImportFile(`push-${id}.json`, Buffer.from(JSON.stringify(rows)));
   const next: PushApiCredentials = { ...creds, fileKey, lastPushAt: new Date().toISOString(), rowsReceived: rows.length };
   await prisma.dataSource.update({ where: { id }, data: { credentials: { ...next } } });
@@ -73,7 +76,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       data: { dataSourceId: id, status: 'QUEUED', startedAt: new Date(), metadata: { fileName: 'Push API', sheet: true } },
       select: { id: true },
     });
-    await getImportQueue().add('parse-import', { importRunId: run.id, organisationId: source.organisationId }, IMPORT_JOB_OPTIONS);
+    const queued = await addImportJob('parse-import', { importRunId: run.id, organisationId: source.organisationId }).catch(queueFailure);
+    if (queued instanceof NextResponse) return queued;
     return NextResponse.json({ received: rows.length, status: 'mapping', message: 'Received. Map the columns in Koora; later pushes are imported as mapped.' }, { status: 202 });
   }
 
@@ -81,6 +85,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   if ('error' in job) {
     return NextResponse.json({ received: rows.length, status: 'mapping', message: 'Received. The columns still need mapping in Koora, which will use these rows.' }, { status: 202 });
   }
-  await getImportQueue().add(job.name, job.data, IMPORT_JOB_OPTIONS);
+  const queued = await addImportJob(job.name, job.data).catch(queueFailure);
+  if (queued instanceof NextResponse) return queued;
   return NextResponse.json({ received: rows.length, status: 'importing', message: 'Received. The rows are being imported.' }, { status: 202 });
 }

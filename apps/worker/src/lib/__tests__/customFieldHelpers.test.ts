@@ -44,4 +44,14 @@ describe('custom field helpers', () => {
     expect(coerceCustomValue('  ', 'string')).toBeUndefined();
     expect(coerceCustomValue(' Blue ', 'enum')).toBe('Blue');
   });
+
+  it('reads IDs as text but still reads a currency amount (K2)', () => {
+    expect(inferCustomType(['APP-0001', 'APP-0002', 'APP-0003'])).toBe('string');
+    expect(inferCustomType(['JOB-12', 'JOB-13', 'OFR-0007'])).toBe('string');
+    expect(coerceCustomValue('APP-0001', 'number')).toBeUndefined();
+    expect(inferCustomType(['KES 1,500', 'KES 200', 'USD1500', 'EUR .5'])).toBe('number');
+    expect(coerceCustomValue('KES 1,500', 'number')).toBe(1500);
+    expect(coerceCustomValue('USD1500', 'number')).toBe(1500);
+    expect(coerceCustomValue('-25', 'number')).toBe(-25);
+  });
 });

@@ -18,6 +18,7 @@ import {
   type DatasetTarget,
 } from '@koora/db';
 import { readPeriod } from '../lib/datasetSuggestions.js';
+import { markImportFailed, recordImportOutcome } from '../lib/importOutcome.js';
 
 type RawRow = Record<string, string | number | boolean | null | undefined>;
 
@@ -39,6 +40,7 @@ export async function processDatasetImport(params: {
       where: { id: importRunId },
       data: { status: 'FAILED', rowsTotal: rows.length, rowsProcessed: 0, rowsFailed: rows.length, completedAt: new Date(), errorLog: [{ row: 0, error }] },
     });
+    await markImportFailed(dataSourceId, error);
     console.warn(`[processImport] ${importRunId}: ${error}`);
     return { error };
   };
@@ -126,7 +128,12 @@ export async function processDatasetImport(params: {
     },
   });
   if (data.length > 0) await recordActivation(prisma, organisationId, 'IMPORT_COMPLETED');
-  await prisma.dataSource.update({ where: { id: dataSourceId }, data: { status: 'ACTIVE', lastSyncedAt: new Date() } });
+  // Active when any row went in; in error, with the first reason, when none did (K10).
+  await recordImportOutcome(dataSourceId, {
+    rowsTotal: rows.length,
+    rowsImported: data.length,
+    firstError: errorLog[0] && `Row ${errorLog[0].row}: ${errorLog[0].error}`,
+  });
   await prisma.dataset.update({ where: { id: dataset.id }, data: { updatedAt: new Date() } });
 
   console.log(`[processImport] ${importRunId}: ${data.length}/${rows.length} rows added to dataset ${dataset.key}, ${rowsFailed} skipped`);

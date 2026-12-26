@@ -151,8 +151,10 @@ export async function suggestDataset(params: {
     if (!col) continue;
     const label = cleanText(a.label, 80);
     if (label) col.label = label;
-    // A date the rules could not read stays text: the import could not read it either.
-    if (isCustomFieldType(a.type) && (a.type !== 'date' || col.type === 'date')) col.type = a.type;
+    // A date or number the rules could not read stays text: the import could not read it either (K2).
+    if (isCustomFieldType(a.type) && (a.type !== 'date' || col.type === 'date') && (a.type !== 'number' || col.type === 'number')) {
+      col.type = a.type;
+    }
   }
   if (advice.timeColumn === null) draft.timeColumn = null;
   else if (open.some((c) => c.sourceField === advice.timeColumn && c.type === 'date')) draft.timeColumn = advice.timeColumn!;

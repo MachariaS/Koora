@@ -12,7 +12,7 @@ import {
   type DatasetTarget,
   type Dimension,
 } from '@koora/db';
-import { getImportQueue, IMPORT_JOB_OPTIONS } from '@/lib/queues';
+import { addImportJob, importQueueReady, queueDownResponse, queueFailure } from '@/lib/queues';
 import { datasetImportSchema, parseBody } from '@/lib/validation';
 import { requireManager } from '@/lib/agent/session';
 import { audit } from '@/lib/audit';
@@ -112,6 +112,9 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     if (column && column.type !== 'date') links.push({ key: column.key, fieldKey: l.fieldKey });
   }
 
+  // Nothing is saved unless the import can be queued (K1).
+  if (!(await importQueueReady())) return queueDownResponse();
+
   let dataset;
   if (body.datasetId) {
     // Rows are added to a dataset of this organisation only; its settings stay as they are.
@@ -162,7 +165,16 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   });
   await prisma.dataSource.update({ where: { id: importRun.dataSource.id }, data: { name: `${dataset.name} (${{ GOOGLE_SHEETS: 'Google Sheets', AIRTABLE: 'Airtable', REST_API: 'API', PUSH_API: 'push' }[importRun.dataSource.kind as string] ?? 'upload'})` } });
 
-  await getImportQueue().add('process-import', { importRunId }, IMPORT_JOB_OPTIONS);
+  const job = await addImportJob('process-import', { importRunId }).catch(queueFailure);
+  if (job instanceof NextResponse) {
+    // The queue went away after the check: undo what this request saved, so a retry starts clean.
+    await prisma.importRun.update({ where: { id: importRunId }, data: { metadata: JSON.parse(JSON.stringify(meta)) } });
+    if (!body.datasetId) {
+      await prisma.dimensionLink.deleteMany({ where: { organisationId, fieldKey: { startsWith: `${dataset.key}.attr.` } } });
+      await prisma.dataset.delete({ where: { id: dataset.id } });
+    }
+    return job;
+  }
   await audit(manager, 'import.confirm', { type: 'import', id: importRunId, label: dataset.name }, {
     as: 'dataset',
     columns: columns.length,

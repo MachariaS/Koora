@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@koora/db';
 import { googleSheetsConnector, airtableConnector, isRowSourceKind, restApiConnector, pushApiConnector } from '@koora/connectors';
 import type { ConnectorAdapter } from '@koora/connectors';
-import { getImportQueue, IMPORT_JOB_OPTIONS } from '@/lib/queues';
+import { addImportJob, importQueueReady, QUEUE_DOWN_MESSAGE, queueDownResponse, queueFailure } from '@/lib/queues';
 import { confirmMappingsSchema, parseBody } from '@/lib/validation';
 import { MappingError, currentChoices, saveMappingChoices } from '@/lib/mappings';
 import { requireManager } from '@/lib/agent/session';
@@ -131,6 +131,9 @@ export async function POST(
     }
   }
 
+  // Nothing is saved unless the import can be queued (K1).
+  if (!(await importQueueReady())) return queueDownResponse();
+
   const previous = await currentChoices(dataSourceId);
 
   // Only mappings of this data source are touched.
@@ -146,11 +149,16 @@ export async function POST(
     const importRun = await prisma.importRun.create({
       data: { dataSourceId, status: 'QUEUED', startedAt: new Date(), metadata: JSON.parse(JSON.stringify(file)) },
     });
-    await getImportQueue().add('process-import', { importRunId: importRun.id }, IMPORT_JOB_OPTIONS);
+    const job = await addImportJob('process-import', { importRunId: importRun.id }).catch(queueFailure);
+    if (job instanceof NextResponse) {
+      await prisma.importRun.update({ where: { id: importRun.id }, data: { status: 'FAILED', completedAt: new Date(), errorLog: [QUEUE_DOWN_MESSAGE] } });
+      return job;
+    }
     return NextResponse.json({ ok: true, previous, importRunId: importRun.id });
   }
 
-  await getImportQueue().add('connector-sync', { dataSourceId }, IMPORT_JOB_OPTIONS);
+  const job = await addImportJob('connector-sync', { dataSourceId }).catch(queueFailure);
+  if (job instanceof NextResponse) return job;
 
   return NextResponse.json({ ok: true, previous });
 }

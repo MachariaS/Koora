@@ -29,7 +29,7 @@ vi.mock('@koora/storage', async () => {
     importFileSize: storage.importFileSize,
   };
 });
-vi.mock('@/lib/queues', () => ({ getImportQueue: () => queue, IMPORT_JOB_OPTIONS: {} }));
+vi.mock('@/lib/queues', async () => (await import('@/lib/testing/queueMock')).queueMock(() => queue));
 
 import { POST as uploadUrl } from '../route';
 import { POST as complete } from '../../upload/complete/route';

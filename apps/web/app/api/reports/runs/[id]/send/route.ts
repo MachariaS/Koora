@@ -5,7 +5,7 @@ import { approveReportRun, getReportRun, undelivered } from '@koora/agent';
 import { parseBody } from '@/lib/validation';
 import { requireManager, versionErrorResponse } from '@/lib/agent/session';
 import { audit } from '@/lib/audit';
-import { getImportQueue } from '@/lib/queues';
+import { addImportJob } from '@/lib/queues';
 
 /**
  * Approves a draft and queues its emails, or queues a failed send again. The
@@ -33,7 +33,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       return NextResponse.json({ error: 'This report has already reached everyone.' }, { status: 409 });
     }
     try {
-      await getImportQueue().add(
+      await addImportJob(
         'report-send',
         { organisationId, runId: id },
         { attempts: 3, backoff: { type: 'exponential', delay: 60_000 }, jobId: `report-send-${id}-${Date.now()}` },

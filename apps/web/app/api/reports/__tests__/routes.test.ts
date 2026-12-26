@@ -26,7 +26,7 @@ vi.mock('@koora/agent', () => ({ ...agent, VersionError }));
 vi.mock('@koora/agent/report-pdf', () => pdf);
 vi.mock('@koora/analytics', () => ({ isReportKey: (k: string) => k === 'monthly-workforce' }));
 vi.mock('@/lib/audit', () => ({ audit }));
-vi.mock('@/lib/queues', () => ({ getImportQueue: () => ({ add }) }));
+vi.mock('@/lib/queues', async () => (await import('@/lib/testing/queueMock')).queueMock(() => ({ add })));
 
 import { PUT } from '../schedules/[key]/route';
 import { POST as create } from '../runs/route';

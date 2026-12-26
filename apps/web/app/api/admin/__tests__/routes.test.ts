@@ -33,7 +33,7 @@ vi.mock('@koora/db', async () => ({ ...(await vi.importActual<object>('@koora/db
 vi.mock('@clerk/nextjs/server', () => ({ clerkClient: async () => ({ sessions: clerk }) }));
 vi.mock('@/lib/invite-email', () => ({ sendInviteEmail }));
 vi.mock('@/lib/email', async () => ({ ...(await vi.importActual<object>('@/lib/email')), sendEmail }));
-vi.mock('@/lib/queues', () => ({ getImportQueue: () => queue, IMPORT_JOB_OPTIONS: {} }));
+vi.mock('@/lib/queues', async () => (await import('@/lib/testing/queueMock')).queueMock(() => queue));
 
 import { AdminError } from '@koora/agent';
 import { POST as addNote } from '../organisations/[id]/notes/route';

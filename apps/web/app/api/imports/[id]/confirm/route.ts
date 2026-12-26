@@ -1,7 +1,7 @@
 import { auth } from '@clerk/nextjs/server';
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@koora/db';
-import { getImportQueue, IMPORT_JOB_OPTIONS } from '@/lib/queues';
+import { addImportJob, importQueueReady, queueDownResponse, queueFailure } from '@/lib/queues';
 import { confirmMappingsSchema, parseBody } from '@/lib/validation';
 import { MappingError, saveMappingChoices } from '@/lib/mappings';
 import { requireManager } from '@/lib/agent/session';
@@ -41,6 +41,9 @@ export async function POST(
   if ('error' in parsed) return parsed.error;
   const { mappings } = parsed.data;
 
+  // Nothing is saved unless the import can be queued (K1).
+  if (!(await importQueueReady())) return queueDownResponse();
+
   // Only mappings of this import's data source are touched.
   try {
     await saveMappingChoices(importRun.dataSourceId, mappings);
@@ -57,7 +60,8 @@ export async function POST(
   }
 
   // Enqueue the processing job
-  await getImportQueue().add('process-import', { importRunId }, IMPORT_JOB_OPTIONS);
+  const job = await addImportJob('process-import', { importRunId }).catch(queueFailure);
+  if (job instanceof NextResponse) return job;
   await audit(manager, 'import.confirm', { type: 'import', id: importRunId, label: importRun.dataSource.name }, {
     as: 'people',
     fields: mappings.length,

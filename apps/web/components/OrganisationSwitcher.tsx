@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { sessionFetch } from '@/lib/sessionFetch';
 
 interface Membership {
   organisationId: string;
@@ -25,7 +26,7 @@ interface Workspaces {
 const ROLE: Record<Membership['role'], string> = { OWNER: 'Owner', ADMIN: 'Admin', MEMBER: 'Member', VIEWER: 'Viewer' };
 
 async function post<T>(url: string, body?: unknown): Promise<T> {
-  const res = await fetch(url, {
+  const res = await sessionFetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
@@ -51,7 +52,7 @@ export function OrganisationSwitcher() {
   const ref = useRef<HTMLDivElement>(null);
 
   const load = useCallback(async () => {
-    const res = await fetch('/api/workspaces');
+    const res = await sessionFetch('/api/workspaces');
     if (res.ok) setData((await res.json()) as Workspaces);
   }, []);
 

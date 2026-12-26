@@ -56,9 +56,19 @@ describe('GET /api/data-sources', () => {
 
     expect(db.dataSource.findMany.mock.calls[0][0].where).toEqual({ organisationId: 'org1' });
     expect(body).toEqual([
-      { id: 'a', kind: 'CSV', ...shown, fileExpired: true },
-      { id: 'b', kind: 'CSV', ...shown, fileExpired: false },
-      { id: 'c', kind: 'AIRTABLE', ...shown, fileExpired: false },
+      { id: 'a', kind: 'CSV', ...shown, fileExpired: true, rowsFailed: null },
+      { id: 'b', kind: 'CSV', ...shown, fileExpired: false, rowsFailed: null },
+      { id: 'c', kind: 'AIRTABLE', ...shown, fileExpired: false, rowsFailed: null },
     ]);
+  });
+
+  it('counts the rows the last import could not read, only when others went in (K10)', async () => {
+    db.dataSource.findMany.mockResolvedValue([
+      { id: 'a', kind: 'CSV', ...plain, importRuns: [{ metadata: {}, status: 'COMPLETE', rowsTotal: 10, rowsFailed: 3 }] },
+      { id: 'b', kind: 'CSV', ...plain, importRuns: [{ metadata: {}, status: 'COMPLETE', rowsTotal: 10, rowsFailed: 0 }] },
+      { id: 'c', kind: 'CSV', ...plain, importRuns: [{ metadata: {}, status: 'FAILED', rowsTotal: 10, rowsFailed: 10 }] },
+    ]);
+    const body = await (await GET()).json();
+    expect(body.map((s: { rowsFailed: unknown }) => s.rowsFailed)).toEqual([{ failed: 3, total: 10 }, null, null]);
   });
 });

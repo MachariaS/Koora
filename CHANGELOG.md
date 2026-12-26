@@ -7,6 +7,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ## [Unreleased]
 
 ### Fixed
+- Imports and **Sync now** could hang for ever when Koora could not reach its import service (K1).
+  They now stop within about 8 seconds with "Koora could not reach its import service, so nothing
+  was started", and check the service before saving anything, so a retry no longer meets an empty
+  dataset from the try before.
+- IDs such as `APP-0001` were read as a currency amount and imported as -1 (K2). Three capital
+  letters count as a currency code only before a space, digit or decimal point, so "KES 1,500"
+  still reads as 1500, and the AI can no longer turn a text column into a number.
+- A source whose import failed on every row still said Active, with a new sync time (K10). It now
+  shows the error and keeps the time of its last good sync. When only some rows fail it stays
+  active and says how many rows could not be imported.
+- After the session expired, the data sources page showed no sources instead of an error (K12).
+  API calls without a session now answer 401; the page renews the session, tries once more, and
+  then says "Couldn't load your sources." with a **Try again** button.
 - A failed import was a dead end. Its page now links back to all imports, and **Start again** reads the
   columns afresh and returns to choosing how to import them, for uploads, tabs and Airtable tables.
 - A Google Sheets tab chosen as other data could open its import page set to people, and then fail on

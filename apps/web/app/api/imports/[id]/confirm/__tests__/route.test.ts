@@ -17,7 +17,7 @@ vi.mock('@koora/db', async () => {
   return { ...fields, prisma: db };
 });
 vi.mock('@koora/agent', () => ({ VersionError: class extends Error {}, TeamError: class extends Error {} }));
-vi.mock('@/lib/queues', () => ({ getImportQueue: () => queue, IMPORT_JOB_OPTIONS: {} }));
+vi.mock('@/lib/queues', async () => (await import('@/lib/testing/queueMock')).queueMock(() => queue));
 
 import { POST } from '../route';
 

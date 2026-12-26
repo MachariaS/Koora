@@ -8,6 +8,7 @@ import { RestApiModal } from '@/components/data-sources/RestApiModal';
 import { PushApiModal } from '@/components/data-sources/PushApiModal';
 import type { SheetImport } from '@/lib/sheetSources';
 import { readSpreadsheetLinks } from '@/lib/spreadsheetLinks';
+import { sessionFetch } from '@/lib/sessionFetch';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -41,6 +42,8 @@ interface DataSourceRow {
   fieldMappings: FieldMappingSummary[];
   /** An upload whose file the retention job deleted (F3.9): its mapping can no longer be edited. */
   fileExpired?: boolean;
+  /** Rows the last import could not read, when some others went in (K10). */
+  rowsFailed?: { failed: number; total: number } | null;
 }
 
 // ── Icons ─────────────────────────────────────────────────────────────────────
@@ -750,6 +753,11 @@ function SyncSchedule({ source, onSaved }: { source: DataSourceRow; onSaved: (up
           {source.lastSyncedAt && ' Dashboards show data from the last successful sync.'}
         </p>
       )}
+      {!source.lastSyncError && source.rowsFailed && (
+        <p className="rounded-lg bg-amber-500/10 px-3 py-2 text-xs text-amber-300 ring-1 ring-amber-500/30">
+          {source.rowsFailed.failed} of {source.rowsFailed.total} rows could not be imported last time. The others are in Koora.
+        </p>
+      )}
     </div>
   );
 }
@@ -759,6 +767,7 @@ export default function DataSourcesPage() {
   const searchParams = useSearchParams();
   const [sources, setSources] = useState<DataSourceRow[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [modal, setModal] = useState<ConnectorKind | 'disconnect' | 'rename' | 'pushKey' | null>(null);
   const [disconnectTarget, setDisconnectTarget] = useState<DataSourceRow | null>(null);
   const [syncing, setSyncing] = useState<Set<string>>(new Set());
@@ -783,16 +792,21 @@ export default function DataSourcesPage() {
 
   async function fetchSources(): Promise<DataSourceRow[]> {
     try {
-      const res = await fetch('/api/data-sources');
+      const res = await sessionFetch('/api/data-sources');
       if (res.ok) {
         const data = (await res.json()) as DataSourceRow[];
         setSources(data);
+        setLoadFailed(false);
         return data;
       }
+      setLoadFailed(true);
+    } catch {
+      setLoadFailed(true);
     } finally {
       setLoading(false);
     }
-    return [];
+    // The list on screen stays as it was; a failure never reads as no sources (K12).
+    return sources;
   }
 
   // Initial load — also seed polling for a freshly-connected sheet awaiting
@@ -1079,7 +1093,19 @@ export default function DataSourcesPage() {
           </div>
         )}
 
-        {!loading && sources.length === 0 && (
+        {!loading && loadFailed && (
+          <div role="alert" className="flex items-center justify-between gap-3 rounded-2xl bg-red-500/10 px-4 py-3 text-sm text-red-300 ring-1 ring-red-500/30">
+            <span>Couldn&apos;t load your sources.</span>
+            <button
+              onClick={() => { setLoading(true); void fetchSources(); }}
+              className="rounded-lg bg-neutral-800 px-3 py-1.5 text-xs font-semibold text-white hover:bg-neutral-700"
+            >
+              Try again
+            </button>
+          </div>
+        )}
+
+        {!loading && !loadFailed && sources.length === 0 && (
           <div className="rounded-2xl border border-dashed border-neutral-800 p-10 text-center">
             <p className="text-sm text-neutral-500">No data sources connected yet.</p>
             <p className="mt-1 text-xs text-neutral-600">Connect one below to get started.</p>

@@ -16,7 +16,7 @@ vi.mock('@koora/db', async () => ({
   prisma: db,
 }));
 vi.mock('@koora/connectors', () => ({ googleSheetsConnector: {}, airtableConnector: {}, restApiConnector: {}, isRowSourceKind: (k: string) => ['GOOGLE_SHEETS', 'AIRTABLE', 'REST_API'].includes(k) }));
-vi.mock('@/lib/queues', () => ({ getImportQueue: () => queue, IMPORT_JOB_OPTIONS: {} }));
+vi.mock('@/lib/queues', async () => (await import('@/lib/testing/queueMock')).queueMock(() => queue));
 vi.mock('@/lib/mappings', async () => ({
   MappingError: (await vi.importActual<typeof import('@/lib/mappings')>('@/lib/mappings')).MappingError,
   ...mappings,

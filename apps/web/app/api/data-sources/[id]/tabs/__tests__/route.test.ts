@@ -9,6 +9,7 @@ const db = vi.hoisted(() => ({
 }));
 const list = vi.hoisted(() => vi.fn());
 const add = vi.hoisted(() => vi.fn());
+const queueState = vi.hoisted(() => ({ down: false }));
 
 vi.mock('@clerk/nextjs/server', () => ({ auth: async () => ({ userId: 'clerk_1' }) }));
 vi.mock('@koora/db', async () => ({
@@ -28,7 +29,7 @@ vi.mock('@koora/connectors', () => ({
   isRowSourceKind: (kind: string) => kind === 'GOOGLE_SHEETS' || kind === 'AIRTABLE' || kind === 'REST_API',
   listSourceTables: list,
 }));
-vi.mock('@/lib/queues', () => ({ getImportQueue: () => ({ add }), IMPORT_JOB_OPTIONS: {} }));
+vi.mock('@/lib/queues', async () => (await import('@/lib/testing/queueMock')).queueMock(() => ({ add }), queueState));
 
 import { GET, POST } from '../route';
 import { POST as SYNC } from '../../../../connectors/[id]/sync/route';
@@ -41,6 +42,7 @@ const source = (over = {}) => ({ id: 'ds1', name: 'HR', organisationId: 'org1', 
 
 beforeEach(() => {
   vi.clearAllMocks();
+  queueState.down = false;
   db.user.findUnique.mockResolvedValue({ id: 'u1', organisationId: 'org1', role: 'OWNER' });
   db.dataSource.findUnique.mockResolvedValue(source());
   db.dataSource.findUniqueOrThrow.mockResolvedValue({ credentials: creds({ refreshToken: 'refreshed' }) });
@@ -134,6 +136,14 @@ describe('POST /api/data-sources/[id]/tabs', () => {
     expect(db.dataSource.create).toHaveBeenCalledTimes(1);
   });
 
+  it('adds no source when the import service cannot be reached (K1)', async () => {
+    queueState.down = true;
+    const res = await POST(post([{ sheetId: 0, as: 'people' }]), params);
+    expect(res.status).toBe(503);
+    expect(db.dataSource.update).not.toHaveBeenCalled();
+    expect(db.dataSource.create).not.toHaveBeenCalled();
+  });
+
   it('refuses tabs that are taken, gone, without headers, repeated or missing, and changes nothing', async () => {
     db.dataSource.findMany.mockResolvedValue([source({ fieldMappings: [{ id: 'm' }] })]);
     const statuses = [];
@@ -218,6 +228,16 @@ describe('POST /api/connectors/[id]/sync for a tab of other data', () => {
     db.importRun.findFirst.mockResolvedValue({ id: 'run1', status: 'MAPPED_PENDING', metadata: { sheet: true } });
     db.fieldMapping.count.mockResolvedValue(0);
     expect((await sync()).status).toBe(409);
+    expect(add).not.toHaveBeenCalled();
+  });
+
+  it('errors at once, changing nothing, when the import service cannot be reached (K1)', async () => {
+    queueState.down = true;
+    db.importRun.findFirst.mockResolvedValue({ id: 'run1', status: 'FAILED', metadata: { sheet: true } });
+    const res = await sync();
+    expect(res.status).toBe(503);
+    expect((await res.json()).error).toMatch(/nothing was started/);
+    expect(db.importRun.update).not.toHaveBeenCalled();
     expect(add).not.toHaveBeenCalled();
   });
 

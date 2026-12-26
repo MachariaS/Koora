@@ -6,6 +6,7 @@ import { MAX_PROXIED_BYTES, saveImportFile } from '@koora/storage';
 import { requireManager } from '@/lib/agent/session';
 import { audit } from '@/lib/audit';
 import { startFileImport } from '@/lib/imports';
+import { importQueueReady, queueDownResponse, queueFailure } from '@/lib/queues';
 
 // Vercel rejects request bodies over 4.5 MB before they reach this route, so
 // cap below that. Larger files go straight to the bucket (upload-url, F3.8).
@@ -56,8 +57,12 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'File exceeds the 4 MB limit.' }, { status: 422 });
   }
 
+  // Nothing is saved unless the import can be queued (K1).
+  if (!(await importQueueReady())) return queueDownResponse();
+
   const fileKey = await saveImportFile(file.name, Buffer.from(await file.arrayBuffer()));
-  const started = await startFileImport({ organisationId, fileName: file.name, fileSize: file.size, fileKey });
+  const started = await startFileImport({ organisationId, fileName: file.name, fileSize: file.size, fileKey }).catch(queueFailure);
+  if (started instanceof NextResponse) return started;
   await audit({ id: manager.id, organisationId }, 'import.upload', { type: 'import', id: started.importRunId, label: file.name }, {
     bytes: file.size,
   });

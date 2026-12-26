@@ -18,6 +18,7 @@ import { readSourceRows } from '@koora/connectors';
 import { readImportFile } from '@koora/storage';
 import type { DatasetTarget } from '@koora/db';
 import { processDatasetImport } from './processDatasetImport.js';
+import { recordImportOutcome } from '../lib/importOutcome.js';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -257,10 +258,11 @@ export async function processImportProcessor(job: Job<ProcessImportJobData>): Pr
     await recordActivation(prisma, organisationId, 'IMPORT_COMPLETED');
   }
 
-  // Mark DataSource as active
-  await prisma.dataSource.update({
-    where: { id: dataSource.id },
-    data: { status: 'ACTIVE', lastSyncedAt: new Date() },
+  // Active when any row went in; in error, with the first reason, when none did (K10).
+  await recordImportOutcome(dataSource.id, {
+    rowsTotal: rows.length,
+    rowsImported: rowsProcessed,
+    firstError: errorLog[0] && `Row ${errorLog[0].row}: ${errorLog[0].error}`,
   });
 
   console.log(

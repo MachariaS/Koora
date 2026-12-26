@@ -18,6 +18,8 @@ const isPublicRoute = createRouteMatcher([
   '/api/public/(.*)',
 ]);
 
+const isApiRoute = createRouteMatcher(['/api(.*)', '/trpc(.*)']);
+
 export default clerkMiddleware(async (auth, request) => {
   // The admin console (O5) answers only on its own host when ADMIN_HOST is set.
   // Staff access itself is checked on every console page and API route.
@@ -25,6 +27,11 @@ export default clerkMiddleware(async (auth, request) => {
   if (route === 'not_found') return new NextResponse('Not found', { status: 404 });
   if (route === 'console_home') return NextResponse.redirect(new URL('/', request.url));
   if (!isPublicRoute(request)) {
+    // An API call whose session has ended gets a 401 the browser can act on,
+    // not the 404 auth.protect() gives, which reads as missing data (K12).
+    if (isApiRoute(request) && !(await auth()).userId) {
+      return NextResponse.json({ error: 'Your session has ended. Sign in again.' }, { status: 401 });
+    }
     await auth.protect();
   }
   if (route === 'rewrite') {

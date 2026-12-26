@@ -3,7 +3,7 @@ import { decryptCredentials, encryptCredentials, isTableKind, listSourceTables, 
 import { prisma } from '@koora/db';
 import { requireManager } from '@/lib/agent/session';
 import { audit } from '@/lib/audit';
-import { getImportQueue, IMPORT_JOB_OPTIONS } from '@/lib/queues';
+import { addImportJob, importQueueReady, QUEUE_DOWN_MESSAGE, queueDownResponse, queueFailure } from '@/lib/queues';
 import { looksLikePeopleHeaders, sheetRunWhere } from '@/lib/sheetSources';
 import { parseBody, sheetTabsSchema } from '@/lib/validation';
 
@@ -146,6 +146,9 @@ export async function POST(request: NextRequest, { params }: Params) {
   const { credentials } = await prisma.dataSource.findUniqueOrThrow({ where: { id: source.id }, select: { credentials: true } });
   const creds = decryptCredentials<Credentials>(credentials, organisationId);
 
+  // Nothing is saved unless the imports can be queued (K1).
+  if (!(await importQueueReady())) return queueDownResponse();
+
   const people: string[] = [];
   const datasets: { dataSourceId: string; importRunId: string }[] = [];
   for (const [i, pick] of picks.entries()) {
@@ -163,7 +166,8 @@ export async function POST(request: NextRequest, { params }: Params) {
       : await prisma.dataSource.create({ data: { ...data, organisationId, kind: source.kind, status: 'PENDING' }, select: { id: true } });
 
     if (pick.as === 'people') {
-      await getImportQueue().add('detect-columns', { dataSourceId: id }, IMPORT_JOB_OPTIONS);
+      const job = await addImportJob('detect-columns', { dataSourceId: id }).catch(queueFailure);
+      if (job instanceof NextResponse) return job;
       people.push(id);
     } else {
       // The dataset is named after the tab, or the file when the tab has the name it was made with.
@@ -172,7 +176,11 @@ export async function POST(request: NextRequest, { params }: Params) {
         data: { dataSourceId: id, status: 'QUEUED', startedAt: new Date(), metadata: { fileName, sheet: true } },
         select: { id: true },
       });
-      await getImportQueue().add('parse-import', { importRunId: run.id, organisationId }, IMPORT_JOB_OPTIONS);
+      const job = await addImportJob('parse-import', { importRunId: run.id, organisationId }).catch(queueFailure);
+      if (job instanceof NextResponse) {
+        await prisma.importRun.update({ where: { id: run.id }, data: { status: 'FAILED', completedAt: new Date(), errorLog: [QUEUE_DOWN_MESSAGE] } });
+        return job;
+      }
       datasets.push({ dataSourceId: id, importRunId: run.id });
     }
     await audit(manager, reuse ? 'source.update' : 'source.connect', { type: 'source', id, label: data.name }, {

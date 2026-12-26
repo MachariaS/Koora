@@ -13,7 +13,7 @@ const { db, queue, storage, sheets } = vi.hoisted(() => ({
 
 vi.mock('@koora/db', () => ({ prisma: db }));
 vi.mock('@koora/storage', () => ({ ...storage, MAX_PROXIED_BYTES: 4 * 1024 * 1024 }));
-vi.mock('@/lib/queues', () => ({ getImportQueue: () => queue, IMPORT_JOB_OPTIONS: {} }));
+vi.mock('@/lib/queues', async () => (await import('@/lib/testing/queueMock')).queueMock(() => queue));
 vi.mock('@/lib/sheetSources', () => sheets);
 
 import { hashPushKey } from '@koora/connectors';
