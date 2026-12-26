@@ -6,6 +6,7 @@
   "types": "src/index.ts",
   "dependencies": {
     "@koora/db": "workspace:*",
+    "@koora/storage": "workspace:*",
     "@prisma/client": "^5.20.0",
     "googleapis": "^144.0.0"
   },

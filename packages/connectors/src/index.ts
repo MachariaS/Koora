@@ -8,6 +8,8 @@ export { airtableConnector, listAirtableBases } from './connectors/airtable';
 export type { AirtableCredentials, AirtableBase } from './connectors/airtable';
 export { restApiConnector, previewRestApi, RestApiError } from './connectors/restApi';
 export type { RestApiCredentials, RestAuth, RestPagination } from './connectors/restApi';
+export { pushApiConnector, PushApiError, newPushKey, hashPushKey, pushKeyMatches, pushCredentialsOf, rowsOfPush, MAX_PUSH_ROWS, MIN_PUSH_INTERVAL_MS } from './connectors/pushApi';
+export type { PushApiCredentials } from './connectors/pushApi';
 export { isPrivateAddress, SafeFetchError } from './lib/safeFetch';
 export { isRowSourceKind, isTableKind, listSourceTables, readSourceRows, ROW_SOURCE_KINDS, TABLE_KINDS } from './lib/tables';
 export type { RowSourceKind, SourceTable, TableKind } from './lib/tables';

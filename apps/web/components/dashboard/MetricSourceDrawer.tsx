@@ -17,6 +17,7 @@ const KIND_LABELS: Record<string, string> = {
   GOOGLE_SHEETS: 'Google Sheets',
   AIRTABLE: 'Airtable',
   REST_API: 'REST API',
+  PUSH_API: 'Push API',
   WORKDAY: 'Workday',
   CUSTOM: 'Custom',
 };

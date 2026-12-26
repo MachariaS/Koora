@@ -79,6 +79,8 @@ const routes: Record<string, { allowed: Role[]; call: () => Promise<Call> }> = {
   'sheet tabs GET': { allowed: ['OWNER', 'ADMIN'], call: async () => { const m = await import('../data-sources/[id]/tabs/route'); return () => m.GET(req(), params); } },
   'sheet tabs POST': { allowed: ['OWNER', 'ADMIN'], call: async () => { const m = await import('../data-sources/[id]/tabs/route'); return () => m.POST(req({ tabs: [{ sheetId: 0, as: 'people' }] }), params); } },
   'rest api connect POST': { allowed: ['OWNER', 'ADMIN'], call: async () => { const m = await import('../connectors/rest-api/connect/route'); return () => m.POST(req({})); } },
+  'push api connect POST': { allowed: ['OWNER', 'ADMIN'], call: async () => { const m = await import('../connectors/push-api/connect/route'); return () => m.POST(req({ name: 'Payroll' })); } },
+  'push api key POST': { allowed: ['OWNER', 'ADMIN'], call: async () => { const m = await import('../connectors/push-api/[id]/key/route'); return () => m.POST(req(), params); } },
   'import restart POST': { allowed: ['OWNER', 'ADMIN'], call: async () => { const m = await import('../imports/[id]/restart/route'); return () => m.POST(req(), params); } },
   'data-source schedule PUT': { allowed: ['OWNER', 'ADMIN'], call: async () => { const m = await import('../data-sources/[id]/schedule/route'); return () => m.PUT(req({ frequency: 'DAILY' }), params); } },
   'dashboard shares POST': { allowed: ['OWNER', 'ADMIN'], call: async () => { const m = await import('../dashboard/layouts/[id]/shares/route'); return () => m.POST(req({}), params); } },

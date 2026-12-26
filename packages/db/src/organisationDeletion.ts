@@ -23,6 +23,15 @@ export async function importFileKeys(
     const metadata = (run.metadata ?? {}) as Record<string, unknown>;
     if (typeof metadata.fileKey === 'string' && !metadata.fileDeletedAt) keys.add(metadata.fileKey);
   }
+  // A push API source (D1.3) keeps its latest push as a file, named on the source itself.
+  const pushes = await prisma.dataSource.findMany({
+    where: { kind: 'PUSH_API', ...('dataSourceId' in scope ? { id: scope.dataSourceId } : { organisationId: scope.organisationId }) },
+    select: { credentials: true },
+  });
+  for (const source of pushes) {
+    const fileKey = (source.credentials as { fileKey?: unknown } | null)?.fileKey;
+    if (typeof fileKey === 'string') keys.add(fileKey);
+  }
   return [...keys];
 }
 

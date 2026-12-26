@@ -75,6 +75,11 @@ export const restApiConnectSchema = z.object({
 });
 export type RestApiConnectInput = z.infer<typeof restApiConnectSchema>;
 
+/** A push API source (D1.3): only a name; the key is made by Koora. */
+export const pushApiConnectSchema = z.object({
+  name: z.string().trim().min(1, 'Give the source a name.').max(120),
+});
+
 export const confirmMappingsSchema = z.object({
   mappings: z
     .array(

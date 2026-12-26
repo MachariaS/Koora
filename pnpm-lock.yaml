@@ -262,6 +262,9 @@ importers:
       '@koora/db':
         specifier: workspace:*
         version: link:../db
+      '@koora/storage':
+        specifier: workspace:*
+        version: link:../storage
       '@prisma/client':
         specifier: ^5.20.0
         version: 5.22.0(prisma@5.22.0)

@@ -347,12 +347,19 @@ export async function readRestApiRows(dataSource: DataSource, raw: boolean): Pro
   } catch (err) {
     throw explain(err);
   }
+  return toTable(rows, raw);
+}
+
+/**
+ * Flattened rows as a table: every row has every column, so a field an API
+ * leaves out when empty is not mistaken for a missing column. Empty rows go.
+ */
+export function toTable(rows: Record<string, unknown>[], raw: boolean): { columns: string[]; rows: Record<string, RestCell>[] } {
   const columns = columnsOf(rows);
   return {
     columns,
     rows: rows.flatMap((r) => {
       if (Object.values(r).every((v) => v == null || v === '')) return [];
-      // Every row has every column, so a field an API leaves out when empty is not mistaken for a missing column.
       return [Object.fromEntries(columns.map((c) => [c, raw ? cellToRaw(r[c]) : cellToString(r[c])]))];
     }),
   };

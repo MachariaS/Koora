@@ -1,7 +1,7 @@
 import { auth } from '@clerk/nextjs/server';
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@koora/db';
-import { googleSheetsConnector, airtableConnector, isRowSourceKind, restApiConnector } from '@koora/connectors';
+import { googleSheetsConnector, airtableConnector, isRowSourceKind, restApiConnector, pushApiConnector } from '@koora/connectors';
 import type { ConnectorAdapter } from '@koora/connectors';
 import { getImportQueue, IMPORT_JOB_OPTIONS } from '@/lib/queues';
 import { confirmMappingsSchema, parseBody } from '@/lib/validation';
@@ -16,6 +16,7 @@ function resolveDetectColumnsConnector(kind: string): ConnectorAdapter | null {
     case 'GOOGLE_SHEETS': return googleSheetsConnector;
     case 'AIRTABLE': return airtableConnector;
     case 'REST_API': return restApiConnector;
+    case 'PUSH_API': return pushApiConnector;
     default: return null;
   }
 }

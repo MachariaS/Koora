@@ -38,6 +38,7 @@ export const AUDIT_ACTIONS = {
   'metric.update': { label: 'Changed an organisation metric', category: 'change' },
   'source.connect': { label: 'Connected a data source', category: 'change' },
   'source.update': { label: 'Changed a data source', category: 'change' },
+  'source.key': { label: 'Made a new push API key', category: 'change' },
   'source.delete': { label: 'Removed a data source', category: 'delete' },
   'source.sync': { label: 'Started a sync', category: 'change' },
   'source.schedule': { label: 'Changed a sync schedule', category: 'change' },

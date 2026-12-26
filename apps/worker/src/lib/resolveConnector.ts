@@ -1,4 +1,4 @@
-import { greenhouseConnector, bamboohrConnector, googleSheetsConnector, airtableConnector, restApiConnector } from '@koora/connectors';
+import { greenhouseConnector, bamboohrConnector, googleSheetsConnector, airtableConnector, restApiConnector, pushApiConnector } from '@koora/connectors';
 import type { ConnectorAdapter } from '@koora/connectors';
 
 export function resolveConnector(kind: string): ConnectorAdapter {
@@ -8,6 +8,7 @@ export function resolveConnector(kind: string): ConnectorAdapter {
     case 'GOOGLE_SHEETS': return googleSheetsConnector;
     case 'AIRTABLE': return airtableConnector;
     case 'REST_API': return restApiConnector;
+    case 'PUSH_API': return pushApiConnector;
     default: throw new Error(`No connector adapter registered for kind: ${kind}`);
   }
 }

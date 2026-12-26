@@ -49,6 +49,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Privacy policy: Gemini row and AI section updated to describe the redaction.
 
 ### Added
+- **Push API as a source.** Set up an address and a key, then your own systems, or tools such as
+  Zapier and Make, send rows to Koora as JSON. After the first push, map its columns as a dataset
+  or people; every later push replaces the rows and is imported as mapped. The key is shown once
+  and only a fingerprint of it is kept; a new key can be made at any time, and the old one stops
+  working at once.
 - **Any REST API as a source.** Connect an API that answers with JSON, with an API key, bearer token
   or user name and password, say where the rows are, and how it pages. Koora checks the settings by
   reading the first page, then the rows become a dataset or people, synced on a schedule. Requests go

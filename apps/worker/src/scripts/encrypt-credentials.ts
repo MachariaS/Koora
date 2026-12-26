@@ -19,6 +19,8 @@ async function main() {
   const dryRun = process.argv.includes('--dry-run');
   const version = currentCredentialsKeyVersion();
   const sources = await prisma.dataSource.findMany({
+    // A push API source holds only a hash of its key, and its file key must stay readable for deletion.
+    where: { kind: { not: 'PUSH_API' } },
     select: { id: true, organisationId: true, kind: true, credentials: true },
   });
 
