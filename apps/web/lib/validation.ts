@@ -166,6 +166,14 @@ export const datasetImportSchema = z
   })
   .strict();
 
+/** Jobs, applications or offers, with the column chosen for each field (K3). */
+export const hiringImportSchema = z
+  .object({
+    kind: z.enum(['jobs', 'applications', 'offers']),
+    columns: z.record(z.string().min(1).max(40), z.string().min(1).max(200)),
+  })
+  .strict();
+
 // ── Helper ────────────────────────────────────────────────────────────────────
 
 // ── Direct uploads (F3.8) ──────────────────────────────────────────────────────

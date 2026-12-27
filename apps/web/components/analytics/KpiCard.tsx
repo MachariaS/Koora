@@ -4,8 +4,11 @@ import type { ReactNode } from 'react';
 
 interface Props {
   title: string;
-  value: number | string;
+  /** Null when there was nothing to measure: shown as a dash with `emptyCaption` (K7). */
+  value: number | string | null;
   unit?: string;
+  /** The caption when the value is null, e.g. "No offers in this period". */
+  emptyCaption?: string;
   trend?: number;
   trendLabel?: string;
   /** Short line under the value explaining what it measures. */
@@ -35,7 +38,9 @@ function TrendBadge({ trend, label }: { trend: number; label?: string }) {
  * A single headline number. It fills its parent, so it sits flush inside a
  * dashboard widget card rather than drawing a second card of its own.
  */
-export function KpiCard({ title, value, unit, trend, trendLabel, caption, icon, badge, status, loading = false }: Props) {
+export function KpiCard({ title, value, unit, emptyCaption, trend, trendLabel, caption, icon, badge, status, loading = false }: Props) {
+  const empty = value === null;
+  const shownCaption = empty ? (emptyCaption ?? caption) : caption;
   return (
     <div className="flex h-full flex-col justify-between p-5">
       <div className="flex items-start justify-between gap-3">
@@ -55,12 +60,12 @@ export function KpiCard({ title, value, unit, trend, trendLabel, caption, icon, 
       ) : (
         <div>
           <p className="flex items-baseline gap-1 text-3xl font-semibold tracking-tight text-white tabular-nums">
-            {typeof value === 'number' ? value.toLocaleString() : value}
-            {unit && <span className="text-base font-normal text-neutral-500">{unit}</span>}
+            {empty ? <span aria-label="No data">—</span> : typeof value === 'number' ? value.toLocaleString() : value}
+            {unit && !empty && <span className="text-base font-normal text-neutral-500">{unit}</span>}
           </p>
           <div className="mt-1 flex min-h-[20px] items-center gap-2">
-            {trend !== undefined && <TrendBadge trend={trend} label={trendLabel} />}
-            {caption && <span className="truncate text-xs text-neutral-500">{caption}</span>}
+            {trend !== undefined && !empty && <TrendBadge trend={trend} label={trendLabel} />}
+            {shownCaption && <span className="truncate text-xs text-neutral-500">{shownCaption}</span>}
             {badge}
           </div>
           {status && <div className="mt-1">{status}</div>}

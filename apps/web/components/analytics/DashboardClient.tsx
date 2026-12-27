@@ -16,8 +16,9 @@ export interface DashboardData {
   headcount: number;
   hiresByPeriod: number;
   attritionRate: number;
-  offerAcceptance: number;
-  timeToFill: number;
+  /** Null when nothing was measured in the period (K7). */
+  offerAcceptance: number | null;
+  timeToFill: number | null;
   trend: TrendPoint[];
   pipeline: FunnelPoint[];
   deptBreakdown: DeptPoint[];
@@ -118,12 +119,14 @@ export function DashboardClient({ initial, initialFilters, departments, updatedA
           title="Offer Acceptance"
           value={data.offerAcceptance}
           unit="%"
+          emptyCaption="No offers in this period"
           loading={loading}
         />
         <KpiCard
           title="Avg Time to Fill"
           value={data.timeToFill}
           unit="days"
+          emptyCaption="No roles filled in this period"
           loading={loading}
         />
       </div>

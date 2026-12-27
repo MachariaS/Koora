@@ -1,9 +1,10 @@
 import type { Job } from 'bullmq';
-import { prisma, recordActivation, type DatasetTarget } from '@koora/db';
+import { prisma, recordActivation, type DatasetTarget, type HiringTarget } from '@koora/db';
 import { isRowSourceKind, readSourceRows } from '@koora/connectors';
 import { resolveConnector } from '../lib/resolveConnector.js';
 import { recordSyncFailure, recordSyncSuccess } from '../lib/syncAlerts.js';
 import { processDatasetImport } from './processDatasetImport.js';
+import { processHiringImport } from './processHiringImport.js';
 
 export interface ConnectorSyncJobData {
   dataSourceId: string;
@@ -16,14 +17,14 @@ function isFinalAttempt(job: Job): boolean {
   return (job.attemptsMade ?? 0) + 1 >= (job.opts?.attempts ?? 1);
 }
 
-/** The dataset a spreadsheet tab, Airtable table or REST API was mapped to, when it holds other data than people. */
-async function sheetDatasetTarget(dataSourceId: string): Promise<DatasetTarget | null> {
+/** What a spreadsheet tab, Airtable table or REST API was mapped to, when it holds other data than people. */
+async function sheetTarget(dataSourceId: string): Promise<{ datasetTarget?: DatasetTarget; hiringTarget?: HiringTarget } | null> {
   const run = await prisma.importRun.findFirst({
     where: { dataSourceId, metadata: { path: ['sheet'], equals: true } },
     orderBy: { createdAt: 'desc' },
     select: { metadata: true },
   });
-  return (run?.metadata as { datasetTarget?: DatasetTarget } | null)?.datasetTarget ?? null;
+  return (run?.metadata as { datasetTarget?: DatasetTarget; hiringTarget?: HiringTarget } | null) ?? null;
 }
 
 export async function connectorSyncProcessor(
@@ -54,7 +55,21 @@ export async function connectorSyncProcessor(
   });
 
   try {
-    const target = isRowSourceKind(dataSource.kind) ? await sheetDatasetTarget(dataSourceId) : null;
+    const mapped = isRowSourceKind(dataSource.kind) ? await sheetTarget(dataSourceId) : null;
+    if (mapped?.hiringTarget) {
+      const { rows } = await readSourceRows(dataSource, false);
+      const { error } = await processHiringImport({
+        importRunId: importRun.id,
+        organisationId: dataSource.organisationId,
+        dataSourceId,
+        target: mapped.hiringTarget,
+        rows,
+      });
+      if (error) await recordSyncFailure(dataSourceId, error);
+      else await recordSyncSuccess(dataSourceId);
+      return;
+    }
+    const target = mapped?.datasetTarget;
     if (target) {
       const { rows } = await readSourceRows(dataSource, true);
       const { error } = await processDatasetImport({

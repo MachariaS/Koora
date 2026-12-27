@@ -44,6 +44,8 @@ interface OpenRole {
   department: string | null;
   openedAt: string | null;
   applicationCount: number;
+  /** People the role hires (K3); missing from answers cached before it. */
+  openings?: number;
 }
 
 // ── API fetch helper ──────────────────────────────────────────────────────────
@@ -110,27 +112,26 @@ const ICONS = {
   ),
 };
 
-const KPI_META: Record<string, { title: string; unit?: string; caption: string; icon: React.ReactNode }> = {
+const KPI_META: Record<string, { title: string; unit?: string; caption: string; empty?: string; icon: React.ReactNode }> = {
   'kpi-headcount':        { title: 'Total Headcount', caption: 'Active employees', icon: ICONS.people },
   'kpi-hires':            { title: 'Hires', caption: 'Joined in this period', icon: ICONS.hire },
   'kpi-attrition':        { title: 'Attrition Rate', unit: '%', caption: 'Of average headcount', icon: ICONS.exit },
-  'kpi-time-to-fill':     { title: 'Avg Time to Fill', unit: 'days', caption: 'Role opened to hire', icon: ICONS.clock },
-  'kpi-offer-acceptance': { title: 'Offer Acceptance', unit: '%', caption: 'Offers accepted', icon: ICONS.check },
+  'kpi-time-to-fill':     { title: 'Avg Time to Fill', unit: 'days', caption: 'Role opened to hire', empty: 'No roles filled in this period', icon: ICONS.clock },
+  'kpi-offer-acceptance': { title: 'Offer Acceptance', unit: '%', caption: 'Offers accepted', empty: 'No offers in this period', icon: ICONS.check },
 };
-
-/** An average or a rate: here 0 nearly always means nothing was measured, so it is not judged. */
-const ZERO_IS_EMPTY = ['kpi-time-to-fill', 'kpi-offer-acceptance'];
 
 function KpiWidget({ widgetType, data, loading, notes, target }: { widgetType: string; data: number | null; loading: boolean; notes: FilterNote[]; target?: Target }) {
   const m = KPI_META[widgetType] ?? { title: widgetType, caption: '', icon: null };
-  const judged = typeof data === 'number' && !(data === 0 && ZERO_IS_EMPTY.includes(widgetType));
+  // Nothing measured (null) is shown as a dash and not judged; a true 0 is (K7).
+  const judged = typeof data === 'number';
   const unit = m.unit === '%' ? '%' : m.unit ? ` ${m.unit}` : '';
   return (
     <KpiCard
       title={m.title}
-      value={data ?? 0}
+      value={typeof data === 'number' ? data : null}
       unit={m.unit}
       caption={m.caption}
+      emptyCaption={m.empty ?? 'No data in this period'}
       icon={m.icon}
       badge={<FilterBadges notes={notes} />}
       status={
@@ -177,14 +178,19 @@ function RecentHiresTable({ data, loading }: { data: RecentHire[]; loading: bool
 function OpenRolesTable({ data, loading }: { data: OpenRole[]; loading: boolean }) {
   if (loading) return <div className="h-full min-h-[120px] animate-pulse rounded-xl bg-neutral-800/60" />;
   if (!data?.length) return <p className="flex h-full items-center justify-center text-sm text-neutral-500">No open roles right now.</p>;
+  const positions = data.reduce((sum, r) => sum + (r.openings ?? 1), 0);
   return (
     <div className="h-full overflow-auto">
+      <p className="mb-2 text-xs text-neutral-500">
+        {data.length} {data.length === 1 ? 'role' : 'roles'}, {positions} {positions === 1 ? 'position' : 'positions'}
+      </p>
       <table className="w-full text-left text-sm">
         <thead>
           <tr className="sticky top-0 border-b border-neutral-800 bg-neutral-900 text-xs uppercase tracking-wide text-neutral-500">
             <th className="py-2 pr-4 font-medium">Role</th>
             <th className="py-2 pr-4 font-medium">Department</th>
             <th className="py-2 pr-4 font-medium">Opened</th>
+            <th className="py-2 pr-4 font-medium">Positions</th>
             <th className="py-2 font-medium">Applications</th>
           </tr>
         </thead>
@@ -196,6 +202,7 @@ function OpenRolesTable({ data, loading }: { data: OpenRole[]; loading: boolean 
               <td className="py-2 pr-4 text-neutral-500">
                 {r.openedAt ? new Date(r.openedAt).toLocaleDateString() : '—'}
               </td>
+              <td className="py-2 pr-4 text-neutral-400">{r.openings ?? 1}</td>
               <td className="py-2 text-teal-400">{r.applicationCount}</td>
             </tr>
           ))}

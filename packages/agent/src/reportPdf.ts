@@ -108,7 +108,11 @@ export async function renderReportPdf(organisationName: string, run: ReportRunVi
   heading('Key figures', 70);
   const cards = [
     ...report.figures.map((f) => ({ name: f.label, value: show(f.value, f.format), note: f.previous === null ? `No figure for ${report.previousLabel}` : `${show(f.previous, f.format)} in ${report.previousLabel}` })),
-    { name: 'Open roles', value: number(report.openRoles), note: `On ${date(report.builtAt)}` },
+    {
+      name: 'Open roles',
+      value: number(report.openRoles),
+      note: `${report.openPositions !== undefined && report.openPositions !== report.openRoles ? `${number(report.openPositions)} positions · ` : ''}On ${date(report.builtAt)}`,
+    },
   ];
   const gap = 10;
   const cardW = (INNER - gap * 3) / 4;

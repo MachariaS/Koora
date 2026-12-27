@@ -153,6 +153,7 @@ export async function analyticsResponse(
             title: true,
             department: true,
             openedAt: true,
+            openings: true,
             _count: { select: { applications: true } },
           },
         });
@@ -162,6 +163,7 @@ export async function analyticsResponse(
             title: r.title,
             department: r.department,
             openedAt: r.openedAt,
+            openings: r.openings,
             applicationCount: r._count.applications,
           })),
         );

@@ -16,8 +16,9 @@ import {
 import { Prisma } from '@prisma/client';
 import { readSourceRows } from '@koora/connectors';
 import { readImportFile } from '@koora/storage';
-import type { DatasetTarget } from '@koora/db';
+import type { DatasetTarget, HiringTarget } from '@koora/db';
 import { processDatasetImport } from './processDatasetImport.js';
+import { processHiringImport } from './processHiringImport.js';
 import { recordImportOutcome } from '../lib/importOutcome.js';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -131,7 +132,7 @@ export async function processImportProcessor(job: Job<ProcessImportJobData>): Pr
 
   if (!importRun) throw new Error(`ImportRun ${importRunId} not found`);
 
-  const meta = (importRun.metadata ?? {}) as { fileKey?: string; ext?: string; sheet?: boolean; datasetTarget?: DatasetTarget };
+  const meta = (importRun.metadata ?? {}) as { fileKey?: string; ext?: string; sheet?: boolean; datasetTarget?: DatasetTarget; hiringTarget?: HiringTarget };
 
   const { dataSource } = importRun;
   const organisationId = dataSource.organisation.id;
@@ -155,6 +156,18 @@ export async function processImportProcessor(job: Job<ProcessImportJobData>): Pr
       target: meta.datasetTarget,
       rows: await readRows(),
       replace: meta.sheet,
+    });
+    return;
+  }
+
+  // Jobs, applications or offers (K3).
+  if (meta.hiringTarget) {
+    await processHiringImport({
+      importRunId,
+      organisationId,
+      dataSourceId: dataSource.id,
+      target: meta.hiringTarget,
+      rows: await readRows(),
     });
     return;
   }

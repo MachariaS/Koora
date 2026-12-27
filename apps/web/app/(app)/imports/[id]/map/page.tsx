@@ -1,10 +1,11 @@
 import { auth } from '@clerk/nextjs/server';
 import { redirect, notFound } from 'next/navigation';
-import { prisma, type DatasetDraft } from '@koora/db';
+import { HIRING_FIELDS, HIRING_KINDS, prisma, sensitiveCategoryOf, suggestHiringColumns, suggestHiringKind, type DatasetDraft } from '@koora/db';
 import { restartProblem } from '@/lib/imports';
 import { BackToImports } from '../BackToImports';
 import { FailedImportActions } from '../FailedImportActions';
 import { DatasetForm } from './DatasetForm';
+import { HiringForm } from './HiringForm';
 import { ImportTarget } from './ImportTarget';
 import { MappingForm } from './MappingForm';
 import { WaitingForReady } from './WaitingForReady';
@@ -13,6 +14,7 @@ interface ImportRunMetadata {
   fileName?: string;
   /** Reads a Google Sheets tab rather than a file. */
   sheet?: boolean;
+  columns?: string[];
   sampleRows?: Record<string, string | number | boolean | null>[];
   suggestedTarget?: 'people' | 'dataset';
   datasetDraft?: DatasetDraft;
@@ -104,6 +106,28 @@ export default async function MapPage({
     : [];
   const sampleRows = ((meta.sampleRows ?? []) as Record<string, string | number | boolean | null>[]).slice(0, 3);
 
+  // Jobs, applications or offers (K3): the type and each field's column are
+  // suggested from the headers, and the person can change both.
+  const headers = meta.columns ?? fieldMappings.map((fm) => fm.sourceField);
+  const hiringKind = suggestHiringKind(headers);
+  const hiringColumns = headers.map((name) => ({
+    name,
+    sampleValues: sensitiveCategoryOf(name) ? [] : sampleRows.map((row) => String(row[name] ?? '')).filter(Boolean),
+  }));
+  const hiringForms = Object.fromEntries(
+    HIRING_KINDS.map((kind) => [
+      kind,
+      <HiringForm
+        key={kind}
+        importRunId={importRunId}
+        kind={kind}
+        fields={HIRING_FIELDS[kind].map(({ key, label, hint, required }) => ({ key, label, hint, required }))}
+        columns={hiringColumns}
+        suggested={suggestHiringColumns(kind, headers)}
+      />,
+    ]),
+  ) as Record<(typeof HIRING_KINDS)[number], React.ReactNode>;
+
   const mappingForm = (
     <MappingForm
       importRunId={importRunId}
@@ -136,9 +160,11 @@ export default async function MapPage({
 
       {draft ? (
         <ImportTarget
-          suggested={meta.suggestedTarget ?? 'people'}
-          people={mappingForm}
-          dataset={
+          suggested={hiringKind ?? meta.suggestedTarget ?? 'people'}
+          forms={{
+          people: mappingForm,
+          ...hiringForms,
+          dataset: (
             <DatasetForm
               importRunId={importRunId}
               draft={draft}
@@ -156,7 +182,8 @@ export default async function MapPage({
                   : sampleRows.map((row) => String(row[c.sourceField] ?? '')).filter(Boolean),
               }))}
             />
-          }
+          ),
+          }}
         />
       ) : (
         mappingForm

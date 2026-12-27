@@ -2,38 +2,39 @@
 
 import { useState, type ReactNode } from 'react';
 
-/** Chooses between importing people records and a custom dataset (F3.2). */
-export function ImportTarget({
-  suggested,
-  people,
-  dataset,
-}: {
-  suggested: 'people' | 'dataset';
-  people: ReactNode;
-  dataset: ReactNode;
-}) {
+export type ImportTargetKind = 'people' | 'dataset' | 'jobs' | 'applications' | 'offers';
+
+const OPTIONS: { value: ImportTargetKind; title: string; hint: string }[] = [
+  { value: 'people', title: 'People records', hint: 'Employees, one row per person.' },
+  { value: 'jobs', title: 'Jobs', hint: 'Open and filled roles, one row per job.' },
+  { value: 'applications', title: 'Applications', hint: 'Candidates applying to jobs, one row per application.' },
+  { value: 'offers', title: 'Offers', hint: 'Offers made to candidates, one row per offer.' },
+  { value: 'dataset', title: 'A dataset', hint: 'Anything else: visits, sales, tickets. Charted over time.' },
+];
+
+/** Chooses what a file holds: people, hiring records (K3) or a custom dataset (F3.2). */
+export function ImportTarget({ suggested, forms }: { suggested: ImportTargetKind; forms: Record<ImportTargetKind, ReactNode> }) {
   const [target, setTarget] = useState(suggested);
-  const option = (value: 'people' | 'dataset', title: string, hint: string) => (
-    <button
-      type="button"
-      role="radio"
-      aria-checked={target === value}
-      onClick={() => setTarget(value)}
-      className={`flex-1 rounded-xl border px-4 py-3 text-left text-sm transition ${
-        target === value ? 'border-teal-500 bg-teal-500/10 ring-1 ring-teal-500' : 'border-neutral-700 bg-neutral-900 hover:bg-neutral-800/50'
-      }`}
-    >
-      <span className="block font-semibold text-white">{title}</span>
-      <span className="block text-xs text-neutral-400">{hint}</span>
-    </button>
-  );
   return (
     <div className="space-y-6">
-      <div role="radiogroup" aria-label="What does this file hold?" className="flex flex-col gap-3 sm:flex-row">
-        {option('people', 'People records', 'Employees or pipeline candidates, one row per person.')}
-        {option('dataset', 'A dataset', 'Anything else: visits, sales, tickets. Charted over time.')}
+      <div role="radiogroup" aria-label="What does this file hold?" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+        {OPTIONS.map((o) => (
+          <button
+            key={o.value}
+            type="button"
+            role="radio"
+            aria-checked={target === o.value}
+            onClick={() => setTarget(o.value)}
+            className={`rounded-xl border px-4 py-3 text-left text-sm transition ${
+              target === o.value ? 'border-teal-500 bg-teal-500/10 ring-1 ring-teal-500' : 'border-neutral-700 bg-neutral-900 hover:bg-neutral-800/50'
+            }`}
+          >
+            <span className="block font-semibold text-white">{o.title}</span>
+            <span className="block text-xs text-neutral-400">{o.hint}</span>
+          </button>
+        ))}
       </div>
-      {target === 'people' ? people : dataset}
+      {forms[target]}
     </div>
   );
 }

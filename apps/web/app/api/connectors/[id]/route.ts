@@ -91,6 +91,8 @@ export async function DELETE(
   await prisma.$transaction([
     ...(purge
       ? [
+          prisma.offer.deleteMany({ where: { dataSourceId } }),
+          prisma.application.deleteMany({ where: { dataSourceId } }),
           prisma.pipelineRole.deleteMany({ where: { dataSourceId } }),
           prisma.employee.deleteMany({ where: { dataSourceId } }),
           prisma.datasetRow.deleteMany({ where: { dataSourceId } }),

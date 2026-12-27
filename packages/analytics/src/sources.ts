@@ -355,7 +355,7 @@ function describeBuiltin(metric: BuiltinSourceMetric, from: Date, to: Date, depa
         details: [{ label: 'Aggregation', value: 'Average' }, { label: 'Field', value: 'Days from opened to filled' }],
         filters: ['Role status is Filled', 'Role opened date is set', ...deptFilter],
         window: `Roles filled ${period}`,
-        notes: ['Shows 0 when no roles were filled in the period.'],
+        notes: ['Shows — when no roles were filled in the period.'],
         models: ['pipelineRole'],
       };
     case 'offerAcceptance':
@@ -365,7 +365,7 @@ function describeBuiltin(metric: BuiltinSourceMetric, from: Date, to: Date, depa
         details: [{ label: 'Aggregation', value: 'Rate' }, { label: 'Date field', value: 'Offer extended date' }],
         filters: deptFilter,
         window: period,
-        notes: ['Shows 0 when no offers were extended in the period.'],
+        notes: ['Shows — when no offers were extended in the period.'],
         models: ['offer'],
       };
   }

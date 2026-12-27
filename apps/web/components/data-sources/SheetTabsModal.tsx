@@ -164,7 +164,7 @@ export function SheetTabsModal({ kind, dataSourceId, position, onClose, onChosen
 
         {picks.length > 0 && (
           <p className="mt-3 text-xs text-neutral-500">
-            People means one row per employee. Choose Other data for anything else, such as visits, targets or costs.
+            People means one row per employee. Choose Other data for anything else, such as jobs, applications, offers, visits or costs.
             {picks.filter((t) => chosen[t.sheetId] === 'people').length > 1 &&
               ` Someone listed on two People ${words.one}s is counted twice.`}
           </p>

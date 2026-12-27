@@ -105,7 +105,12 @@ export function ReportView({ report, commentary, hidden = [], frozenAt }: { repo
         ))}
         <div className="break-inside-avoid rounded-2xl border border-neutral-800/80 bg-neutral-900/70 p-5">
           <p className="text-xs font-medium text-neutral-400">{frozenAt ? 'Open roles' : 'Open roles today'}</p>
-          <p className="mt-2 text-2xl font-semibold tracking-tight text-white">{number(report.openRoles)}</p>
+          <p className="mt-2 text-2xl font-semibold tracking-tight text-white">
+            {number(report.openRoles)}
+            {report.openPositions !== undefined && report.openPositions !== report.openRoles && (
+              <span className="ml-2 text-sm font-normal text-neutral-400">{number(report.openPositions)} positions</span>
+            )}
+          </p>
           <p className="mt-1 text-xs text-neutral-500">{frozenAt ? `On ${frozenAt.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}` : 'As of now, not the end of the period'}</p>
         </div>
       </div>

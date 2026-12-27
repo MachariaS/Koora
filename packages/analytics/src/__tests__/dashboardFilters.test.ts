@@ -100,7 +100,7 @@ describe.skipIf(!hasTestDatabase)('dashboard filters on fixture data', () => {
     expect(await getOfferAcceptanceRate(orgId, from, to, ['Engineering'])).toBe(50);
     expect(await getOfferAcceptanceRate(orgId, from, to, ['Engineering', 'Sales'])).toBe(50);
     expect(await getOfferAcceptanceRate(orgId, daysAgo(28), to, ['Engineering', 'Sales'])).toBeCloseTo(33.3, 0);
-    expect(await getOfferAcceptanceRate(orgId, from, to, ['Marketing'])).toBe(0);
+    expect(await getOfferAcceptanceRate(orgId, from, to, ['Marketing'])).toBeNull();
     expect(await getAttritionRate(orgId, from, to, ['Engineering'])).toBe(0);
     const sales = await getAttritionRate(orgId, from, to, ['Sales']);
     const both = await getAttritionRate(orgId, from, to, ['Sales', 'Engineering']);
@@ -113,7 +113,7 @@ describe.skipIf(!hasTestDatabase)('dashboard filters on fixture data', () => {
     expect(await getTimeToFill(orgId, last(60), ['Sales'])).toBe(20);
     expect(await getTimeToFill(orgId, last(60), ['Engineering', 'Sales'])).toBe(28); // (35 + 20) / 2, in whole days
     expect(await getTimeToFill(orgId, last(25))).toBe(35);
-    expect(await getTimeToFill(orgId, last(10))).toBe(0);
+    expect(await getTimeToFill(orgId, last(10))).toBeNull();
   });
 
   it('filters the charts by department', async () => {
@@ -162,7 +162,7 @@ describe.skipIf(!hasTestDatabase)('dashboard filters on fixture data', () => {
       ...base, field: 'offer.count', aggregation: 'rate', dateField: 'offer.extendedAt', dateWindow: 'all_time',
       rateFilters: [{ field: 'offer.status', operator: 'equals', value: 'ACCEPTED' }],
     });
-    expect(offers.value).toBeCloseTo(await getOfferAcceptanceRate(orgId, from, to, departments), 0);
+    expect(offers.value).toBeCloseTo((await getOfferAcceptanceRate(orgId, from, to, departments))!, 0);
 
     // Headcount has no period: both are as of today.
     const headcount = await run({ ...base, field: 'employee.count', aggregation: 'count', filters: [{ field: 'employee.status', operator: 'not_equals', value: 'INACTIVE' }] });

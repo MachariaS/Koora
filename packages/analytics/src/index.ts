@@ -168,12 +168,13 @@ export async function getHiresByPeriod(
 // ── e) getTimeToFill ──────────────────────────────────────────────────────────
 
 // Roles filled in the period, or in the last 90 days when no period is given.
+// Null when none were: there is nothing to average, which is not 0 days (K7).
 
 export async function getTimeToFill(
   organisationId: string,
   period?: { from: Date; to: Date },
   departments?: Departments,
-): Promise<number> {
+): Promise<number | null> {
   const cutoff = new Date();
   cutoff.setDate(cutoff.getDate() - 90);
 
@@ -188,7 +189,7 @@ export async function getTimeToFill(
     select: { openedAt: true, filledAt: true },
   });
 
-  if (roles.length === 0) return 0;
+  if (roles.length === 0) return null;
 
   const totalDays = roles.reduce((sum, r) => {
     const days = Math.floor(
@@ -201,13 +202,14 @@ export async function getTimeToFill(
 }
 
 // ── f) getOfferAcceptanceRate ─────────────────────────────────────────────────
+// Null when no offers were made in the period; a true 0% stays 0 (K7).
 
 export async function getOfferAcceptanceRate(
   organisationId: string,
   fromDate: Date,
   toDate: Date,
   departments?: Departments,
-): Promise<number> {
+): Promise<number | null> {
   const where = {
     organisationId,
     extendedAt: { gte: fromDate, lte: toDate },
@@ -218,7 +220,7 @@ export async function getOfferAcceptanceRate(
     prisma.offer.count({ where: { ...where, status: 'ACCEPTED' } }),
   ]);
 
-  if (total === 0) return 0;
+  if (total === 0) return null;
   return round2((accepted / total) * 100);
 }
 

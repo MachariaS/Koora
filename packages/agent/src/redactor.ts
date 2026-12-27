@@ -15,7 +15,8 @@ export async function createOrgRedactor(organisationId: string): Promise<Redacto
       distinct: ['fullName'],
     }),
     prisma.application.findMany({
-      where: { pipelineRole: { organisationId } },
+      // An application imported from a list of IDs has no name (K3).
+      where: { pipelineRole: { organisationId }, candidateName: { not: null } },
       select: { candidateName: true },
       distinct: ['candidateName'],
     }),
@@ -28,7 +29,7 @@ export async function createOrgRedactor(organisationId: string): Promise<Redacto
   return createRedactor({
     names: [
       ...employees.map((e) => e.fullName),
-      ...applications.map((a) => a.candidateName),
+      ...applications.flatMap((a) => (a.candidateName ? [a.candidateName] : [])),
       ...users.map((u) => u.name),
     ],
   });

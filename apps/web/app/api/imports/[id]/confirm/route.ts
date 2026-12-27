@@ -52,10 +52,10 @@ export async function POST(
     throw err;
   }
 
-  // Importing as people wins over an earlier choice to import a dataset (F3.2).
+  // Importing as people wins over an earlier choice to import a dataset (F3.2) or hiring records (K3).
   const meta = (importRun.metadata ?? {}) as Record<string, unknown>;
-  if (meta.datasetTarget) {
-    const { datasetTarget: _dropped, ...rest } = meta;
+  if (meta.datasetTarget || meta.hiringTarget) {
+    const { datasetTarget: _dropped, hiringTarget: _hiring, ...rest } = meta;
     await prisma.importRun.update({ where: { id: importRunId }, data: { metadata: JSON.parse(JSON.stringify(rest)) } });
   }
 

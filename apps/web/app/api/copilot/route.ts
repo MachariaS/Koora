@@ -57,8 +57,9 @@ async function buildSystemPrompt(organisationId: string): Promise<string> {
     headcount,
     newHiresLast90Days: hires,
     attritionRatePct: attrition.toFixed(1),
-    avgDaysToFill: timeToFill,
-    offerAcceptanceRatePct: offerAcceptance.toFixed(1),
+    // Nothing measured is said so, never shown as 0 (K7).
+    avgDaysToFill: timeToFill ?? 'no roles filled in the last 90 days',
+    offerAcceptanceRatePct: offerAcceptance === null ? 'no offers in the last 90 days' : offerAcceptance.toFixed(1),
     topDepartments: topDepts || 'N/A',
     hiringPipeline: pipelineTop || 'N/A',
   });

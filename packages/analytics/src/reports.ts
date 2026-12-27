@@ -137,6 +137,8 @@ export interface ReportData {
   /** Headcount at the end of the period, largest first. */
   mix: { location: Array<{ label: string; count: number }>; employmentType: Array<{ label: string; count: number }> };
   openRoles: number;
+  /** People the open roles hire, a role hiring one unless it says more (K3). Missing in reports saved before it. */
+  openPositions?: number;
   notes: string[];
 }
 
@@ -207,7 +209,9 @@ export async function buildReport(
     where: { organisationId, extendedAt: { gte: previous.from, lte: asOf } },
     select: { status: true, extendedAt: true },
   });
-  const openRoles = await prisma.pipelineRole.count({ where: { organisationId, status: 'OPEN' } });
+  const open = await prisma.pipelineRole.aggregate({ where: { organisationId, status: 'OPEN' }, _count: { id: true }, _sum: { openings: true } });
+  const openRoles = open._count.id;
+  const openPositions = open._sum.openings ?? 0;
 
   const movement = workforceMovement(people, period.from, asOf);
   const before = workforceMovement(people, previous.from, previous.to);
@@ -286,6 +290,7 @@ export async function buildReport(
     departments,
     mix: { location: countBy(inPost, 'location'), employmentType: countBy(inPost, 'employmentType') },
     openRoles,
+    openPositions,
     notes,
   };
 }

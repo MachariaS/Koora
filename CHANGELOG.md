@@ -6,7 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Added
+- Jobs, applications and offers can be imported from a sheet, a file or Airtable (K3). Koora suggests
+  the type and which column holds each field from the headers, whatever they are called, and every
+  choice can be changed. Each row is matched by its own ID, so importing the same sheet again updates
+  rows instead of adding them, and rows gone from the sheet are removed only after a run in which
+  every row went in. Candidate names are not imported; other columns are kept as custom fields.
+- Greenhouse now brings in offers, and applications for closed jobs too, so time to fill and offer
+  acceptance work for Greenhouse customers.
+- Open roles show how many positions they hire for, on the dashboard and in reports.
+
 ### Fixed
+- Time to fill and offer acceptance showed 0 when there was nothing to measure (K7). They now show
+  "—" with "No roles filled in this period" or "No offers in this period"; a true 0% still shows as
+  0%. An empty hiring funnel says so and links to Data Sources.
 - Imports and **Sync now** could hang for ever when Koora could not reach its import service (K1).
   They now stop within about 8 seconds with "Koora could not reach its import service, so nothing
   was started", and check the service before saving anything, so a retry no longer meets an empty

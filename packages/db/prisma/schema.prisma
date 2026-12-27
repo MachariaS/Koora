@@ -87,6 +87,8 @@ enum OfferStatus {
   ACCEPTED
   DECLINED
   RESCINDED
+  /// Never answered (K3): still counted among the offers made.
+  EXPIRED
 }
 
 // ── Organisation ──────────────────────────────────────────────────────────────
@@ -336,6 +338,8 @@ model DataSource {
   importRuns    ImportRun[]
   employees     Employee[]
   pipelineRoles PipelineRole[]
+  applications  Application[]
+  offers        Offer[]
   datasetRows   DatasetRow[]
 
   @@index([organisationId])
@@ -452,6 +456,8 @@ model PipelineRole {
   department      String?
   hiringManagerId String?
   status          PipelineRoleStatus @default(OPEN)
+  /// Positions the role hires for (K3): "6 roles, 9 positions".
+  openings        Int                @default(1)
   openedAt        DateTime?
   filledAt        DateTime?
   targetStartDate DateTime?
@@ -479,8 +485,12 @@ model PipelineRole {
 model Application {
   id             String            @id @default(cuid())
   externalId     String?
+  /// The source that wrote it, so a second sync updates it instead of adding it (K3).
+  dataSourceId   String?
   pipelineRoleId String
-  candidateName  String
+  /// Empty when it was imported from a list that holds only a candidate ID (K3).
+  candidateName  String?
+  candidateExternalId String?
   candidateEmail String?
   stage          String
   status         ApplicationStatus @default(ACTIVE)
@@ -494,8 +504,10 @@ model Application {
   updatedAt      DateTime          @updatedAt
 
   pipelineRole PipelineRole @relation(fields: [pipelineRoleId], references: [id], onDelete: Cascade)
+  dataSource   DataSource?  @relation(fields: [dataSourceId], references: [id], onDelete: SetNull)
   offer        Offer?
 
+  @@unique([dataSourceId, externalId])
   @@index([pipelineRoleId])
   @@index([pipelineRoleId, stage])
   @@index([status])
@@ -507,6 +519,9 @@ model Application {
 
 model Offer {
   id             String      @id @default(cuid())
+  externalId     String?
+  /// The source that wrote it, so a second sync updates it instead of adding it (K3).
+  dataSourceId   String?
   applicationId  String      @unique
   organisationId String
   status         OfferStatus @default(PENDING)
@@ -514,6 +529,8 @@ model Offer {
   currency       String?
   extendedAt     DateTime?
   respondedBy    DateTime?
+  /// When the candidate answered (K3); respondedBy is the deadline.
+  respondedAt    DateTime?
   /// Custom field values keyed by FieldDefinition.key (F3.1).
   attributes     Json?
   createdAt      DateTime    @default(now())
@@ -521,7 +538,9 @@ model Offer {
 
   application  Application  @relation(fields: [applicationId], references: [id], onDelete: Cascade)
   organisation Organisation @relation(fields: [organisationId], references: [id])
+  dataSource   DataSource?  @relation(fields: [dataSourceId], references: [id], onDelete: SetNull)
 
+  @@unique([dataSourceId, externalId])
   @@index([organisationId])
   @@index([status])
 }

@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import {
   BarChart,
   Bar,
@@ -52,6 +53,22 @@ function dropOffLabel(count: number, max: number): string {
 export function PipelineFunnelChart({ data, loading = false, selected, onSelect }: Props) {
   if (loading) {
     return <div className="h-full min-h-[160px] animate-pulse rounded-xl bg-neutral-800" />;
+  }
+
+  // No applications yet: say where they come from rather than draw an empty chart (K7).
+  if (data.length === 0) {
+    return (
+      <div className="flex h-full min-h-[160px] flex-col items-center justify-center gap-1 text-center text-sm text-neutral-500">
+        <p>No applications yet.</p>
+        <p className="text-xs">
+          Import applications or connect Greenhouse on{' '}
+          <Link href="/data-sources" className="text-teal-400 underline-offset-2 hover:underline">
+            Data Sources
+          </Link>
+          .
+        </p>
+      </div>
+    );
   }
 
   const sorted = [...data].sort((a, b) => b.count - a.count);

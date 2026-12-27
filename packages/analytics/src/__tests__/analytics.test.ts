@@ -65,13 +65,13 @@ describe.skipIf(!hasTestDatabase)('analytics functions against fixture data', ()
   it('averages time to fill over roles filled in the last 90 days', async () => {
     // 35 and 20 days → 27.5 → 28.
     expect(await getTimeToFill(orgId)).toBe(28);
-    expect(await getTimeToFill(emptyOrgId)).toBe(0);
+    expect(await getTimeToFill(emptyOrgId)).toBeNull();
   });
 
   it('computes offer acceptance rate for offers extended in the window', async () => {
     // Extended in the last 30 days: ACCEPTED, DECLINED, PENDING.
     expect(await getOfferAcceptanceRate(orgId, daysAgo(30), new Date())).toBe(33.33);
-    expect(await getOfferAcceptanceRate(emptyOrgId, daysAgo(30), new Date())).toBe(0);
+    expect(await getOfferAcceptanceRate(emptyOrgId, daysAgo(30), new Date())).toBeNull();
   });
 
   it('builds the pipeline funnel from this org’s applications only', async () => {

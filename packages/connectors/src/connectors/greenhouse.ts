@@ -3,6 +3,7 @@ import type {
   PrismaClient,
   PipelineRoleStatus,
   ApplicationStatus,
+  OfferStatus,
 } from '@prisma/client';
 import type { ConnectorAdapter, ConnectionResult, SyncResult } from '../types';
 import { decryptCredentials } from '../lib/credentials';
@@ -50,13 +51,25 @@ interface GHStage {
 interface GHApplication {
   id: number;
   candidate_id: number;
-  job_id: number;
+  /** Harvest lists an application's job in `jobs`; older payloads had `job_id`. */
+  job_id?: number;
+  jobs?: { id: number }[];
+  prospect?: boolean;
   status: 'active' | 'hired' | 'rejected' | 'withdrawn';
   applied_at: string | null;
   last_activity_at: string | null;
   current_stage: GHStage | null;
   source: GHSource | null;
   candidate: GHCandidate;
+}
+
+interface GHOffer {
+  id: number;
+  application_id: number;
+  status: 'unresolved' | 'accepted' | 'rejected' | 'deprecated';
+  created_at: string;
+  sent_at: string | null;
+  resolved_at: string | null;
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -111,6 +124,16 @@ function mapJobStatus(s: GHJob['status']): PipelineRoleStatus {
   }
 }
 
+/** Null for an offer replaced by a newer version, which is not counted. */
+function mapOfferStatus(s: GHOffer['status']): OfferStatus | null {
+  switch (s) {
+    case 'unresolved': return 'PENDING';
+    case 'accepted':   return 'ACCEPTED';
+    case 'rejected':   return 'DECLINED';
+    case 'deprecated': return null;
+  }
+}
+
 function mapApplicationStatus(s: GHApplication['status']): ApplicationStatus {
   switch (s) {
     case 'active':    return 'ACTIVE';
@@ -157,34 +180,41 @@ export const greenhouseConnector: ConnectorAdapter = {
       apiKey,
     );
 
-    // 2. Upsert PipelineRole for each job
+    // 2. Fetch every application, open and closed jobs alike, so the hiring
+    // history is there (K3). Prospects without a job are skipped.
+    let applications: GHApplication[] = [];
+    let applicationsRead = true;
+    try {
+      applications = await fetchAllPages<GHApplication>(`${BASE_URL}/applications?per_page=500`, apiKey);
+    } catch (err) {
+      applicationsRead = false;
+      errors.push(`Fetching applications: ${err instanceof Error ? err.message : String(err)}`);
+    }
+    const jobOf = (app: GHApplication) => app.jobs?.[0]?.id ?? app.job_id;
+    // A closed job that hired someone was filled; time to fill counts only filled jobs.
+    const hiredJobs = new Set(applications.filter((a) => a.status === 'hired').map(jobOf));
+
+    // 3. Upsert PipelineRole for each job
+    const roleIds = new Map<number, string>();
     for (const job of jobs) {
+      const filled = job.status === 'closed' && hiredJobs.has(job.id);
+      const fields = {
+        title: job.name,
+        department: job.departments[0]?.name ?? null,
+        status: filled ? ('FILLED' as const) : mapJobStatus(job.status),
+        openedAt: job.opened_at ? new Date(job.opened_at) : null,
+        filledAt: filled && job.closed_at ? new Date(job.closed_at) : null,
+      };
       try {
-        await prisma.pipelineRole.upsert({
-          where: {
-            dataSourceId_externalId: {
-              dataSourceId: dataSource.id,
-              externalId: String(job.id),
-            },
-          },
-          create: {
-            externalId: String(job.id),
-            organisationId,
-            dataSourceId: dataSource.id,
-            title: job.name,
-            department: job.departments[0]?.name ?? null,
-            status: mapJobStatus(job.status),
-            openedAt: job.opened_at ? new Date(job.opened_at) : null,
-            filledAt: job.status === 'closed' && job.closed_at ? new Date(job.closed_at) : null,
-          },
-          update: {
-            title: job.name,
-            department: job.departments[0]?.name ?? null,
-            status: mapJobStatus(job.status),
-            openedAt: job.opened_at ? new Date(job.opened_at) : null,
-            filledAt: job.status === 'closed' && job.closed_at ? new Date(job.closed_at) : null,
-          },
+        // Without the applications, whether a closed job was filled is unknown: what a past sync found stands.
+        const { status: _status, filledAt: _filledAt, ...unsure } = fields;
+        const role = await prisma.pipelineRole.upsert({
+          where: { dataSourceId_externalId: { dataSourceId: dataSource.id, externalId: String(job.id) } },
+          create: { externalId: String(job.id), organisationId, dataSourceId: dataSource.id, ...fields },
+          update: job.status === 'closed' && !applicationsRead ? unsure : fields,
+          select: { id: true },
         });
+        roleIds.set(job.id, role.id);
         rowsSynced++;
       } catch (err) {
         rowsFailed++;
@@ -192,72 +222,79 @@ export const greenhouseConnector: ConnectorAdapter = {
       }
     }
 
-    // 3. Fetch and upsert applications for all jobs
-    const openJobs = jobs.filter((j) => j.status === 'open');
-
-    for (const job of openJobs) {
-      let applications: GHApplication[];
+    // 4. Upsert applications, matched by their Greenhouse ID within this source
+    const appIds = new Map<number, string>();
+    for (const app of applications) {
+      const jobId = jobOf(app);
+      const pipelineRoleId = jobId === undefined ? undefined : roleIds.get(jobId);
+      if (!pipelineRoleId) continue;
+      const primaryEmail = app.candidate.email_addresses.find((e) => e.type === 'work') ?? app.candidate.email_addresses[0];
+      const fields = {
+        pipelineRoleId,
+        candidateExternalId: String(app.candidate_id),
+        candidateName: `${app.candidate.first_name} ${app.candidate.last_name}`.trim() || null,
+        candidateEmail: primaryEmail?.value ?? null,
+        stage: app.current_stage?.name ?? 'Applied',
+        status: mapApplicationStatus(app.status),
+        appliedAt: app.applied_at ? new Date(app.applied_at) : null,
+        hiredAt: app.status === 'hired' && app.last_activity_at ? new Date(app.last_activity_at) : null,
+        rejectedAt: app.status === 'rejected' && app.last_activity_at ? new Date(app.last_activity_at) : null,
+        source: app.source?.public_name ?? null,
+      };
       try {
-        applications = await fetchAllPages<GHApplication>(
-          `${BASE_URL}/applications?job_id=${job.id}&per_page=500`,
-          apiKey,
-        );
+        // Rows from before applications carried their source are claimed, not copied.
+        const earlier = await prisma.application.findFirst({
+          where: { externalId: String(app.id), pipelineRoleId, dataSourceId: null },
+          select: { id: true },
+        });
+        const row = earlier
+          ? await prisma.application.update({ where: { id: earlier.id }, data: { ...fields, dataSourceId: dataSource.id }, select: { id: true } })
+          : await prisma.application.upsert({
+              where: { dataSourceId_externalId: { dataSourceId: dataSource.id, externalId: String(app.id) } },
+              create: { externalId: String(app.id), dataSourceId: dataSource.id, ...fields },
+              update: fields,
+              select: { id: true },
+            });
+        appIds.set(app.id, row.id);
+        rowsSynced++;
       } catch (err) {
-        errors.push(`Fetching apps for job ${job.id}: ${err instanceof Error ? err.message : String(err)}`);
-        continue;
+        rowsFailed++;
+        errors.push(`Application ${app.id}: ${err instanceof Error ? err.message : String(err)}`);
       }
+    }
 
-      // Find the PipelineRole we just upserted
-      const pipelineRole = await prisma.pipelineRole.findFirst({
-        where: { dataSourceId: dataSource.id, externalId: String(job.id) },
-        select: { id: true },
-      });
-      if (!pipelineRole) continue;
-
-      for (const app of applications) {
-        const primaryEmail = app.candidate.email_addresses.find(
-          (e) => e.type === 'work',
-        ) ?? app.candidate.email_addresses[0];
-
-        try {
-          await prisma.application.upsert({
-            where: {
-              // We use a compound unique on externalId + pipelineRoleId via the
-              // Application model. Greenhouse app IDs are globally unique so we
-              // match on externalId alone via a unique index — use findFirst + upsert pattern.
-              id: (
-                await prisma.application.findFirst({
-                  where: { externalId: String(app.id), pipelineRoleId: pipelineRole.id },
-                  select: { id: true },
-                })
-              )?.id ?? 'create-new',
-            },
-            create: {
-              externalId: String(app.id),
-              pipelineRoleId: pipelineRole.id,
-              candidateName: `${app.candidate.first_name} ${app.candidate.last_name}`.trim(),
-              candidateEmail: primaryEmail?.value ?? null,
-              stage: app.current_stage?.name ?? 'Applied',
-              status: mapApplicationStatus(app.status),
-              appliedAt: app.applied_at ? new Date(app.applied_at) : null,
-              hiredAt: app.status === 'hired' && app.last_activity_at ? new Date(app.last_activity_at) : null,
-              rejectedAt: app.status === 'rejected' && app.last_activity_at ? new Date(app.last_activity_at) : null,
-              source: app.source?.public_name ?? null,
-            },
-            update: {
-              candidateName: `${app.candidate.first_name} ${app.candidate.last_name}`.trim(),
-              candidateEmail: primaryEmail?.value ?? null,
-              stage: app.current_stage?.name ?? 'Applied',
-              status: mapApplicationStatus(app.status),
-              hiredAt: app.status === 'hired' && app.last_activity_at ? new Date(app.last_activity_at) : null,
-              rejectedAt: app.status === 'rejected' && app.last_activity_at ? new Date(app.last_activity_at) : null,
-            },
-          });
-          rowsSynced++;
-        } catch (err) {
-          rowsFailed++;
-          errors.push(`Application ${app.id}: ${err instanceof Error ? err.message : String(err)}`);
+    // 5. Offers (K3). Only the current version of each offer counts.
+    let offers: GHOffer[] = [];
+    try {
+      offers = await fetchAllPages<GHOffer>(`${BASE_URL}/offers?per_page=500`, apiKey);
+    } catch (err) {
+      errors.push(`Fetching offers: ${err instanceof Error ? err.message : String(err)}`);
+    }
+    for (const offer of offers) {
+      const status = mapOfferStatus(offer.status);
+      const applicationId = appIds.get(offer.application_id);
+      if (!status || !applicationId) continue;
+      const fields = {
+        applicationId,
+        status,
+        extendedAt: new Date(offer.sent_at ?? offer.created_at),
+        respondedAt: offer.resolved_at ? new Date(offer.resolved_at) : null,
+      };
+      try {
+        // An application holds one offer: a newer version replaces the older one.
+        const held = await prisma.offer.findUnique({ where: { applicationId }, select: { id: true, dataSourceId: true, externalId: true } });
+        if (held && (held.dataSourceId !== dataSource.id || held.externalId !== String(offer.id))) {
+          await prisma.offer.delete({ where: { id: held.id } });
         }
+        await prisma.offer.upsert({
+          where: { dataSourceId_externalId: { dataSourceId: dataSource.id, externalId: String(offer.id) } },
+          create: { externalId: String(offer.id), organisationId, dataSourceId: dataSource.id, ...fields },
+          update: fields,
+        });
+        rowsSynced++;
+      } catch (err) {
+        rowsFailed++;
+        errors.push(`Offer ${offer.id}: ${err instanceof Error ? err.message : String(err)}`);
       }
     }
 

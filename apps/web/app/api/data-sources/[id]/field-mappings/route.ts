@@ -114,9 +114,9 @@ export async function POST(
     if (!meta) {
       return NextResponse.json({ error: 'This upload has no file to read again. Upload it again instead.' }, { status: 409 });
     }
-    if (meta.datasetTarget) {
+    if (meta.datasetTarget || meta.hiringTarget) {
       return NextResponse.json(
-        { error: 'This file was imported as a dataset, which has no column mapping to change.' },
+        { error: `This file was imported as ${meta.hiringTarget ? 'hiring records' : 'a dataset'}, which has no column mapping to change.` },
         { status: 409 },
       );
     }

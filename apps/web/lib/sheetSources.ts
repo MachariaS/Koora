@@ -6,7 +6,7 @@ import { prisma } from '@koora/db';
  * mapped on the import page, so the source has an import run with `sheet: true`:
  *  - pending: columns are being read, or wait to be mapped
  *  - failed: the columns could not be read; a sync reads them again
- *  - dataset: mapped to a dataset, which every sync replaces
+ *  - dataset: mapped to a dataset, or to jobs, applications or offers (K3), which every sync reads again
  *  - people: mapped as people after all
  */
 export interface SheetImport {
@@ -22,7 +22,8 @@ interface SheetRun {
 
 export function sheetImportOf(run: SheetRun | null | undefined, peopleMapped: boolean): SheetImport | null {
   if (!run) return null;
-  const target = (run.metadata as { datasetTarget?: unknown } | null)?.datasetTarget;
+  const meta = run.metadata as { datasetTarget?: unknown; hiringTarget?: unknown } | null;
+  const target = meta?.datasetTarget ?? meta?.hiringTarget;
   const state = target ? 'dataset' : peopleMapped ? 'people' : run.status === 'FAILED' ? 'failed' : 'pending';
   return { importRunId: run.id, state };
 }
