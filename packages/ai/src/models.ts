@@ -15,10 +15,10 @@ export const MODELS = {
   },
   ollama: {
     get DEFAULT() {
-      return process.env.OLLAMA_MODEL ?? 'llama3.3';
+      return process.env.OLLAMA_MODEL || 'llama3.3';
     },
     get FAST() {
-      return process.env.OLLAMA_FAST_MODEL ?? 'llama3.1';
+      return process.env.OLLAMA_FAST_MODEL || process.env.OLLAMA_MODEL || 'llama3.1';
     },
   },
 } as const;

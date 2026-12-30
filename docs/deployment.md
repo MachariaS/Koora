@@ -293,6 +293,29 @@ the privacy layer in `packages/ai/src/privacy.ts`:
 - To see exactly what is sent, run locally with `AI_LOG_PROMPTS=true`; each prompt is logged after
   redaction. Leave it unset in production.
 
+## Using a model on your own Mac (Ollama)
+
+The deployed app can use an Ollama model running on a Mac instead of Groq. Ollama has no keys, so
+it is never put online directly: a small gate (`scripts/ollama-gate`) sits in front of it, accepts
+only Koora's key, and lets through only chat requests and the model list. Tailscale Funnel gives
+the gate a fixed HTTPS address without opening a port on your router.
+
+1. `brew install caddy`, then install Tailscale from tailscale.com, sign in, and allow Funnel for
+   this machine when `tailscale funnel` asks.
+2. Run `scripts/ollama-gate/start.sh`. The first run makes a key in `~/.koora/ollama-gate-token`
+   (never printed) and prints the address. Keep the window open; Ctrl-C takes it offline.
+3. Give Koora the key and the address:
+   `scripts/set-secret.sh OLLAMA_API_KEY both < ~/.koora/ollama-gate-token`, then set
+   `OLLAMA_BASE_URL` to the printed address, `OLLAMA_MODEL` to the model name and
+   `AI_PROVIDER=ollama` on both apps, and redeploy the web app.
+
+When the Mac is asleep or offline, each call waits up to `OLLAMA_TIMEOUT_MS` (90 seconds) at most
+and then goes to Groq, so keep `GROQ_API_KEY` set. Wrong keys and bad requests are not hidden this
+way. To go back to Groq for good, set `AI_PROVIDER=groq`.
+
+Customer HR data is then processed on that Mac, after the same redaction as above. Small models
+(around 4B) answer more slowly than Groq and are weaker at Ask Koora's tool use.
+
 ## Continuous integration
 
 GitHub Actions (`.github/workflows/ci.yml`) runs on every push and pull request to `staging`, `production` and `main`:

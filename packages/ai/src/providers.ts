@@ -50,11 +50,15 @@ export const PROVIDERS: Record<ProviderName, ProviderConfig> = {
   ollama: {
     name: 'ollama',
     get baseURL() {
-      return process.env.OLLAMA_BASE_URL ?? 'http://localhost:11434/v1';
+      return process.env.OLLAMA_BASE_URL || 'http://localhost:11434/v1';
     },
-    apiKey: 'ollama',
+    // Ollama itself has no keys. Behind a tunnel, the gate in front of it checks
+    // this one (scripts/ollama-gate), so the model is not open to the internet.
+    get apiKey() {
+      return process.env.OLLAMA_API_KEY || 'ollama';
+    },
     get defaultModel() {
-      return process.env.OLLAMA_MODEL ?? 'llama3.3';
+      return process.env.OLLAMA_MODEL || 'llama3.3';
     },
     maxContextTokens: 32768,
     requestsPerMinute: 999,
