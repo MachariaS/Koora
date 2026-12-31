@@ -43,6 +43,7 @@ function DeptDropdown({
 }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  const buttonRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     function handler(e: MouseEvent) {
@@ -51,6 +52,18 @@ function DeptDropdown({
     document.addEventListener('mousedown', handler);
     return () => document.removeEventListener('mousedown', handler);
   }, []);
+
+  // Escape closes the list and puts focus back on its button (K13).
+  useEffect(() => {
+    if (!open) return;
+    function onKey(e: KeyboardEvent) {
+      if (e.key !== 'Escape') return;
+      setOpen(false);
+      buttonRef.current?.focus();
+    }
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [open]);
 
   function toggle(dept: string) {
     onChange(
@@ -68,7 +81,10 @@ function DeptDropdown({
   return (
     <div ref={ref} className="relative">
       <button
+        ref={buttonRef}
         type="button"
+        aria-haspopup="true"
+        aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
         className="flex h-[38px] items-center gap-2 rounded-xl border border-neutral-800 bg-neutral-900/80 px-3 text-xs font-medium text-neutral-300 hover:border-neutral-700 hover:text-white focus:outline-none focus:ring-1 focus:ring-teal-500"
       >
