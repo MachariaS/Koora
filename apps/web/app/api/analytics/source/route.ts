@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { MetricSourceError, accessForRole, describeMetricSource, metricSourceRequestSchema } from '@koora/analytics';
 import { requireOrgUser } from '@/lib/agent/session';
-import { fieldFiltersFromQuery, rangeBound } from '@/lib/widgets/query';
+import { fieldFiltersFromQuery, orderedDates, rangeBound } from '@/lib/widgets/query';
 
 const KPI_METRICS: Record<string, string> = {
   'kpi-headcount': 'headcount',
@@ -16,9 +16,10 @@ function requestFromParams(params: URLSearchParams): unknown {
   const opt = (key: string) => params.get(key) || undefined;
   const departments = params.getAll('department').filter(Boolean);
   const fieldFilters = fieldFiltersFromQuery(params.getAll('filter'));
+  const dates = orderedDates(params.get('from'), params.get('to'));
   const filters = {
-    from: rangeBound(params.get('from'), 'from') ?? undefined,
-    to: rangeBound(params.get('to'), 'to') ?? undefined,
+    from: rangeBound(dates.from, 'from') ?? undefined,
+    to: rangeBound(dates.to, 'to') ?? undefined,
     ...(departments.length ? { departments } : {}),
     ...(fieldFilters.length ? { filters: fieldFilters } : {}),
   };

@@ -23,7 +23,7 @@ import {
   type FilterNote,
   type MetricAccess,
 } from '@koora/analytics';
-import { fieldFiltersFromQuery, rangeBound } from '@/lib/widgets/query';
+import { fieldFiltersFromQuery, orderedDates, rangeBound } from '@/lib/widgets/query';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -61,8 +61,9 @@ export async function analyticsResponse(
   searchParams: URLSearchParams,
 ): Promise<NextResponse> {
   const metric = searchParams.get('metric');
-  const from = rangeBound(searchParams.get('from'), 'from');
-  const to = rangeBound(searchParams.get('to'), 'to');
+  const dates = orderedDates(searchParams.get('from'), searchParams.get('to'));
+  const from = rangeBound(dates.from, 'from');
+  const to = rangeBound(dates.to, 'to');
   const fromDate = from ?? daysBack(90);
   const toDate = to ?? new Date();
   const period = { from: fromDate, to: toDate };

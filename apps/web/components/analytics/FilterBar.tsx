@@ -152,6 +152,7 @@ export function FilterBar({ departments, initial, fields = [], onApply, loading 
   // an explicit Apply, since it takes two inputs.
   function apply(next: { preset?: Preset }) {
     const p = next.preset ?? preset;
+    if (p === 'custom' && reversed) return;
     const range = p === 'custom'
       ? { from, to, months: monthsInRange(from, to) }
       : presetToRange(p);
@@ -167,6 +168,9 @@ export function FilterBar({ departments, initial, fields = [], onApply, loading 
       apply({ preset: p });
     }
   }
+
+  // A typed date ignores min and max, so check the order before Apply (K9).
+  const reversed = Boolean(from && to && from > to);
 
   const inputClass =
     'h-8 rounded-lg border border-neutral-800 bg-neutral-900 px-2 text-xs text-neutral-200 [color-scheme:dark] focus:outline-none focus:ring-1 focus:ring-teal-500';
@@ -195,18 +199,23 @@ export function FilterBar({ departments, initial, fields = [], onApply, loading 
 
       {/* Custom date inputs */}
       {preset === 'custom' && (
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <input type="date" value={from} max={to} onChange={(e) => setFrom(e.target.value)} className={inputClass} aria-label="From date" />
           <span className="text-xs text-neutral-600">to</span>
           <input type="date" value={to} min={from} onChange={(e) => setTo(e.target.value)} className={inputClass} aria-label="To date" />
           <button
             type="button"
             onClick={() => apply({})}
-            disabled={loading || !from || !to}
+            disabled={loading || !from || !to || reversed}
             className="h-8 rounded-lg bg-teal-600 px-3 text-xs font-semibold text-white transition hover:bg-teal-500 disabled:opacity-50"
           >
             {loading ? 'Loading…' : 'Apply'}
           </button>
+          {reversed && (
+            <span role="alert" className="text-xs text-amber-400">
+              The start date must be before the end date.
+            </span>
+          )}
         </div>
       )}
 

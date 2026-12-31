@@ -41,6 +41,12 @@ function toIso(d: Date): string {
   return d.toISOString().split('T')[0];
 }
 
+/** A link's dates in order: a reversed range is swapped rather than read as empty (K9). */
+export function orderedDates(from: string | null | undefined, to: string | null | undefined): { from: string | null; to: string | null } {
+  if (from && to && /^\d{4}-\d{2}-\d{2}/.test(from) && /^\d{4}-\d{2}-\d{2}/.test(to) && from.slice(0, 10) > to.slice(0, 10)) return { from: to, to: from };
+  return { from: from ?? null, to: to ?? null };
+}
+
 /**
  * One end of a date range from a query. A plain date covers the whole day, so
  * a range ending on the 30th includes everything on the 30th.
@@ -302,11 +308,12 @@ export function departmentsFromQuery(value: string | string[] | undefined): stri
 export function filtersFromQuery(query: Record<string, string | string[] | undefined>, now: Date = new Date()): FilterValues {
   const one = (k: string) => (typeof query[k] === 'string' ? (query[k] as string) : undefined);
   const fieldFilters = fieldFiltersFromQuery(query.filter);
+  const dates = orderedDates(one('from'), one('to'));
   const parsed = filterValuesSchema.safeParse({
     // An older link has dates but no preset: keep its dates.
-    preset: one('preset') ?? (one('from') && one('to') ? 'custom' : '90d'),
-    from: one('from') ?? '',
-    to: one('to') ?? '',
+    preset: one('preset') ?? (dates.from && dates.to ? 'custom' : '90d'),
+    from: dates.from ?? '',
+    to: dates.to ?? '',
     departments: departmentsFromQuery(query.department),
     months: Number(one('months') ?? 3),
     ...(fieldFilters.length ? { filters: fieldFilters } : {}),

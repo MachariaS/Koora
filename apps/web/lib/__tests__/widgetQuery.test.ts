@@ -5,6 +5,7 @@ import {
   describeFilters,
   filterNotes,
   filtersFromQuery,
+  orderedDates,
   filtersToQuery,
   filterValuesSchema,
   monthsInRange,
@@ -123,5 +124,18 @@ describe('filters', () => {
     expect(describeFilters(currentFilters({ ...CUSTOM, preset: '90d', departments: [] }, NOW))).toBe(
       'Last 90 days (14 Sep 2026 to 13 Dec 2026)',
     );
+  });
+});
+
+describe('reversed dates (K9)', () => {
+  it('swaps a link whose start date is after its end date', () => {
+    expect(orderedDates('2026-12-01', '2026-01-01')).toEqual({ from: '2026-01-01', to: '2026-12-01' });
+    expect(orderedDates('2026-01-01', '2026-12-01')).toEqual({ from: '2026-01-01', to: '2026-12-01' });
+    expect(orderedDates(null, '2026-12-01')).toEqual({ from: null, to: '2026-12-01' });
+  });
+
+  it('reads a reversed custom range from a dashboard link in order', () => {
+    const f = filtersFromQuery({ preset: 'custom', from: '2026-12-01', to: '2026-01-01', months: '12' }, NOW);
+    expect(f).toMatchObject({ preset: 'custom', from: '2026-01-01', to: '2026-12-01' });
   });
 });
