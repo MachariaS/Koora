@@ -60,7 +60,7 @@ Rules:
 - If the data cannot answer the question, say so and name what is missing.
 - Answer in two to four plain sentences. Name people only by the tokens you were given, such as [PERSON_1].
 - If asked to show something as a chart, also put this on its own line: {"action":"add_widget","widgetType":"<type>","config":{}}
-  Types: kpi-headcount, kpi-attrition, kpi-hires, kpi-time-to-fill, kpi-offer-acceptance, chart-headcount-trend, chart-department-breakdown, chart-pipeline-funnel, chart-hires-vs-attrition
+  Types: kpi-headcount, kpi-attrition, kpi-hires, kpi-time-to-fill, kpi-offer-acceptance, chart-headcount-trend, chart-department-breakdown, chart-pipeline-funnel, chart-hires-vs-attrition, chart-headcount-bridge, chart-hires-attrition-rate, chart-retention-cohorts
 
 Fields:
 ${describeFieldsCompactly(fields)}

@@ -240,6 +240,36 @@ export const WIDGET_REGISTRY: Record<string, WidgetDefinition> = {
     configSchema: { dateRange: DATE_RANGE_FIELD },
   },
 
+  'chart-headcount-bridge': {
+    id: 'chart-headcount-bridge',
+    name: 'Headcount Bridge',
+    description: 'How headcount got from the start of the period to its end, month by month, as a waterfall of hires minus leavers.',
+    category: 'CHART',
+    defaultSize: { w: 12, h: 4 },
+    minSize: { w: 4, h: 3 },
+    configSchema: { dateRange: DATE_RANGE_FIELD },
+  },
+
+  'chart-hires-attrition-rate': {
+    id: 'chart-hires-attrition-rate',
+    name: 'Hires and Attrition Rate',
+    description: 'Monthly hires as columns over the monthly attrition rate as a line, to see whether they move together.',
+    category: 'CHART',
+    defaultSize: { w: 12, h: 5 },
+    minSize: { w: 4, h: 4 },
+    configSchema: { dateRange: DATE_RANGE_FIELD },
+  },
+
+  'chart-retention-cohorts': {
+    id: 'chart-retention-cohorts',
+    name: 'Retention by Hire Date',
+    description: 'For the hires of each of the last 8 quarters (or 5 years when quarters are small), the share still employed at the end of every period since.',
+    category: 'CHART',
+    defaultSize: { w: 12, h: 4 },
+    minSize: { w: 6, h: 3 },
+    configSchema: {},
+  },
+
   // ── Table widgets ────────────────────────────────────────────────────────────
 
   'table-recent-hires': {

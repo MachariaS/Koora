@@ -24,7 +24,7 @@ const FALLBACK_TOOLS = ['add_widget', 'run_metric'];
 const WHEN: Array<{ tools: string[]; words: RegExp }> = [
   {
     tools: ['add_widget'],
-    words: /\b(add|show|chart|graph|plot|card|kpi|widget|table|build|create|pin|yes|please|go ahead|do it|visuali[sz]e|display|heat ?map|funnel|gauge|tree ?map|track|swap|replace|instead|board pack|dashboard (about|for|on))\b/i,
+    words: /\b(add|show|chart|graph|plot|card|kpi|widget|table|build|create|pin|yes|please|go ahead|do it|visuali[sz]e|display|heat ?map|funnel|gauge|tree ?map|waterfall|bridge|cohorts?|retention|track|swap|replace|instead|board pack|dashboard (about|for|on))\b/i,
   },
   {
     tools: ['update_widget'],

@@ -140,6 +140,9 @@ export function analyticsParams(
       break;
     case 'chart-pipeline-funnel': params.metric = 'pipeline'; break;
     case 'chart-hires-vs-attrition': params.metric = 'monthlyHA'; break;
+    case 'chart-headcount-bridge':
+    case 'chart-hires-attrition-rate': params.metric = 'flow'; break;
+    case 'chart-retention-cohorts': params.metric = 'cohorts'; break;
     case 'table-recent-hires':    params.metric = 'recentHires'; params.limit = String(config.limit ?? 10); break;
     case 'table-open-roles':      params.metric = 'openRoles'; break;
     case 'custom-card':
@@ -174,6 +177,10 @@ const UNDATED_WIDGETS: Record<string, FilterNote> = {
   'chart-location-breakdown': TODAY,
   'chart-workforce-mix': TODAY,
   'table-open-roles': TODAY,
+  'chart-retention-cohorts': {
+    badge: 'Up to today',
+    detail: 'Follows the hires of each of the last 8 quarters, or 5 years when quarters are too small to show, up to today. The other filters apply; the dashboard dates do not.',
+  },
   'chart-pipeline-funnel': {
     badge: 'All dates',
     detail: 'Shows every application. The other filters apply; the dashboard dates do not.',

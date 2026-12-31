@@ -64,7 +64,8 @@ const THUMBNAIL: Record<string, React.ReactNode> = {
 function getThumbnail(widgetType: string): React.ReactNode {
   if (widgetType.startsWith('kpi-')) return THUMBNAIL.KPI;
   if (widgetType === 'chart-headcount-trend') return THUMBNAIL.LINE;
-  if (widgetType === 'chart-hires-vs-attrition') return THUMBNAIL.BAR;
+  if (widgetType === 'chart-hires-vs-attrition' || widgetType === 'chart-headcount-bridge' || widgetType === 'chart-hires-attrition-rate') return THUMBNAIL.BAR;
+  if (widgetType === 'chart-retention-cohorts') return THUMBNAIL.TABLE;
   if (widgetType === 'chart-department-breakdown' || widgetType === 'chart-location-breakdown' || widgetType === 'chart-pipeline-funnel') return THUMBNAIL.HBAR;
   if (widgetType === 'chart-workforce-mix') return THUMBNAIL.DONUT;
   if (widgetType.startsWith('table-')) return THUMBNAIL.TABLE;

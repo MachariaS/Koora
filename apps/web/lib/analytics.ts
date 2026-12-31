@@ -16,6 +16,8 @@ import {
   getHeadcountByEmploymentType,
   getHeadcountByLevel,
   getMonthlyHiresAndAttrition,
+  getHeadcountFlow,
+  getRetentionCohorts,
   executeMetric,
   CUSTOM_CARD_PRESETS,
   builtinFilterScope,
@@ -47,6 +49,8 @@ const METRIC_MODELS: Record<string, Model> = {
   locationBreakdown: 'employee',
   workforceMix: 'employee',
   monthlyHA: 'employee',
+  flow: 'employee',
+  cohorts: 'employee',
   recentHires: 'employee',
   timeToFill: 'pipelineRole',
   openRoles: 'pipelineRole',
@@ -111,6 +115,10 @@ export async function analyticsResponse(
       }
       case 'monthlyHA':
         return answer(await getMonthlyHiresAndAttrition(organisationId, months, scope, toDate));
+      case 'flow':
+        return answer(await getHeadcountFlow(organisationId, months, scope, toDate));
+      case 'cohorts':
+        return answer(await getRetentionCohorts(organisationId, scope));
 
       case 'customCard': {
         // Without both dates the card keeps its own period.

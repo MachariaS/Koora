@@ -12,6 +12,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   each. A treemap sizes a box for each group and names up to twelve before adding the rest up as
   “Other”. A gauge shows a single number against its target. Each appears in the chart menu only when
   the card's data suits it, and Ask Koora can choose them.
+- Three charts of how headcount moves (F11, step 2). Headcount Bridge is a waterfall from the
+  headcount before the period to the headcount at its end, one step per month of hires minus leavers;
+  every month adds up exactly. Hires and Attrition Rate shows monthly hires as columns above the monthly
+  attrition rate as a line, each on its own scale over the same months. Retention by Hire Date follows
+  the hires of each of the last 8 quarters, or 5 years when quarters are small, and shows the share
+  still employed at the end of each period since; groups of fewer than 5 hires are not shown.
 - Mistral can be the AI provider (`AI_PROVIDER=mistral`). Its free plan takes prompts the size of
   Ask Koora's agent. When Mistral is busy, down or slow, calls go to Groq instead. The Ollama option,
   which only suited a model on the same machine, is removed.

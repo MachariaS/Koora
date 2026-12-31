@@ -1,6 +1,7 @@
 import { prisma } from '@koora/db';
 import { buildFilterScope, type FilterScope } from './filters';
 import type { CoreModel } from './metrics';
+import { chooseCohorts, headcountFlow, type Cohorts, type FlowMonth } from './flow';
 
 // ── Shared types ──────────────────────────────────────────────────────────────
 
@@ -400,9 +401,38 @@ export async function getMonthlyHiresAndAttrition(
   return results;
 }
 
+// ── Headcount flow and retention cohorts (F11 step 2) ─────────────────────────
+
+/** The people whose dates can move headcount in or before the window: one query, worked out in memory. */
+async function tenures(organisationId: string, departments: Departments, until: Date) {
+  return prisma.employee.findMany({
+    where: { organisationId, ...narrow(departments, 'employee'), startDate: { not: null, lte: until } },
+    select: { startDate: true, endDate: true },
+  });
+}
+
+export async function getHeadcountFlow(
+  organisationId: string,
+  months: number,
+  departments?: Departments,
+  until: Date = new Date(),
+): Promise<FlowMonth[]> {
+  const people = await tenures(organisationId, departments, endOfMonth(until.getFullYear(), until.getMonth()));
+  return headcountFlow(people, months, until);
+}
+
+export async function getRetentionCohorts(
+  organisationId: string,
+  departments?: Departments,
+  today: Date = new Date(),
+): Promise<Cohorts> {
+  return chooseCohorts(await tenures(organisationId, departments, today), today);
+}
+
 // ── Metric registry / executeMetric ─────────────────────────────────────────
 
 export * from './metrics';
+export * from './flow';
 export * from './filters';
 export * from './reports';
 export * from './insights';

@@ -9,6 +9,7 @@ import { LocationBreakdownChart } from '@/components/analytics/LocationBreakdown
 import { WorkforceMixChart } from '@/components/analytics/WorkforceMixChart';
 import { PipelineFunnelChart } from '@/components/analytics/PipelineFunnelChart';
 import { HiresVsAttritionChart } from '@/components/analytics/HiresVsAttritionChart';
+import { HeadcountBridgeChart, HiresAttritionRateChart, RetentionCohortsChart, type Cohorts, type FlowMonth } from '@/components/analytics/FlowCharts';
 import { CustomCardWidget } from '@/components/dashboard/CustomCardWidget';
 import { MetricSourceDrawer } from '@/components/dashboard/MetricSourceDrawer';
 import type { TrendPoint } from '@/components/analytics/HeadcountTrendChart';
@@ -443,6 +444,12 @@ export function WidgetRenderer({ widget, filters, editMode, layoutId, onConfigur
           <PipelineFunnelChart data={(data as FunnelPoint[] | null) ?? []} loading={firstLoad} {...selection} />
         ) : widgetType === 'chart-hires-vs-attrition' ? (
           <HiresVsAttritionChart data={(data as MonthlyHAPoint[] | null) ?? []} loading={firstLoad} />
+        ) : widgetType === 'chart-headcount-bridge' ? (
+          <HeadcountBridgeChart data={(data as FlowMonth[] | null) ?? []} loading={firstLoad} />
+        ) : widgetType === 'chart-hires-attrition-rate' ? (
+          <HiresAttritionRateChart data={(data as FlowMonth[] | null) ?? []} loading={firstLoad} />
+        ) : widgetType === 'chart-retention-cohorts' ? (
+          <RetentionCohortsChart data={data as Cohorts | null} loading={firstLoad} />
         ) : widgetType === 'table-recent-hires' ? (
           <RecentHiresTable data={(data as RecentHire[] | null) ?? []} loading={firstLoad} />
         ) : widgetType === 'table-open-roles' ? (

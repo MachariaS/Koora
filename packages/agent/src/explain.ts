@@ -268,6 +268,9 @@ const WIDGET_DATASET: Record<string, CoreModel> = {
   'chart-workforce-mix': 'employee',
   'chart-pipeline-funnel': 'application',
   'chart-hires-vs-attrition': 'employee',
+  'chart-headcount-bridge': 'employee',
+  'chart-hires-attrition-rate': 'employee',
+  'chart-retention-cohorts': 'employee',
   'table-recent-hires': 'employee',
   'table-open-roles': 'pipelineRole',
 };
