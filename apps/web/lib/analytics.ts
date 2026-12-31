@@ -20,6 +20,7 @@ import {
   getRetentionCohorts,
   executeMetric,
   CUSTOM_CARD_PRESETS,
+  SPREAD_KINDS,
   builtinFilterScope,
   type DashboardFilters,
   type FilterNote,
@@ -131,7 +132,8 @@ export async function analyticsResponse(
           } catch {
             return NextResponse.json({ error: 'Invalid metricConfig JSON.' }, { status: 400 });
           }
-          return NextResponse.json(await executeMetric(organisationId, rawConfig, undefined, access, dashboard));
+          const spread = SPREAD_KINDS.find((kind) => kind === searchParams.get('spread'));
+          return NextResponse.json(await executeMetric(organisationId, rawConfig, undefined, access, dashboard, spread));
         }
 
         const metricKey = searchParams.get('metricKey') ?? 'active-headcount';

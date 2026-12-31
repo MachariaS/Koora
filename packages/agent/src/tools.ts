@@ -21,7 +21,7 @@ import {
 import type { LoopTool } from '@platform/ai';
 import { outlined, toJsonSchema } from './jsonSchema';
 import { applyMetricChanges, metricChangesSchema } from './metricChanges';
-import { chartUnavailableFor, compactVisual, usesSplit, visualSpecSchema } from './visual';
+import { chartUnavailableFor, compactVisual, isSpread, usesSplit, visualSpecSchema } from './visual';
 import { takesTarget, targetSchema } from './target';
 import { WIDGET_REGISTRY, type LayoutConfig, type WidgetConfig, type WidgetInstance } from './widgets';
 import { defaultSize, findSlot, reflow, widgetLabel, type ChangeItem, GRID_COLUMNS } from './layout';
@@ -156,7 +156,7 @@ export async function buildWidgetConfig(
       const chart = config.visual?.chart;
       const problem = chart && chartUnavailableFor(chart, check, { target: Boolean(config.target) });
       if (problem) ignored.push(`visual.chart ${chart} (${problem}; the recommended chart is drawn)`);
-      else if (chart && chart !== 'auto' && chart !== 'number' && check.split && !usesSplit(chart, { columns: check.split.kind ?? 'group' })) {
+      else if (chart && chart !== 'auto' && chart !== 'number' && !isSpread(chart) && check.split && !usesSplit(chart, { columns: check.split.kind ?? 'group' })) {
         ignored.push(`splitBy (${chart} shows only the first breakdown; use stacked, grouped or pivot)`);
       }
       config.metricConfig = metricConfigSchema.parse(input.metricConfig);
@@ -597,6 +597,7 @@ export function metricFieldsUsed(config: MetricConfig): string[] {
     ...config.rateFilters.map((f) => f.field),
     config.groupBy,
     config.splitBy,
+    config.compareWith,
     config.dateField,
     // The bottom of a ratio (F3.4).
     config.denominator?.field,

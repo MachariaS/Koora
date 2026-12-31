@@ -21,11 +21,15 @@ export const CLIENT_METRIC_FIELDS: Record<string, MetricField> = {
   'employee.status': { label: 'Employee status', model: 'employee', column: 'status', type: 'enum', aggregations: ['distinct_count'], groupable: true, filterable: true, enumValues: ['ACTIVE', 'INACTIVE', 'ON_LEAVE'] },
   'employee.startDate': { label: 'Start date', model: 'employee', column: 'startDate', type: 'date', aggregations: [], groupable: false, filterable: true },
   'employee.endDate': { label: 'End date', model: 'employee', column: 'endDate', type: 'date', aggregations: [], groupable: false, filterable: true },
+  'employee.tenureYears': { label: 'Length of service (years)', model: 'employee', column: null, type: 'number', aggregations: ['average', 'min', 'max'], groupable: false, filterable: true, format: 'number' },
 
   'pipelineRole.count': { label: 'Open role count', model: 'pipelineRole', column: null, type: 'number', aggregations: ['count', 'rate'], groupable: false, filterable: false, format: 'number' },
   'pipelineRole.status': { label: 'Role status', model: 'pipelineRole', column: 'status', type: 'enum', aggregations: ['distinct_count'], groupable: true, filterable: true, enumValues: ['OPEN', 'FILLED', 'CLOSED', 'ON_HOLD'] },
   'pipelineRole.department': { label: 'Role department', model: 'pipelineRole', column: 'department', type: 'string', aggregations: ['distinct_count'], groupable: true, filterable: true },
   'pipelineRole.openedAt': { label: 'Role opened date', model: 'pipelineRole', column: 'openedAt', type: 'date', aggregations: [], groupable: false, filterable: true },
+
+  'pipelineRole.filledAt': { label: 'Role filled date', model: 'pipelineRole', column: 'filledAt', type: 'date', aggregations: [], groupable: false, filterable: true },
+  'pipelineRole.daysToFill': { label: 'Days to fill', model: 'pipelineRole', column: null, type: 'number', aggregations: ['average', 'min', 'max'], groupable: false, filterable: true, format: 'number' },
 
   'application.count': { label: 'Application count', model: 'application', column: null, type: 'number', aggregations: ['count', 'rate'], groupable: false, filterable: false, format: 'number' },
   'application.stage': { label: 'Pipeline stage', model: 'application', column: 'stage', type: 'string', aggregations: ['distinct_count'], groupable: true, filterable: true },

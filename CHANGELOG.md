@@ -18,6 +18,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   attrition rate as a line, each on its own scale over the same months. Retention by Hire Date follows
   the hires of each of the last 8 quarters, or 5 years when quarters are small, and shows the share
   still employed at the end of each period since; groups of fewer than 5 hires are not shown.
+- Three charts of how single values are spread (F11, step 3), for the average of any number field. A
+  histogram counts records in each range, a box plot compares the middle and range of each group, and a
+  scatter sets two numbers of the same dataset against each other. The server works them out and sends
+  no names or records: groups under 5 are hidden or joined, box plots leave out the lowest and highest
+  tenth, and only Owners and Admins can see them for pay. Length of service and Days to fill are new
+  built-in fields to use with them.
 - Mistral can be the AI provider (`AI_PROVIDER=mistral`). Its free plan takes prompts the size of
   Ask Koora's agent. When Mistral is busy, down or slow, calls go to Groq instead. The Ollama option,
   which only suited a model on the same machine, is removed.
@@ -31,6 +37,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Open roles show how many positions they hire for, on the dashboard and in reports.
 
 ### Fixed
+- Numbers in pale heatmap and retention cells are readable, and right-clicking a treemap box opens the
+  Explain menu.
 - Koora works on a phone (K11). Below 900 px the header has a menu button that holds the pages, the
   organisation switcher and Sign out. Below 640 px dashboard cards stack, one per row with number
   cards in pairs; the saved desktop layout is never changed by it. Side panels fit the screen.

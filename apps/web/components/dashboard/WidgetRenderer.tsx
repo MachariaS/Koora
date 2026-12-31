@@ -258,7 +258,9 @@ export function WidgetRenderer({ widget, filters, editMode, layoutId, onConfigur
   const { widgetType, config } = widget;
 
   // The query as text: restyling or moving a card gives the same one, and so no new request.
-  const url = dataUrl ?? buildAnalyticsUrl(widgetType, config, filters);
+  // Only charts of single values ask for something more, so switching to one from the card does too.
+  const visual = localChart ? { ...config.visual, chart: localChart } : config.visual;
+  const url = dataUrl ?? buildAnalyticsUrl(widgetType, { ...config, visual }, filters);
   const onLoadedRef = useRef(onLoaded);
   onLoadedRef.current = onLoaded;
 
@@ -299,7 +301,6 @@ export function WidgetRenderer({ widget, filters, editMode, layoutId, onConfigur
   }, [url]);
 
   // What was last drawn stays up, faded, while new numbers load.
-  const visual = localChart ? { ...config.visual, chart: localChart } : config.visual;
   const key = ignoresFilters(widgetType, config) ? null : partFilterKey(widgetType, config, loaded?.data);
   const selected = key && !dataUrl ? filterSelection(filters, key) : [];
   const seriesKey = ignoresFilters(widgetType, config) ? null : seriesFilterKey(widgetType, loaded?.data);
@@ -464,6 +465,7 @@ export function WidgetRenderer({ widget, filters, editMode, layoutId, onConfigur
             notes={notes}
             filters={filters}
             visual={visual}
+            fixedData={Boolean(dataUrl)}
             target={readTarget(config.target)}
             {...selection}
             selectedSeries={selectedSeries}

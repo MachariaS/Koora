@@ -8,6 +8,7 @@ import { DropZone, FieldList } from './FieldPanel';
 import { CalculatedFieldEditor } from '@/components/calculated/CalculatedFieldEditor';
 import { DIMENSION_PREFIX, axisKind, bestZone, needsDateLevel, settleBreakdowns, zoneProblem, type Zone, type ZoneState } from '@/lib/widgets/fieldZones';
 import { WIDGET_REGISTRY } from '@/lib/widgets/registry';
+import { measuresValues, spreadsFor } from '@koora/analytics/src/spread';
 import type { WidgetInstance, WidgetConfig } from '@/lib/widgets/registry';
 import {
   CLIENT_METRIC_FIELDS,
@@ -257,6 +258,8 @@ export function CustomCardBuilder({ widget, onApply, onClose, side }: Props) {
     initialCustom?.dimension ? `${DIMENSION_PREFIX}${initialCustom.dimension}` : (initialCustom?.groupBy ?? ''),
   );
   const [splitBy, setSplitBy] = useState(initialCustom?.splitBy ?? '');
+  /** A second number, for a scatter. */
+  const [compareWith, setCompareWith] = useState(initialCustom?.compareWith ?? '');
   const [dateLevel, setDateLevel] = useState<DateLevel | ''>(initialCustom?.dateLevel ?? '');
   const [dragging, setDragging] = useState<string | null>(null);
   const [panelMessage, setPanelMessage] = useState('');
@@ -339,6 +342,9 @@ export function CustomCardBuilder({ widget, onApply, onClose, side }: Props) {
   const dateFields = fieldsForModel.filter(([, f]) => f.type === 'date');
 
   const isRatio = aggregation === 'ratio';
+  const compareFields = measuresValues(aggregation) ? fieldsForModel.filter(([key, f]) => key !== field && f.aggregations.includes('average')) : [];
+  const comparing = compareFields.some(([key]) => key === compareWith) ? compareWith : undefined;
+  const spreads = mode === 'preset' ? [] : spreadsFor({ field, aggregation, compareWith: comparing }, fields, { restricted: canManage });
   const additive = mode === 'preset' || aggregation === 'count' || aggregation === 'sum';
   const denModel = fields[denField]?.model;
   const denFieldsForModel = Object.entries(fields).filter(([, f]) => f.model === denModel);
@@ -365,7 +371,7 @@ export function CustomCardBuilder({ widget, onApply, onClose, side }: Props) {
     // A chart that cannot show a newly added breakdown gives way to the recommended one.
     if (next.columns && next.columns !== splitBy) {
       setVisual((v) => {
-        const shape = { rows: axisKind(next.rows, state), columns: axisKind(next.columns, state), additive, target: Boolean(draftTarget(target)) };
+        const shape = { rows: axisKind(next.rows, state), columns: axisKind(next.columns, state), additive, target: Boolean(draftTarget(target)), spreads };
         return v.chart && v.chart !== 'auto' && (chartUnavailable(v.chart, shape) || !usesSplit(v.chart, shape)) ? { ...v, chart: 'auto' } : v;
       });
     }
@@ -490,6 +496,7 @@ export function CustomCardBuilder({ widget, onApply, onClose, side }: Props) {
       };
       if (percent) config.percent = true;
     }
+    if (comparing) config.compareWith = comparing;
     if (groupBy.startsWith(DIMENSION_PREFIX)) {
       if (sharedDimensions.some((d) => `${DIMENSION_PREFIX}${d.value}` === groupBy)) {
         config.dimension = groupBy.slice(DIMENSION_PREFIX.length) as MetricConfig['dimension'];
@@ -548,7 +555,7 @@ export function CustomCardBuilder({ widget, onApply, onClose, side }: Props) {
   // What the chart settings apply to: nothing, groups, or periods.
   const breakdownKind = mode === 'preset' ? (PRESETS_WITH_BREAKDOWN.includes(metricKey) ? 'group' : 'none') : axisKind(groupBy, zones);
   const splitKind = mode === 'preset' ? 'none' : axisKind(splitBy, zones);
-  const shape = { rows: breakdownKind, columns: splitKind, additive, target: Boolean(draftTarget(target)) };
+  const shape = { rows: breakdownKind, columns: splitKind, additive, target: Boolean(draftTarget(target)), spreads };
   const drawn = !visual.chart || visual.chart === 'auto' || chartUnavailable(visual.chart, shape) ? recommendedChart(shape) : visual.chart;
   const splitUnused = splitKind !== 'none' && !usesSplit(drawn, shape);
   const usedIn: Record<string, string[]> = {};
@@ -558,6 +565,7 @@ export function CustomCardBuilder({ widget, onApply, onClose, side }: Props) {
   markUsed(field, 'Value');
   markUsed(groupBy, '1st');
   markUsed(splitBy, '2nd');
+  if (comparing) markUsed(comparing, 'Compare');
   for (const f of filters) markUsed(f.field, 'Filter');
   markUsed(dateField, 'Period');
   const zoneProps = (zone: Zone) => ({
@@ -709,6 +717,24 @@ export function CustomCardBuilder({ widget, onApply, onClose, side }: Props) {
               </label>
             )}
 
+            {compareFields.length > 0 && (
+              <label className="block space-y-1.5">
+                <span className="text-xs font-medium text-neutral-400">Compare with (for a scatter chart)</span>
+                <select
+                  value={comparing ?? ''}
+                  onChange={(e) => {
+                    setCompareWith(e.target.value);
+                    if (!e.target.value) setVisual((v) => (v.chart === 'scatter' ? { ...v, chart: 'auto' } : v));
+                  }}
+                  className={FIELD_CLASS}
+                >
+                  <option value="">None</option>
+                  {compareFields.map(([key, f]) => (
+                    <option key={key} value={key}>{f.label}</option>
+                  ))}
+                </select>
+              </label>
+            )}
             </DropZone>
 
             {(groupableFields.length > 0 || sharedDimensions.length > 0) && (
@@ -936,7 +962,7 @@ export function CustomCardBuilder({ widget, onApply, onClose, side }: Props) {
           </div>
         )}
 
-        <CardAppearance value={visual} breakdown={breakdownKind} splitKind={splitKind} additive={additive} hasTarget={Boolean(draftTarget(target))} onChange={setVisual} />
+        <CardAppearance value={visual} breakdown={breakdownKind} splitKind={splitKind} additive={additive} hasTarget={Boolean(draftTarget(target))} spreads={spreads} onChange={setVisual} />
 
         <div className="mt-5 rounded-lg border border-neutral-800 p-3">
           <TargetField

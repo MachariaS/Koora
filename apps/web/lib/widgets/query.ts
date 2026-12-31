@@ -5,6 +5,7 @@
 
 import { z } from 'zod';
 import type { FieldFilter, FilterNote } from '@koora/analytics';
+import { isSpread } from '@koora/agent/visual';
 import type { WidgetConfig } from './registry';
 
 export type Preset = '30d' | '90d' | '6m' | '12m' | 'ytd' | 'custom';
@@ -149,6 +150,8 @@ export function analyticsParams(
       params.metric = 'customCard';
       if (config.metricConfig) {
         params.metricConfig = JSON.stringify(config.metricConfig);
+        // These charts need each record's number, which only the server sees: it answers with the spread.
+        if (isSpread(config.visual?.chart)) params.spread = config.visual.chart;
       } else {
         params.metricKey = config.metricKey ?? 'active-headcount';
       }

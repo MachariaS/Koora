@@ -1,5 +1,6 @@
 import { isLayoutItem, type ChangeItem, type LayoutChangeItem } from '@koora/agent/layout';
 import { recommendedChart, chartUnavailable, PRESETS_WITH_BREAKDOWN } from '@koora/agent/visual';
+import { spreadsFor } from '@koora/analytics/src/spread';
 import type { Aggregation, MetricField, MetricFilter } from '@koora/analytics';
 import { CHART_LABELS } from '@/components/dashboard/CardAppearance';
 import { DIMENSION_PREFIX, axisKind, type ZoneState } from './fieldZones';
@@ -11,7 +12,7 @@ import { WIDGET_REGISTRY, type WidgetConfig, type WidgetInstance } from './regis
  * (D3.1), so a person can check what Koora made of their request.
  */
 export interface SummaryLine {
-  label: 'Value' | 'Break down by' | 'Then by' | 'Filters' | 'Period' | 'Chart' | 'Target';
+  label: 'Value' | 'Compare with' | 'Break down by' | 'Then by' | 'Filters' | 'Period' | 'Chart' | 'Target';
   value: string;
   /** What it was before the change, when it changed. */
   before?: string;
@@ -59,6 +60,8 @@ export function cardSummary(config: WidgetConfig, fields: Fields): SummaryLine[]
       : measureText(metric.aggregation, metric.field, fields),
   });
 
+  if (metric.compareWith) lines.push({ label: 'Compare with', value: fields[metric.compareWith]?.label ?? metric.compareWith });
+
   const breakdownText = (key: string | undefined) => {
     if (!key) return none;
     const label = fields[key]?.label ?? key;
@@ -90,6 +93,8 @@ export function cardSummary(config: WidgetConfig, fields: Fields): SummaryLine[]
     columns: axisKind(zones.columns, zones),
     additive: metric.aggregation === 'count' || metric.aggregation === 'sum',
     target: config.target !== undefined,
+    // The builder and the server decide who may see it; this only names what was chosen.
+    spreads: spreadsFor(metric, fields, { restricted: true }),
   };
   const chart = config.visual?.chart ?? 'auto';
   lines.push({ label: 'Chart', value: CHART_LABELS[chart === 'auto' || chartUnavailable(chart, shape) ? recommendedChart(shape) : chart] });

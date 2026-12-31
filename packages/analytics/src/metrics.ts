@@ -21,6 +21,7 @@ import {
   type FieldFilter,
   type FilterScope,
 } from './filters';
+import { boxes, histogram, measuresValues, scatter, spreadsFor, type Spread, type SpreadKind } from './spread';
 
 // ── Field registry ───────────────────────────────────────────────────────────
 // Whitelist of fields that the custom-card metric engine is allowed to query.
@@ -82,6 +83,22 @@ export const BUILTIN_DIMENSION_LINKS: Record<string, Dimension> = {
   'pipelineRole.department': 'department',
 };
 
+const DAY_MS = 86_400_000;
+
+/** Years from the start date to the end date, or to today. Null before someone has started. */
+function tenureYears(row: Row): number | null {
+  const start = row.startDate as Date | null;
+  if (!start) return null;
+  const days = ((row.endDate as Date | null) ?? new Date()).getTime() - start.getTime();
+  return days < 0 ? null : Math.round((days / (365.25 * DAY_MS)) * 10) / 10;
+}
+
+/** Whole days from opening a role to filling it, counted as the Time to Fill card does. */
+function daysToFill(row: Row): number | null {
+  if (row.status !== 'FILLED' || !row.openedAt || !row.filledAt) return null;
+  return Math.floor(((row.filledAt as Date).getTime() - (row.openedAt as Date).getTime()) / DAY_MS);
+}
+
 export const METRIC_FIELDS: Record<string, MetricField> = withBuiltinDimensions(withDistinctCount({
   'employee.count': { label: 'Employee count', model: 'employee', column: null, type: 'number', aggregations: ['count', 'rate'], groupable: false, filterable: false, format: 'number' },
   'employee.headcount': { label: 'Headcount', model: 'employee', column: null, type: 'number', aggregations: ['count'], groupable: false, filterable: false, format: 'number', headcount: true },
@@ -92,11 +109,14 @@ export const METRIC_FIELDS: Record<string, MetricField> = withBuiltinDimensions(
   'employee.status': { label: 'Employee status', model: 'employee', column: 'status', type: 'enum', aggregations: [], groupable: true, filterable: true, enumValues: ['ACTIVE', 'INACTIVE', 'ON_LEAVE'] },
   'employee.startDate': { label: 'Start date', model: 'employee', column: 'startDate', type: 'date', aggregations: [], groupable: false, filterable: true },
   'employee.endDate': { label: 'End date', model: 'employee', column: 'endDate', type: 'date', aggregations: [], groupable: false, filterable: true },
+  'employee.tenureYears': { label: 'Length of service (years)', model: 'employee', column: null, type: 'number', aggregations: ['average', 'min', 'max'], groupable: false, filterable: true, format: 'number', calc: { formula: 'End date, or today, minus start date', reads: ['employee.startDate', 'employee.endDate'], run: tenureYears } },
 
   'pipelineRole.count': { label: 'Open role count', model: 'pipelineRole', column: null, type: 'number', aggregations: ['count', 'rate'], groupable: false, filterable: false, format: 'number' },
   'pipelineRole.status': { label: 'Role status', model: 'pipelineRole', column: 'status', type: 'enum', aggregations: [], groupable: true, filterable: true, enumValues: ['OPEN', 'FILLED', 'CLOSED', 'ON_HOLD'] },
   'pipelineRole.department': { label: 'Role department', model: 'pipelineRole', column: 'department', type: 'string', aggregations: [], groupable: true, filterable: true },
   'pipelineRole.openedAt': { label: 'Role opened date', model: 'pipelineRole', column: 'openedAt', type: 'date', aggregations: [], groupable: false, filterable: true },
+  'pipelineRole.filledAt': { label: 'Role filled date', model: 'pipelineRole', column: 'filledAt', type: 'date', aggregations: [], groupable: false, filterable: true },
+  'pipelineRole.daysToFill': { label: 'Days to fill', model: 'pipelineRole', column: null, type: 'number', aggregations: ['average', 'min', 'max'], groupable: false, filterable: true, format: 'number', calc: { formula: 'Filled date minus opened date, for filled roles', reads: ['pipelineRole.status', 'pipelineRole.openedAt', 'pipelineRole.filledAt'], run: daysToFill } },
 
   'application.count': { label: 'Application count', model: 'application', column: null, type: 'number', aggregations: ['count', 'rate'], groupable: false, filterable: false, format: 'number' },
   'application.stage': { label: 'Pipeline stage', model: 'application', column: 'stage', type: 'string', aggregations: [], groupable: true, filterable: true },
@@ -435,6 +455,8 @@ export const metricConfigSchema = z.object({
   dimension: z.enum(DIMENSIONS).optional(),
   /** A second breakdown inside the first (D2.1): the colours of a stacked chart, or the columns of a pivot table. */
   splitBy: z.string().optional(),
+  /** A second number of the same dataset, for a scatter chart of the two: one dot per record. */
+  compareWith: z.string().optional(),
   /** Groups the breakdown's date field into periods of this size. Needed to break down by a date. */
   dateLevel: z.enum(DATASET_GRAINS).optional(),
   dateField: z.string().optional(),
@@ -494,6 +516,10 @@ export interface MetricResult {
   noData?: true;
   /** Set when the metric has a second breakdown. Its rows are the breakdown's. */
   split?: MetricSplit;
+  /** The charts of single values this metric can be drawn as, for this reader. */
+  canSpread?: SpreadKind[];
+  /** How the single values are spread, when the chart asked for it. */
+  spread?: Spread;
   /** What clicking a breakdown value filters by: "department" or a field key (see filterKeyFor). */
   filterKey?: string;
   /** The unit of `value` and of each breakdown value. */
@@ -949,6 +975,13 @@ export function validateMetricConfig(
     }
   }
 
+  if (config.compareWith) {
+    const other = fields[config.compareWith];
+    if (!measuresValues(config.aggregation) || !other || other.model !== field.model || !other.aggregations.includes('average') || config.compareWith === config.field) {
+      return errorResult(`Invalid compareWith field: ${config.compareWith}. It needs a different number field of the same dataset.`);
+    }
+  }
+
   if (config.dimension) {
     if (config.groupBy) return errorResult('Break down by a field or by a shared dimension, not both.');
     const models = [field.model, ...(config.aggregation === 'ratio' ? [fields[config.denominator!.field]!.model] : [])];
@@ -1072,6 +1105,7 @@ export function fieldsUsedBy(config: MetricConfig): string[] {
     ...(config.aggregation === 'rate' ? config.rateFilters.map((f) => f.field) : []),
     ...(config.groupBy ? [config.groupBy] : []),
     ...(config.splitBy ? [config.splitBy] : []),
+    ...(config.compareWith ? [config.compareWith] : []),
     ...(config.dateField ? [config.dateField] : []),
     ...(config.aggregation === 'ratio' && config.denominator
       ? [
@@ -1101,6 +1135,8 @@ export const MEMBER_ACCESS: MetricAccess = { restricted: false };
 export function accessForRole(role: string | null | undefined): MetricAccess {
   return role === 'OWNER' || role === 'ADMIN' ? FULL_ACCESS : MEMBER_ACCESS;
 }
+
+export const PAY_SPREAD_ERROR = 'This chart shows how pay is spread. Only Owners and Admins can see it.';
 
 export const RESTRICTED_FIELD_ERROR = 'This metric uses a restricted field. Only Owners and Admins can see it.';
 
@@ -1135,6 +1171,8 @@ export async function executeMetric(
   fields?: MetricFieldRegistry,
   access: MetricAccess = MEMBER_ACCESS,
   dashboard?: DashboardFilters,
+  /** The spread the card's chart needs, if it draws one. */
+  spread?: SpreadKind,
 ): Promise<MetricResult> {
   let registry = fields;
   if (!registry) {
@@ -1148,13 +1186,19 @@ export async function executeMetric(
   const checked = validateMetricConfig(rawConfig, registry);
   if (!checked.ok) return errorResult(checked.error);
   if (!access.restricted && restrictedFieldsUsed(checked.config, registry).length) return errorResult(RESTRICTED_FIELD_ERROR);
+  const canSpread = spreadsFor(checked.config, registry, access);
+  // A chart the metric cannot be drawn as falls back to another; pay is refused outright.
+  if (spread && measuresValues(checked.config.aggregation) && !canSpread.includes(spread) && spreadsFor(checked.config, registry, FULL_ACCESS).includes(spread)) {
+    return errorResult(PAY_SPREAD_ERROR);
+  }
   const canonical = checked.config.dimension ? await loadCanonicaliser(organisationId, checked.config.dimension) : undefined;
   const applied = applyDashboardFilters(checked.config, registry, dashboard, access);
   const filters = await loadFilterScope(organisationId, applied.departments, applied.filters ?? [], registry);
   const result =
     applied.config.aggregation === 'ratio'
       ? await runRatio(organisationId, applied.config, registry, canonical, filters)
-      : await runSimple(organisationId, applied.config, checked.field, registry, canonical, filters);
+      : await runSimple(organisationId, applied.config, checked.field, registry, canonical, filters, undefined, spread && canSpread.includes(spread) ? spread : undefined);
+  if (canSpread.length && !result.error) result.canSpread = canSpread;
   if (result.breakdown && result.breakdownKind !== 'time') {
     const { groupBy, dimension } = applied.config;
     const key = groupBy ?? (dimension ? dimensionFieldFor(checked.field.model, dimension, registry) : null);
@@ -1283,6 +1327,7 @@ function runSimple(
   filters?: FilterScope,
   /** For headcount: the date to count on. */
   asOf: Date = new Date(),
+  spread?: SpreadKind,
 ): Promise<MetricResult> {
   const delegate = delegateFor(field.model);
   // Kept under AND, so a card's own filter on the same field still holds.
@@ -1299,13 +1344,14 @@ function runSimple(
     return runAttributeMetric(delegate, field, { ...config, dimension: undefined, groupBy }, scope, fields, {
       organisationId,
       keepRow,
+      spread,
       shared: { canonical, ...(dimension === 'month' ? { grain: 'month' as const } : {}) },
     });
   }
   // Dataset rows keep every value in JSON, so they always take the in-memory path.
   // So do periods and second breakdowns, whose subtotals need the records themselves.
-  if (isDatasetModel(field.model) || config.splitBy || config.dateLevel || fieldsUsedBy(config).some((k) => readFromRow(fields[k]))) {
-    return runAttributeMetric(delegate, field, config, scope, fields, { organisationId, keepRow });
+  if (spread || isDatasetModel(field.model) || config.splitBy || config.dateLevel || fieldsUsedBy(config).some((k) => readFromRow(fields[k]))) {
+    return runAttributeMetric(delegate, field, config, scope, fields, { organisationId, keepRow, spread });
   }
   return runMetricQuery(delegate, field, config, buildWhere(scope, config, fields), fields);
 }
@@ -1577,6 +1623,10 @@ export function matchesFilter(row: Row, filter: MetricFilter, fields: MetricFiel
   }
 }
 
+/** Each record's number, for a chart of how they are spread. */
+const numbersOf = (rows: Row[], field: MetricField): number[] =>
+  rows.map((r) => readValue(r, field)).filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
+
 function measure(rows: Row[], field: MetricField, config: MetricConfig, fields: MetricFieldRegistry): number {
   switch (config.aggregation) {
     case 'count':
@@ -1663,6 +1713,7 @@ async function runAttributeMetric(
     /** An extra check on each row, for filters the database cannot apply. */
     keepRow?: (row: Row) => boolean;
     organisationId: string;
+    spread?: SpreadKind;
   },
 ): Promise<MetricResult> {
   const { shared, keepRow } = opts;
@@ -1695,6 +1746,7 @@ async function runAttributeMetric(
   const current = range ? within(base, range.start, range.end) : base;
 
   const value = measure(current, field, config, fields);
+  let spread: Spread | undefined;
 
   // A date level chosen for the card beats the dataset's own period.
   const grainOf = (f: MetricField): DatasetGrain | undefined => (f.type === 'date' ? (config.dateLevel ?? f.grain) : undefined);
@@ -1717,6 +1769,11 @@ async function runAttributeMetric(
       const group = groups.get(key);
       if (group) group.rows.push(r);
       else groups.set(key, { label, rows: [r] });
+    }
+    if (opts.spread === 'box') {
+      const drawn = boxes(new Map([...groups.values()].map((g) => [g.label, numbersOf(g.rows, field)])));
+      if (grain) drawn.boxes.sort((a, b) => a.label.localeCompare(b.label));
+      spread = { kind: 'box', count: numbersOf(current, field).length, ...drawn, ...(drawn.boxes.length ? {} : { tooFew: true as const }) };
     }
     breakdown = [...groups.values()]
       .map(({ label, rows }) => ({ label, value: round2(measure(rows, field, config, fields)) }))
@@ -1772,6 +1829,19 @@ async function runAttributeMetric(
     }
   }
 
+  if (opts.spread === 'histogram') {
+    const bins = histogram(numbersOf(current, field));
+    spread = { kind: 'histogram', count: numbersOf(current, field).length, bins, ...(bins.length ? {} : { tooFew: true as const }) };
+  } else if (opts.spread === 'scatter' && config.compareWith) {
+    const other = fields[config.compareWith]!;
+    const pairs = current.flatMap((r) => {
+      const [x, y] = [readValue(r, other), readValue(r, field)];
+      return typeof x === 'number' && typeof y === 'number' ? [[x, y] as const] : [];
+    });
+    const drawn = scatter(pairs);
+    spread = { kind: 'scatter', count: pairs.length, ...drawn, ...(drawn.points ? {} : { tooFew: true as const }), x: { label: other.label, format: valueFormatOf(other, config.aggregation) } };
+  }
+
   let comparison: MetricResult['comparison'];
   if (config.comparison) {
     let previousValue: number | null = null;
@@ -1812,6 +1882,7 @@ async function runAttributeMetric(
         }
       : {}),
     ...(split ? { split } : {}),
+    ...(spread ? { spread } : {}),
     ...(comparison ? { comparison } : {}),
   };
 }

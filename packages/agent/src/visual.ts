@@ -4,9 +4,10 @@
 // components may import it as '@koora/agent/visual'.
 
 import type { MetricResult } from '@koora/analytics';
+import { SPREAD_KINDS, type SpreadKind } from '@koora/analytics/src/spread';
 import { z } from 'zod';
 
-export const CHART_TYPES = ['auto', 'number', 'gauge', 'bar', 'column', 'line', 'area', 'donut', 'share', 'treemap', 'funnel', 'stacked', 'stacked100', 'stacked_area', 'grouped', 'pivot', 'heatmap'] as const;
+export const CHART_TYPES = ['auto', 'number', 'gauge', 'bar', 'column', 'line', 'area', 'donut', 'share', 'treemap', 'funnel', 'stacked', 'stacked100', 'stacked_area', 'grouped', 'pivot', 'heatmap', 'histogram', 'box', 'scatter'] as const;
 export type ChartType = (typeof CHART_TYPES)[number];
 export const VISUAL_SORTS = ['largest', 'smallest', 'name'] as const;
 export const VISUAL_COLORS = ['teal', 'blue', 'amber'] as const;
@@ -27,7 +28,7 @@ export const visualSpecSchema = z.object({
   chart: z
     .enum(CHART_TYPES)
     .optional()
-    .describe('auto: columns for a breakdown by period, bars otherwise. number: no chart. gauge: a dial from 0 towards the card\'s target; needs a target and no breakdown. line, area: only for a breakdown by period. donut, share (one bar split into parts of 100%), treemap (boxes sized by value, for many groups) and funnel (stages largest first, with the drop between each): only for counts or sums by group, never averages or rates. The rest need metricConfig.splitBy: stacked, stacked100 (each bar is 100%), stacked_area (periods only) for counts or sums; grouped (side by side), pivot (a table with totals) and heatmap (a grid shaded by value, e.g. departments by month) for any measure; line then draws one line per splitBy value'),
+    .describe('auto: columns for a breakdown by period, bars otherwise. number: no chart. gauge: a dial from 0 towards the card\'s target; needs a target and no breakdown. line, area: only for a breakdown by period. donut, share (one bar split into parts of 100%), treemap (boxes sized by value, for many groups) and funnel (stages largest first, with the drop between each): only for counts or sums by group, never averages or rates. The rest need metricConfig.splitBy: stacked, stacked100 (each bar is 100%), stacked_area (periods only) for counts or sums; grouped (side by side), pivot (a table with totals) and heatmap (a grid shaded by value, e.g. departments by month) for any measure; line then draws one line per splitBy value. histogram (how records spread over a number), box (its middle and range in each group; needs groupBy) and scatter (two numbers, a dot per record; needs metricConfig.compareWith) need the average of a number field, e.g. employee.tenureYears'),
   sort: z.enum(VISUAL_SORTS).optional().describe('Order of the groups; periods always run oldest to newest'),
   limit: z
     .number()
@@ -64,7 +65,7 @@ export const VISUAL_RAMPS: Record<(typeof VISUAL_COLORS)[number], readonly strin
 export const PART_COLORS = ['#0D9488', '#3B82F6', '#D97706', '#7C3AED', '#EC4899'] as const;
 export const OTHER_COLOR = '#737373';
 
-type Breakdown = Pick<MetricResult, 'breakdown' | 'breakdownKind' | 'additive' | 'split'>;
+type Breakdown = Pick<MetricResult, 'breakdown' | 'breakdownKind' | 'additive' | 'split' | 'canSpread' | 'spread'>;
 
 type Axis = 'none' | 'group' | 'time';
 /** What a chart has to draw: the first breakdown, the second, and whether the parts add up to a whole. */
@@ -74,7 +75,12 @@ export interface ChartShape {
   additive: boolean;
   /** The card has a target, which a gauge needs. */
   target?: boolean;
+  /** The charts of single values this metric and reader may have. */
+  spreads?: readonly SpreadKind[];
 }
+
+/** Whether a chart draws how single values are spread, which the server works out on request. */
+export const isSpread = (chart: ChartType | undefined): chart is SpreadKind => (SPREAD_KINDS as readonly string[]).includes(chart ?? '');
 
 /** Charts that draw the second breakdown. A line chart does too when there is one. */
 const SPLIT_CHARTS: readonly ChartType[] = ['stacked', 'stacked100', 'stacked_area', 'grouped', 'pivot', 'heatmap'];
@@ -86,11 +92,17 @@ export const usesSplit = (chart: ChartType, shape: Pick<ChartShape, 'columns'>):
   SPLIT_CHARTS.includes(chart) || (chart === 'line' && shape.columns === 'group');
 
 /** Why a chart cannot show these fields, or undefined when it can. The builder shows the reason. */
-export function chartUnavailable(chart: ChartType, { rows, columns, additive, target }: ChartShape): string | undefined {
+export function chartUnavailable(chart: ChartType, { rows, columns, additive, target, spreads = [] }: ChartShape): string | undefined {
   if (chart === 'auto' || chart === 'number') return undefined;
   if (chart === 'gauge') {
     if (rows !== 'none') return 'Needs a single number: a gauge shows no breakdown';
     if (!target) return 'Needs a target';
+    return undefined;
+  }
+  if (isSpread(chart)) {
+    if (!spreads.length) return 'Needs the average of a number field. For pay, only Owners and Admins can see it';
+    if (chart === 'scatter' && !spreads.includes('scatter')) return 'Needs a second number to compare with. For pay, only Owners and Admins can see it';
+    if (chart === 'box' && rows === 'none') return 'Needs a breakdown';
     return undefined;
   }
   if (rows === 'none') return 'Needs a breakdown';
@@ -122,6 +134,8 @@ export function recommendedChart({ rows, columns, additive }: ChartShape): Exclu
 export interface CardContext {
   /** The card has a target. */
   target?: boolean;
+  /** The data cannot be asked for again, as on a share link, so only a spread already sent can be drawn. */
+  fixed?: boolean;
 }
 
 function shapeOf(result: Breakdown, card: CardContext = {}): ChartShape {
@@ -131,6 +145,7 @@ function shapeOf(result: Breakdown, card: CardContext = {}): ChartShape {
     columns: !all.length || !result.split?.columns.length ? 'none' : (result.split.kind ?? 'group'),
     additive: result.additive === true && all.every((b) => b.value >= 0) && all.some((b) => b.value > 0),
     target: Boolean(card.target),
+    spreads: (result.canSpread ?? []).filter((kind) => !card.fixed || kind === result.spread?.kind),
   };
 }
 
@@ -147,6 +162,7 @@ export function chartsFor(result: Breakdown, card: CardContext = {}): Array<Excl
   const order = [
     ...(['stacked', 'stacked100', 'stacked_area', 'grouped', 'pivot', 'heatmap'] as const),
     ...(shape.rows === 'time' ? (['column', 'line', 'area', 'bar'] as const) : (['bar', 'column', 'donut', 'share', 'treemap', 'funnel'] as const)),
+    ...SPREAD_KINDS,
     'gauge' as const,
     'number' as const,
   ];
@@ -266,6 +282,9 @@ export function resolveVisual(raw: unknown, result: Breakdown, card: CardContext
 
   let chart: ResolvedVisual['chart'];
   if (spec.chart === 'gauge' && !chartUnavailable('gauge', shape)) chart = 'gauge';
+  // Drawn only once the server has sent it; until then the card keeps a chart it can draw.
+  else if (isSpread(spec.chart) && result.spread?.kind === spec.chart && !chartUnavailable(spec.chart, shape)) chart = spec.chart;
+  else if (isSpread(spec.chart)) chart = recommendedChart(shape);
   else if (!all.length || spec.chart === 'number') chart = 'number';
   else if (!spec.chart || spec.chart === 'auto') chart = recommendedChart(shape);
   // A line between unrelated groups would show a trend that is not there, and a
@@ -277,7 +296,8 @@ export function resolveVisual(raw: unknown, result: Breakdown, card: CardContext
 
   const limit = spec.limit ?? (isTime ? DEFAULT_PERIODS : grid ? DEFAULT_PIVOT_ROWS : DEFAULT_CATEGORIES);
   let points: ResolvedVisual['points'] = [];
-  if (chart !== 'number' && chart !== 'gauge') {
+  const pointless = chart === 'number' || chart === 'gauge' || isSpread(chart);
+  if (!pointless) {
     if (isTime) points = all.slice(-limit);
     else if (parts) {
       // Always the whole: a part that was left out would make the others look bigger.
@@ -302,7 +322,7 @@ export function resolveVisual(raw: unknown, result: Breakdown, card: CardContext
     }
   }
 
-  const hidden = chart === 'number' || chart === 'gauge' || parts ? 0 : all.length - points.length;
+  const hidden = pointless || parts ? 0 : all.length - points.length;
   const drawn = result.split && usesSplit(chart, shape) ? resolveSplit(result.split, points, grid, shape.additive) : null;
   const notes = [
     hidden <= 0 ? '' : isTime ? `Latest ${points.length} of ${all.length} periods` : `${hidden} more not shown`,
@@ -320,7 +340,7 @@ export function resolveVisual(raw: unknown, result: Breakdown, card: CardContext
     colors: VISUAL_RAMPS[spec.color ?? 'teal'],
     // Without a chart the number is all there is to show; a gauge writes it in its middle.
     showTotal: chart === 'number' || (chart !== 'gauge' && spec.showTotal !== false),
-    showValues: spec.showValues ?? (chart === 'bar' || chart === 'funnel' || chart === 'heatmap' || parts),
+    showValues: spec.showValues ?? (chart === 'bar' || chart === 'funnel' || chart === 'heatmap' || chart === 'histogram' || chart === 'box' || parts),
     ...(drawn ? { split: drawn.resolved } : {}),
   };
 }

@@ -115,15 +115,15 @@ export function GaugeChart({ value, target, format, color }: { value: number; ta
   const label = `${formatVisualValue(value, format)} against a target of ${formatVisualValue(target.value, format)} (${met ? 'on target' : 'off target'})`;
   return (
     <figure className="mt-3 flex min-h-[120px] flex-1 flex-col items-center justify-center" aria-label={label} title={label}>
-      <svg viewBox="0 0 100 58" className="w-full max-w-[16rem]" role="img" aria-hidden>
+      <svg viewBox="0 0 100 62" className="w-full max-w-[16rem]" role="img" aria-hidden>
         <path d={arc(1)} fill="none" stroke="#262626" strokeWidth={9} strokeLinecap="round" />
         {filled > 0 && <path d={arc(filled)} fill="none" stroke={color} strokeWidth={9} strokeLinecap="round" />}
         <line x1={inner.x} y1={inner.y} x2={outer.x} y2={outer.y} stroke="#e5e5e5" strokeWidth={1.5} strokeDasharray="2.5 1.5" />
         <text x={50} y={46} textAnchor="middle" className="fill-white" style={{ fontSize: 13, fontWeight: 700 }}>
           {formatVisualValue(value, format, true)}
         </text>
-        <text x={10} y={57} textAnchor="middle" className="fill-neutral-500" style={{ fontSize: 4.5 }}>0</text>
-        <text x={90} y={57} textAnchor="middle" className="fill-neutral-500" style={{ fontSize: 4.5 }}>{formatVisualValue(max, format, true)}</text>
+        <text x={10} y={60.5} textAnchor="middle" className="fill-neutral-500" style={{ fontSize: 4.5 }}>0</text>
+        <text x={90} y={60.5} textAnchor="middle" className="fill-neutral-500" style={{ fontSize: 4.5 }}>{formatVisualValue(max, format, true)}</text>
       </svg>
       <figcaption className="mt-1 text-xs text-neutral-400">
         Target {formatVisualValue(target.value, format)}
@@ -132,6 +132,9 @@ export function GaugeChart({ value, target, format, color }: { value: number; ta
     </figure>
   );
 }
+
+/** Fades a #rrggbb colour alone, so the number written on it stays readable. */
+export const withAlpha = (hex: string, alpha: number): string => `${hex}${Math.round(alpha * 255).toString(16).padStart(2, '0')}`;
 
 /** One hue from light to strong: how far a value sits between the smallest and the largest. */
 export function heatShade(value: number | null, low: number, high: number): number | null {
@@ -200,8 +203,7 @@ export function HeatmapChart({
                     className="h-7 min-w-[2.5rem] rounded-sm px-1 text-center"
                     style={{
                       // The lightest step stays visible against the card, so a zero still reads as a cell.
-                      backgroundColor: shade === null ? 'transparent' : color,
-                      opacity: shade === null ? 1 : 0.12 + shade * 0.88,
+                      backgroundColor: shade === null ? 'transparent' : withAlpha(color, 0.12 + shade * 0.88),
                       color: shade !== null && shade > 0.55 ? '#ffffff' : '#d4d4d4',
                       outline: shade === null ? '1px dashed #404040' : undefined,
                     }}
@@ -233,14 +235,24 @@ interface BoxProps {
   fill?: string;
   fade?: number;
   text?: string;
+  onMenu?: (name: string, x: number, y: number) => void;
 }
 
 /** One box of the treemap, with its name and value where they fit. */
-function Box({ x = 0, y = 0, width = 0, height = 0, name = '', fill, fade = 1, text }: BoxProps) {
+function Box({ x = 0, y = 0, width = 0, height = 0, name = '', fill, fade = 1, text, onMenu }: BoxProps) {
   if (width <= 0 || height <= 0) return null;
   const roomy = width > 46 && height > 30;
   return (
-    <g>
+    <g
+      onContextMenu={
+        onMenu && name
+          ? (e) => {
+              e.preventDefault();
+              onMenu(name, e.clientX, e.clientY);
+            }
+          : undefined
+      }
+    >
       <rect x={x} y={y} width={width} height={height} rx={3} fill={fill} fillOpacity={fade} stroke="#171717" strokeWidth={2} />
       {roomy && (
         <>
@@ -292,7 +304,18 @@ export function TreemapChart({ visual, format, selected, onSelect, onMenu, onExp
           nameKey="name"
           // Drawn at once, so a PDF never catches it half way.
           isAnimationActive={false}
-          content={<Box />}
+          content={
+            <Box
+              onMenu={
+                onMenu
+                  ? (name, x, y) => {
+                      const part = find({ name });
+                      if (part && !part.other) onMenu(part.label, x, y);
+                    }
+                  : undefined
+              }
+            />
+          }
           onClick={(node: unknown) => {
             const part = find(node);
             if (!part || part.other) return;

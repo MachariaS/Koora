@@ -433,6 +433,7 @@ export async function getRetentionCohorts(
 
 export * from './metrics';
 export * from './flow';
+export * from './spread';
 export * from './filters';
 export * from './reports';
 export * from './insights';

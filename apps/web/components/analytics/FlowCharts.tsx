@@ -4,6 +4,7 @@
 // month's headcount to the last, hires beside the attrition rate, and how many
 // of each quarter's hires are still here. Drawn at once, so a PDF matches.
 
+import { withAlpha } from '@/components/dashboard/MoreCharts';
 import { Bar, BarChart, CartesianGrid, Cell, LabelList, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 
 /** Mirrors FlowMonth and Cohort in @koora/analytics, which client code cannot import. */
@@ -223,7 +224,7 @@ export function RetentionCohortsChart({ data: result, loading = false }: { data:
                       key={k}
                       title={v === null ? undefined : `${c.label}: ${v}% of ${c.size} hires still here`}
                       className="h-7 min-w-[2.75rem] rounded-sm px-1 text-center"
-                      style={{ backgroundColor: LEVEL, opacity: 0.15 + shade * 0.85, color: shade > 0.55 ? '#ffffff' : '#d4d4d4' }}
+                      style={{ backgroundColor: withAlpha(LEVEL, 0.15 + shade * 0.85), color: shade > 0.55 ? '#ffffff' : '#d4d4d4' }}
                     >
                       {v === null ? '–' : `${v}%`}
                     </td>

@@ -4,7 +4,7 @@
 // still validates and runs the result.
 
 import { z } from 'zod';
-import { metricConfigSchema, metricFilterSchema, type MetricConfig, type MetricFieldRegistry, type MetricFilter } from '@koora/analytics';
+import { measuresValues, metricConfigSchema, metricFilterSchema, type MetricConfig, type MetricFieldRegistry, type MetricFilter } from '@koora/analytics';
 
 const shape = metricConfigSchema.shape;
 
@@ -14,6 +14,7 @@ export const metricChangesSchema = z.object({
   groupBy: z.string().nullable().optional().describe('First breakdown. null removes every breakdown'),
   dimension: shape.dimension.unwrap().nullable().optional().describe('First breakdown by a shared dimension, instead of groupBy'),
   splitBy: z.string().nullable().optional().describe('Second breakdown'),
+  compareWith: z.string().nullable().optional().describe('Second number field, for a scatter'),
   dateLevel: shape.dateLevel.unwrap().nullable().optional().describe('Period size when a breakdown is a date: "monthly" is month. Needs a date in groupBy or splitBy'),
   dateField: z.string().nullable().optional().describe('The date the period applies to. null removes the period'),
   dateWindow: shape.dateWindow.unwrap().nullable().optional(),
@@ -57,6 +58,13 @@ export function applyMetricChanges(base: MetricConfig, changes: MetricChanges, f
     delete config.measure;
     delete config.denominator;
     delete config.percent;
+  }
+
+  if (changes.compareWith) {
+    known(changes.compareWith);
+    config.compareWith = changes.compareWith;
+  } else if (changes.compareWith === null || config.compareWith === config.field || !measuresValues(config.aggregation)) {
+    delete config.compareWith;
   }
 
   // ── Breakdowns ──

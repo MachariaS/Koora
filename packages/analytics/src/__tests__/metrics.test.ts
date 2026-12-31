@@ -74,6 +74,9 @@ describe.skipIf(!hasTestDatabase)('executeMetric against fixture data', () => {
       'pipelineRole.count': { count: 4, rate: 100 },
       'application.count': { count: 5, rate: 100 },
       'offer.count': { count: 4, rate: 100 },
+      // 1.1, 0, 0.5, 0.8, 0.1 and 0 years.
+      'employee.tenureYears': { average: 2.5 / 6, min: 0, max: 1.1 },
+      'pipelineRole.daysToFill': { average: 27.5, min: 20, max: 35 },
       'offer.baseSalary': { sum: 390_000, average: 97_500, min: 80_000, max: 120_000 },
     };
 
@@ -89,7 +92,7 @@ describe.skipIf(!hasTestDatabase)('executeMetric against fixture data', () => {
         it(`${key} · ${aggregation}`, async () => {
           const result = await run({ field: key, aggregation });
           expect(result.error).toBeUndefined();
-          expect(result.value).toBe(expected[key]![aggregation]);
+          expect(result.value).toBeCloseTo(expected[key]![aggregation]!, 8);
         });
       }
     }

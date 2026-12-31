@@ -1,6 +1,7 @@
 'use client';
 
-import { CHART_TYPES, MAX_FORECAST, MAX_VISUAL_LIMIT, VISUAL_COLORS, VISUAL_RAMPS, chartUnavailable, recommendedChart, usesSplit, type ChartType, type VisualSpec } from '@koora/agent/visual';
+import type { SpreadKind } from '@koora/analytics/src/spread';
+import { CHART_TYPES, MAX_FORECAST, MAX_VISUAL_LIMIT, VISUAL_COLORS, VISUAL_RAMPS, chartUnavailable, isSpread, recommendedChart, usesSplit, type ChartType, type VisualSpec } from '@koora/agent/visual';
 import { canForecast, canMark } from '@koora/agent/chart-insights';
 
 interface Props {
@@ -13,6 +14,8 @@ interface Props {
   additive: boolean;
   /** The card has a target, which a gauge needs. */
   hasTarget?: boolean;
+  /** The charts of single values this metric and reader may have. */
+  spreads?: readonly SpreadKind[];
   onChange: (value: VisualSpec) => void;
 }
 
@@ -34,6 +37,9 @@ export const CHART_LABELS: Record<ChartType, string> = {
   grouped: 'Side by side',
   pivot: 'Pivot table',
   heatmap: 'Heatmap',
+  histogram: 'Histogram',
+  box: 'Box plot',
+  scatter: 'Scatter',
 };
 const COLOR_LABELS = { teal: 'Teal', blue: 'Blue', amber: 'Amber' } as const;
 
@@ -41,17 +47,18 @@ const SELECT_CLASS =
   'w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-2 text-sm text-white focus:border-teal-500 focus:outline-none';
 
 /** The card builder's chart settings (D2.1). They change how the card looks, never its numbers. */
-export function CardAppearance({ value, breakdown, splitKind = 'none', additive, hasTarget = false, onChange }: Props) {
+export function CardAppearance({ value, breakdown, splitKind = 'none', additive, hasTarget = false, spreads = [], onChange }: Props) {
   const set = (patch: Partial<VisualSpec>) => onChange({ ...value, ...patch });
   const chart = value.chart ?? 'auto';
-  const shape = { rows: breakdown, columns: splitKind, additive, target: hasTarget };
+  const shape = { rows: breakdown, columns: splitKind, additive, target: hasTarget, spreads };
   const unavailable = (c: ChartType) => chartUnavailable(c, shape);
   // What is drawn: a choice the metric no longer supports falls back to the automatic one.
   const drawn = chart === 'auto' || unavailable(chart) ? recommendedChart(shape) : chart;
   const isSplit = splitKind !== 'none' && usesSplit(drawn, shape);
   const isParts = drawn === 'donut' || drawn === 'share' || drawn === 'treemap';
   const isGrid = drawn === 'pivot' || drawn === 'heatmap';
-  const isBar = drawn === 'bar' || isParts;
+  const isSpreadChart = isSpread(drawn);
+  const isBar = drawn === 'bar' || drawn === 'histogram' || drawn === 'box' || isParts;
   const showValues = value.showValues ?? isBar;
   const isTime = breakdown === 'time';
 
@@ -61,9 +68,9 @@ export function CardAppearance({ value, breakdown, splitKind = 'none', additive,
       {breakdown === 'none' ? (
         <div className="space-y-2">
           <div role="group" aria-label="Chart type" className="flex flex-wrap gap-1.5">
-            {(['number', 'gauge'] as const).map((c) => {
+            {(['number', 'gauge', 'histogram', 'scatter'] as const).map((c) => {
               const reason = unavailable(c);
-              const pressed = c === 'gauge' ? chart === 'gauge' && !reason : chart !== 'gauge' || Boolean(unavailable('gauge'));
+              const pressed = c === drawn;
               return (
                 <button
                   key={c}
@@ -83,7 +90,7 @@ export function CardAppearance({ value, breakdown, splitKind = 'none', additive,
             })}
           </div>
           <p className="text-xs text-neutral-500">
-            {hasTarget ? 'A gauge shows the number against its target.' : 'Set a target to show the number as a gauge.'} Pick a metric with a breakdown to choose a chart.
+            {hasTarget ? 'A gauge shows the number against its target.' : 'Set a target to show the number as a gauge.'} A histogram or scatter needs the average of a number field. Pick a metric with a breakdown for more charts.
           </p>
         </div>
       ) : (
@@ -117,7 +124,10 @@ export function CardAppearance({ value, breakdown, splitKind = 'none', additive,
               {isSplit && !isGrid && additive && (
                 <p className="text-xs text-neutral-500">Names the five largest colours; the rest are added up as “Other”.</p>
               )}
-              {splitKind !== 'none' && !isSplit && (
+              {isSpreadChart && drawn !== 'box' && (
+                <p className="text-xs text-neutral-500">This chart shows all the records together, without the breakdown.</p>
+              )}
+              {splitKind !== 'none' && !isSplit && !isSpreadChart && (
                 <p className="text-xs text-amber-400/90">This chart shows only the first breakdown. Choose a stacked chart, side by side or a pivot table to use both.</p>
               )}
               {isParts && drawn !== 'treemap' && (
@@ -129,7 +139,7 @@ export function CardAppearance({ value, breakdown, splitKind = 'none', additive,
               {drawn === 'heatmap' && (
                 <p className="text-xs text-neutral-500">Darker cells hold larger values. Rows are the first breakdown, columns the second.</p>
               )}
-              {(!isParts || drawn === 'treemap') && <div className="grid grid-cols-2 gap-3">
+              {(!isParts || drawn === 'treemap') && !isSpreadChart && <div className="grid grid-cols-2 gap-3">
                 {breakdown === 'group' && drawn !== 'treemap' && (
                   <label className="block space-y-1.5">
                     <span className="text-xs font-medium text-neutral-400">Order</span>
@@ -208,7 +218,7 @@ export function CardAppearance({ value, breakdown, splitKind = 'none', additive,
                   />
                   Show the total above the chart
                 </label>
-                {(!isSplit || drawn === 'heatmap') && <label className="flex items-center gap-2">
+                {(!isSplit || drawn === 'heatmap') && drawn !== 'scatter' && <label className="flex items-center gap-2">
                   <input
                     type="checkbox"
                     checked={showValues}

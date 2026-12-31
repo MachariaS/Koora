@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import type { FilterNote, MetricResult } from '@koora/analytics';
 import { FilterBadges } from '@/components/analytics/FilterBadges';
 import type { FilterValues } from '@/lib/widgets/query';
-import { chartsFor, formatVisualValue, resolveVisual, type ChartType, type VisualSpec } from '@koora/agent/visual';
+import { chartsFor, formatVisualValue, isSpread, resolveVisual, type ChartType, type VisualSpec } from '@koora/agent/visual';
 import { insightsFor } from '@koora/agent/chart-insights';
 import { MarkList, MarkSign } from '@/components/analytics/ChartMarks';
 import { targetStatus, type Target } from '@koora/agent/target';
@@ -17,6 +17,7 @@ import { ExplainDrawer, PointMenu, requestExplanation } from './ExplainDrawer';
 import { FunnelChart, GaugeChart, HeatmapChart, TreemapChart } from './MoreCharts';
 import { PartsChart } from './PartsChart';
 import { PivotTable, SplitChart } from './SplitChart';
+import { SpreadChart } from './SpreadCharts';
 
 interface Props extends ChartSelection {
   title: string;
@@ -43,6 +44,8 @@ interface Props extends ChartSelection {
   onChartChange?: (chart: ChartType) => void;
   /** Points can be right-clicked to explain them: the live dashboard, not while editing. */
   pointMenu?: boolean;
+  /** The data cannot be asked for again, as on a share link. */
+  fixedData?: boolean;
   /** Filters the dashboard to one group an explanation names. */
   onFilterBy?: (key: string, value: string) => void;
 }
@@ -59,7 +62,7 @@ function SourceButton({ onClick }: { onClick: () => void }) {
   );
 }
 
-export function CustomCardWidget({ title, data, loading = false, cardId, layoutId, onShowSource, notes = [], filters, visual: visualSpec, target, selected, onSelect, selectedSeries, onSelectSeries, onChartChange, pointMenu = false, onFilterBy }: Props) {
+export function CustomCardWidget({ title, data, loading = false, cardId, layoutId, onShowSource, notes = [], filters, visual: visualSpec, target, selected, onSelect, selectedSeries, onSelectSeries, onChartChange, pointMenu = false, fixedData = false, onFilterBy }: Props) {
   const [explanation, setExplanation] = useState<string | null>(null);
   const [explaining, setExplaining] = useState(false);
   const [explainError, setExplainError] = useState<string | null>(null);
@@ -111,7 +114,7 @@ export function CustomCardWidget({ title, data, loading = false, cardId, layoutI
   }
 
   const allNotes = [...notes, ...(data.filterNotes ?? [])];
-  const card = { target: Boolean(target) };
+  const card = { target: Boolean(target), fixed: fixedData };
   const visual = resolveVisual(visualSpec, data, card);
   const { points, colors } = visual;
   const insights = insightsFor(visualSpec, visual, data);
@@ -205,6 +208,9 @@ export function CustomCardWidget({ title, data, loading = false, cardId, layoutI
       )}
       {visual.split && visual.chart === 'heatmap' && (
         <HeatmapChart split={visual.split} format={data.valueFormat} color={colors[1] ?? colors[0]!} showValues={visual.showValues} selected={selected} onSelect={onSelect} onMenu={onMenu} selectedSeries={selectedSeries} onSelectSeries={onSelectSeries} />
+      )}
+      {isSpread(visual.chart) && data.spread && (
+        <SpreadChart spread={data.spread} title={title} format={data.valueFormat} color={colors[1] ?? colors[0]!} showValues={visual.showValues} />
       )}
       {visual.chart === 'funnel' && <FunnelChart {...pointActions} visual={visual} format={data.valueFormat} selected={selected} onSelect={onSelect} />}
       {visual.chart === 'treemap' && <TreemapChart {...pointActions} visual={visual} format={data.valueFormat} selected={selected} onSelect={onSelect} />}
