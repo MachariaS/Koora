@@ -39,6 +39,39 @@ const BADGE_STYLE: Record<PreviewBadge, { ring: string; chip: string; label: str
   removed: { ring: 'ring-2 ring-red-500/70 opacity-50 grayscale', chip: 'bg-red-500 text-white', label: 'Removed' },
 };
 
+/** Below this width the cards stack: one per row, number cards two per row. */
+export const NARROW_WIDTH = 640;
+
+/** The phone layout: desktop reading order, KPI cards side by side in pairs, the rest full width. */
+export function stackedLayout(widgets: WidgetInstance[]): Layout {
+  const ordered = [...widgets].sort((a, b) => a.y - b.y || a.x - b.x);
+  const items: Array<Layout[number]> = [];
+  let y = 0;
+  let pairStart: number | null = null;
+  for (const w of ordered) {
+    const minH = WIDGET_REGISTRY[w.widgetType]?.minSize?.h ?? 2;
+    if (w.widgetType.startsWith('kpi-')) {
+      if (pairStart === null) {
+        items.push({ i: w.id, x: 0, y, w: 6, h: 2, static: true });
+        pairStart = y;
+      } else {
+        items.push({ i: w.id, x: 6, y: pairStart, w: 6, h: 2, static: true });
+        pairStart = null;
+        y += 2;
+      }
+      continue;
+    }
+    if (pairStart !== null) {
+      y += 2;
+      pairStart = null;
+    }
+    const h = Math.max(minH, w.h);
+    items.push({ i: w.id, x: 0, y, w: 12, h, static: true });
+    y += h;
+  }
+  return items;
+}
+
 export function DashboardCanvas({
   widgets: savedWidgets,
   onWidgetsChange,
@@ -79,7 +112,10 @@ export function DashboardCanvas({
 
   // ── Layout items for react-grid-layout v2 ───────────────────────────────────
 
-  const layoutItems: Layout = widgets.map((w) => {
+  // On a phone the cards stack (K11). The stacked layout is only drawn: the
+  // saved desktop layout is never changed by it.
+  const narrow = containerWidth < NARROW_WIDTH;
+  const layoutItems: Layout = narrow ? stackedLayout(widgets) : widgets.map((w) => {
     const def = WIDGET_REGISTRY[w.widgetType];
     return {
       i: w.id,
@@ -96,7 +132,7 @@ export function DashboardCanvas({
 
   const handleLayoutChange = useCallback(
     (newLayout: Layout) => {
-      if (previewing) return;
+      if (previewing || narrow) return;
       const updated = widgets.map((w) => {
         const item = newLayout.find((l) => l.i === w.id);
         if (!item) return w;
@@ -104,7 +140,7 @@ export function DashboardCanvas({
       });
       onWidgetsChange(updated);
     },
-    [widgets, onWidgetsChange, previewing],
+    [widgets, onWidgetsChange, previewing, narrow],
   );
 
   const handleAddWidget = useCallback(
@@ -172,6 +208,28 @@ export function DashboardCanvas({
     const timeout = setTimeout(() => { void saveLayout(); }, 1500);
     return () => clearTimeout(timeout);
     // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [savedWidgets]);
+
+  // A card added below the fold scrolls into view and glows for a moment (K19).
+  const [flashId, setFlashId] = useState<string | null>(null);
+  const knownIds = useRef<Set<string> | null>(null);
+  useEffect(() => {
+    const ids = new Set(savedWidgets.map((w) => w.id));
+    const before = knownIds.current;
+    knownIds.current = ids;
+    // Switching to another dashboard is not adding a card.
+    if (!before || (before.size > 0 && ![...before].some((id) => ids.has(id)))) return;
+    const added = savedWidgets.filter((w) => !before.has(w.id)).at(-1);
+    if (!added) return;
+    setFlashId(added.id);
+    const scroll = window.setTimeout(() => {
+      document.querySelector(`[data-widget-id="${CSS.escape(added.id)}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 100);
+    const clear = window.setTimeout(() => setFlashId(null), 2400);
+    return () => {
+      window.clearTimeout(scroll);
+      window.clearTimeout(clear);
+    };
   }, [savedWidgets]);
 
   const configWidget = configTarget ? widgets.find((w) => w.id === configTarget) : null;
@@ -282,14 +340,24 @@ export function DashboardCanvas({
             width={containerWidth}
             layout={layoutItems}
             gridConfig={{ cols: 12, rowHeight: 80, margin: [16, 16], containerPadding: [0, 0], maxRows: Infinity }}
-            dragConfig={{ enabled: editMode, handle: '.widget-drag-handle' }}
-            resizeConfig={{ enabled: editMode, handles: ['se'] }}
+            dragConfig={{ enabled: editMode && !narrow, handle: '.widget-drag-handle' }}
+            resizeConfig={{ enabled: editMode && !narrow, handles: ['se'] }}
             onLayoutChange={handleLayoutChange}
           >
             {widgets.map((widget) => {
               const badge = preview?.badges[widget.id];
               return (
-              <div key={widget.id} className={badge ? `relative rounded-2xl ${BADGE_STYLE[badge].ring}` : undefined}>
+              <div
+                key={widget.id}
+                data-widget-id={widget.id}
+                className={
+                  badge
+                    ? `relative rounded-2xl ${BADGE_STYLE[badge].ring}`
+                    : flashId === widget.id
+                      ? 'rounded-2xl ring-2 ring-teal-400/80 transition-shadow duration-700'
+                      : 'rounded-2xl transition-shadow duration-700'
+                }
+              >
                 {badge && (
                   <span
                     className={`pointer-events-none absolute -top-2 left-3 z-10 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide ${BADGE_STYLE[badge].chip}`}

@@ -4,7 +4,7 @@ import Image from 'next/image';
 import { HelpButton } from '@/components/help/HelpButton';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { SignOutButton, useUser } from '@clerk/nextjs';
 import { OrganisationSwitcher } from '@/components/OrganisationSwitcher';
 
@@ -72,59 +72,77 @@ export function Nav() {
 
   const avatarUrl = user?.imageUrl ?? null;
   const accountActive = pathname.startsWith('/profile');
+  // Below 900 px the links, organisation switcher and Sign out move into a menu (K11).
+  const [menuOpen, setMenuOpen] = useState(false);
+  useEffect(() => setMenuOpen(false), [pathname]);
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setMenuOpen(false);
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [menuOpen]);
+
+  const linkList = (stacked: boolean) =>
+    links.map((link) => {
+      const isActive = pathname === link.href || pathname.startsWith(link.href + '/');
+      return (
+        <Link
+          key={link.href}
+          href={link.href}
+          aria-current={isActive ? 'page' : undefined}
+          className={[
+            'relative flex shrink-0 items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition',
+            stacked ? 'w-full py-2.5' : '',
+            isActive ? 'bg-neutral-900 text-white' : 'text-neutral-400 hover:bg-neutral-900/60 hover:text-neutral-200',
+          ].join(' ')}
+        >
+          <svg
+            className={`h-4 w-4 ${isActive ? 'text-teal-400' : 'text-neutral-500'}`}
+            viewBox="0 0 16 16"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.5"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            {link.icon}
+          </svg>
+          {link.label}
+        </Link>
+      );
+    });
+
+  const signOut = (stacked: boolean) => (
+    <SignOutButton redirectUrl="/sign-in">
+      <button
+        type="button"
+        className={`shrink-0 rounded-lg px-3 py-2 text-sm font-medium text-neutral-400 transition hover:bg-neutral-900/60 hover:text-neutral-200 ${stacked ? 'w-full text-left' : ''}`}
+      >
+        Sign out
+      </button>
+    </SignOutButton>
+  );
 
   return (
     <header className="sticky top-0 z-40 border-b border-neutral-800/70 bg-neutral-950/80 backdrop-blur-xl">
-      <div className="mx-auto flex h-16 max-w-[1440px] items-center gap-6 px-6">
+      <div className="mx-auto flex h-16 max-w-[1440px] items-center gap-3 px-4 min-[900px]:gap-6 min-[900px]:px-6">
         <Link href="/" aria-label="Koora home" title="Koora home" className="shrink-0 transition-opacity hover:opacity-80">
           <Image src="/logo-dark.svg" alt="Koora" width={83} height={18} priority />
         </Link>
 
-        <OrganisationSwitcher />
+        <div className="hidden min-[900px]:block">
+          <OrganisationSwitcher />
+        </div>
 
-        <nav className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
-          {links.map((link) => {
-            const isActive = pathname === link.href || pathname.startsWith(link.href + '/');
-            return (
-              <Link
-                key={link.href}
-                href={link.href}
-                aria-current={isActive ? 'page' : undefined}
-                className={[
-                  'relative flex shrink-0 items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition',
-                  isActive
-                    ? 'bg-neutral-900 text-white'
-                    : 'text-neutral-400 hover:bg-neutral-900/60 hover:text-neutral-200',
-                ].join(' ')}
-              >
-                <svg
-                  className={`h-4 w-4 ${isActive ? 'text-teal-400' : 'text-neutral-500'}`}
-                  viewBox="0 0 16 16"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.5"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  aria-hidden="true"
-                >
-                  {link.icon}
-                </svg>
-                {link.label}
-              </Link>
-            );
-          })}
+        <nav aria-label="Main" className="hidden min-w-0 flex-1 items-center gap-1 overflow-x-auto min-[900px]:flex">
+          {linkList(false)}
         </nav>
+        <div className="flex-1 min-[900px]:hidden" />
 
         <HelpButton />
 
-        <SignOutButton redirectUrl="/sign-in">
-          <button
-            type="button"
-            className="shrink-0 rounded-lg px-3 py-2 text-sm font-medium text-neutral-400 transition hover:bg-neutral-900/60 hover:text-neutral-200"
-          >
-            Sign out
-          </button>
-        </SignOutButton>
+        <div className="hidden min-[900px]:block">{signOut(false)}</div>
 
         <Link
           href="/profile"
@@ -143,7 +161,32 @@ export function Nav() {
             <span className="text-xs font-semibold text-neutral-300 group-hover:text-white">{initials}</span>
           )}
         </Link>
+
+        <button
+          type="button"
+          onClick={() => setMenuOpen((o) => !o)}
+          aria-expanded={menuOpen}
+          aria-controls="mobile-menu"
+          aria-label={menuOpen ? 'Close menu' : 'Open menu'}
+          className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-neutral-300 hover:bg-neutral-900 focus:outline-none focus-visible:ring-1 focus-visible:ring-teal-500 min-[900px]:hidden"
+        >
+          <svg className="h-5 w-5" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true">
+            {menuOpen ? <path d="M5 5l10 10M15 5L5 15" /> : <path d="M3 6h14M3 10h14M3 14h14" />}
+          </svg>
+        </button>
       </div>
+
+      {menuOpen && (
+        <div id="mobile-menu" className="border-t border-neutral-800/70 bg-neutral-950 px-4 pb-4 pt-2 min-[900px]:hidden">
+          <nav aria-label="Main" className="flex flex-col gap-1">
+            {linkList(true)}
+          </nav>
+          <div className="mt-3 flex items-center justify-between gap-3 border-t border-neutral-800/70 pt-3">
+            <OrganisationSwitcher />
+            {signOut(false)}
+          </div>
+        </div>
+      )}
     </header>
   );
 }

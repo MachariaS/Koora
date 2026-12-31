@@ -362,7 +362,7 @@ export function AICopilot({ open, onClose, organisationId, onAddWidget, layoutId
       <div className="fixed inset-0 z-40 bg-black/40" onClick={onClose} />
 
       {/* Panel */}
-      <div className="fixed right-0 top-0 z-50 flex h-full w-96 flex-col bg-neutral-950 shadow-2xl ring-1 ring-neutral-800">
+      <div className="fixed right-0 top-0 z-50 flex h-full w-96 max-w-full flex-col bg-neutral-950 shadow-2xl ring-1 ring-neutral-800">
         {/* Header */}
         <div className="flex items-center gap-3 border-b border-neutral-800 px-5 py-4">
           <div className="flex h-7 w-7 items-center justify-center rounded-full bg-teal-600">
