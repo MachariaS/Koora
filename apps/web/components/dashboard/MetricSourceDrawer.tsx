@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import type { MetricSource } from '@koora/analytics';
 
 interface Props {
@@ -80,7 +81,9 @@ export function MetricSourceDrawer({ url, onClose }: Props) {
 
   if (!url) return null;
 
-  return (
+  // On document.body: inside a dashboard card, the grid's transform makes "fixed" mean fixed to the card (K8).
+  if (typeof document === 'undefined') return null;
+  return createPortal(
     <>
       <div className="fixed inset-0 z-40 bg-black/40" onClick={onClose} />
       <aside
@@ -206,6 +209,7 @@ export function MetricSourceDrawer({ url, onClose }: Props) {
           </div>
         )}
       </aside>
-    </>
+    </>,
+    document.body,
   );
 }

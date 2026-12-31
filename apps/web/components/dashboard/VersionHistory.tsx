@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { summariseItems } from '@koora/agent/layout';
 import { listChanges, type VersionView } from './agentApi';
 
@@ -53,7 +54,9 @@ export function VersionHistory({ open, onClose, layoutId, refreshKey, onUndo, on
     }
   }
 
-  return (
+  // On document.body: inside a dashboard card, the grid's transform makes "fixed" mean fixed to the card (K8).
+  if (typeof document === 'undefined') return null;
+  return createPortal(
     <>
       <div className="fixed inset-0 z-40 bg-black/40" onClick={onClose} />
       <aside className="fixed right-0 top-0 z-50 flex h-full w-96 flex-col bg-neutral-950 shadow-2xl ring-1 ring-neutral-800">
@@ -123,6 +126,7 @@ export function VersionHistory({ open, onClose, layoutId, refreshKey, onUndo, on
           })}
         </div>
       </aside>
-    </>
+    </>,
+    document.body,
   );
 }

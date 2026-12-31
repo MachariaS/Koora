@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { WIDGET_REGISTRY, newWidgetId } from '@/lib/widgets/registry';
 import type { WidgetInstance, WidgetConfig } from '@/lib/widgets/registry';
 import type { MetricConfig, MetricResult } from '@koora/analytics';
@@ -353,7 +354,9 @@ export function AICopilot({ open, onClose, organisationId, onAddWidget, layoutId
 
   if (!open) return null;
 
-  return (
+  // On document.body: inside a dashboard card, the grid's transform makes "fixed" mean fixed to the card (K8).
+  if (typeof document === 'undefined') return null;
+  return createPortal(
     <>
       {/* Overlay */}
       <div className="fixed inset-0 z-40 bg-black/40" onClick={onClose} />
@@ -538,6 +541,7 @@ export function AICopilot({ open, onClose, organisationId, onAddWidget, layoutId
           </p>
         </div>
       </div>
-    </>
+    </>,
+    document.body,
   );
 }
