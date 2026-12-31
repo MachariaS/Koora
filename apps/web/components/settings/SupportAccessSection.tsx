@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { useDates } from '@/components/DatePrefsProvider';
 
 type Scope = 'VIEW' | 'SETUP';
 type Duration = '24h' | '7d' | '30d';
@@ -36,16 +37,14 @@ const DURATIONS: { value: Duration; label: string }[] = [
   { value: '30d', label: '30 days' },
 ];
 
-function when(iso: string): string {
-  return new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
-}
-
 /**
  * Support access (O6): lets Koora Support into the organisation for a set
  * time. Owners and Admins give, end and restore access; only the Owner can
  * include restricted fields.
  */
 export function SupportAccessSection() {
+  const dates = useDates();
+  const when = (iso: string) => dates.dateTime(iso, 'medium');
   const [state, setState] = useState<SupportState | null>(null);
   const [scope, setScope] = useState<Scope>('VIEW');
   const [duration, setDuration] = useState<Duration>('24h');

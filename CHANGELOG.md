@@ -20,6 +20,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Open roles show how many positions they hire for, on the dashboard and in reports.
 
 ### Fixed
+- Koora works on a phone (K11). Below 900 px the header has a menu button that holds the pages, the
+  organisation switcher and Sign out. Below 640 px dashboard cards stack, one per row with number
+  cards in pairs; the saved desktop layout is never changed by it. Side panels fit the screen.
+- "Where this number comes from", Ask Koora and History open over the whole page; the source panel
+  was squashed inside its card (K8).
+- A custom start date after the end date can't be applied, and a link with reversed dates is read
+  in order (K9).
+- Dates and times follow the organisation's date order and time zone everywhere, instead of a mix of
+  the browser's settings and UTC (K17).
+- Smaller fixes (K13–K16, K18–K20): Escape closes the department filter; the headcount trend card
+  names its real number of months; long department names fit the chart; the settings tabs use the
+  full width; the Add widget panel is a labelled dialog; a new card scrolls into view and glows for
+  a moment; an unknown address shows a page with a way back to the dashboard.
 - The Ask Koora agent could not run on Groq's free plan (K4): every request sent 33,700 characters of
   instructions and tool definitions, more than the plan allows in a minute. A request now gets only
   the tools its words call for, deep argument shapes go as one-line outlines, and guidance travels

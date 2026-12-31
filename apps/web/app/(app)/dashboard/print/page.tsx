@@ -8,6 +8,8 @@ import { PrintButton } from '@/components/dashboard/PrintButton';
 import type { LayoutConfig } from '@/lib/widgets/registry';
 import { filterLabels } from '@/lib/filterFields';
 import { describeFilters, filtersFromQuery } from '@/lib/widgets/query';
+import { getDatePrefs } from '@/lib/datePrefs';
+import { formatDate } from '@/lib/dates';
 
 // PDF export (F4.3): one saved dashboard drawn without editing, which opens the
 // print dialog once every widget has loaded. The numbers are read with the
@@ -43,7 +45,7 @@ export default async function DashboardPrintPage({
   const filters = filtersFromQuery(sp);
   const labels = await filterLabels(user.organisationId, filters.filters, accessForRole(user.role));
   const widgets = (layout.layoutConfig as unknown as LayoutConfig | null)?.widgets ?? [];
-  const printedOn = new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
+  const printedOn = formatDate(new Date(), await getDatePrefs(user.organisationId), 'long');
 
   return (
     <main className="space-y-6">

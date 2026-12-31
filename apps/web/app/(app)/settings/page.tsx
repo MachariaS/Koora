@@ -13,6 +13,7 @@ import { BrandingSection } from '@/components/settings/BrandingSection';
 import { AuditLogSection } from '@/components/settings/AuditLogSection';
 import { SupportAccessSection } from '@/components/settings/SupportAccessSection';
 import { OrganisationProfileSection } from '@/components/settings/OrganisationProfileSection';
+import { useDates } from '@/components/DatePrefsProvider';
 
 interface AutonomyState {
   level: AutonomyLevel;
@@ -147,7 +148,8 @@ function SettingsTabs() {
   }
 
   return (
-    <main className="max-w-3xl space-y-8">
+    // The tab bar uses the full width so the last tab is never cut off; sections keep a reading width (K16).
+    <main className="space-y-8">
       <div>
         <h1 className="text-2xl font-bold text-white">Settings</h1>
         <p className="mt-1 text-sm text-neutral-400">Your organisation, its people and what the agent may do.</p>
@@ -171,6 +173,8 @@ function SettingsTabs() {
           </button>
         ))}
       </nav>
+
+      <div className="max-w-3xl space-y-8">
 
       {error && (
         <p className="rounded-xl bg-red-500/10 px-4 py-2 text-sm text-red-300 ring-1 ring-red-500/30">{error}</p>
@@ -297,6 +301,7 @@ function SettingsTabs() {
           <DeleteOrganisationSection />
         </>
       )}
+      </div>
     </main>
   );
 }
@@ -365,6 +370,7 @@ function TasksSection(props: {
   onChange: (tasks: Task[]) => void;
   onError: (message: string | null) => void;
 }) {
+  const dates = useDates();
   const [draft, setDraft] = useState({
     layoutId: '',
     prompt: '',
@@ -438,10 +444,7 @@ function TasksSection(props: {
               {t.lastRunAt && (
                 <p className="mt-1 text-xs text-neutral-500">
                   Last run{' '}
-                  {new Date(t.lastRunAt).toLocaleString(undefined, {
-                    dateStyle: 'medium',
-                    timeStyle: 'short',
-                  })}
+                  {dates.dateTime(t.lastRunAt, 'medium')}
                   : {t.lastStatus}
                 </p>
               )}
@@ -564,6 +567,7 @@ interface OrgMetric {
 }
 
 function MetricsSection(props: { onError: (message: string | null) => void }) {
+  const dates = useDates();
   const [metrics, setMetrics] = useState<OrgMetric[] | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const { onError } = props;
@@ -620,7 +624,7 @@ function MetricsSection(props: { onError: (message: string | null) => void }) {
                 {m.window && <p className="text-xs text-neutral-500">Period: {m.window}</p>}
                 {m.error && <p className="text-xs text-amber-300">No longer runs: {m.error}</p>}
                 <p className="text-xs text-neutral-600">
-                  Fields: {m.fieldsUsed.join(', ')} · Approved {new Date(m.createdAt).toLocaleDateString()}
+                  Fields: {m.fieldsUsed.join(', ')} · Approved {dates.date(m.createdAt, 'medium')}
                 </p>
               </div>
               <button
@@ -650,6 +654,7 @@ interface DigestState {
 }
 
 function DigestSection(props: { onError: (message: string | null) => void }) {
+  const dates = useDates();
   const [digest, setDigest] = useState<DigestState | null>(null);
   const [draft, setDraft] = useState<Pick<DigestState, 'enabled' | 'dayOfWeek' | 'hour' | 'recipients'> | null>(null);
   const [busy, setBusy] = useState(false);
@@ -754,7 +759,7 @@ function DigestSection(props: { onError: (message: string | null) => void }) {
           <div className="flex items-center justify-between gap-3">
             <p className="text-xs text-neutral-500">
               {digest.enabled && digest.nextSendAt
-                ? `Next: ${new Date(digest.nextSendAt).toLocaleString()}`
+                ? `Next: ${dates.dateTime(digest.nextSendAt, 'medium')}`
                 : 'Off'}
               {digest.lastStatus && ` · Last: ${digest.lastStatus}`}
             </p>

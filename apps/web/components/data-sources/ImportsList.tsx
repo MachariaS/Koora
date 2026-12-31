@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import type { ImportRow } from '@/lib/importHistory';
+import { DEFAULT_DATE_PREFS, formatDateTime, type DatePrefs } from '@/lib/dates';
 
 const TONE: Record<ImportRow['tone'], string> = {
   good: 'bg-emerald-500/15 text-emerald-400 ring-emerald-500/30',
@@ -9,10 +10,8 @@ const TONE: Record<ImportRow['tone'], string> = {
   off: 'bg-neutral-500/15 text-neutral-400 ring-neutral-500/30',
 };
 
-const when = (date: Date) =>
-  `${date.toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' })} UTC`;
-
-export function ImportsList({ imports }: { imports: ImportRow[] }) {
+export function ImportsList({ imports, datePrefs = DEFAULT_DATE_PREFS }: { imports: ImportRow[]; datePrefs?: DatePrefs }) {
+  const when = (date: Date) => formatDateTime(date, datePrefs, 'medium');
   if (imports.length === 0) {
     return (
       <div className="rounded-xl border border-dashed border-neutral-800 p-10 text-center">

@@ -9,6 +9,7 @@ import { PushApiModal } from '@/components/data-sources/PushApiModal';
 import type { SheetImport } from '@/lib/sheetSources';
 import { readSpreadsheetLinks } from '@/lib/spreadsheetLinks';
 import { sessionFetch } from '@/lib/sessionFetch';
+import { useDates } from '@/components/DatePrefsProvider';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -665,6 +666,7 @@ const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 
 const selectCls = 'rounded-lg border border-neutral-700 bg-neutral-950 px-2 py-1 text-xs text-neutral-200 disabled:opacity-50';
 
 function SyncSchedule({ source, onSaved }: { source: DataSourceRow; onSaved: (update: Partial<DataSourceRow>) => void }) {
+  const dates = useDates();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -740,7 +742,7 @@ function SyncSchedule({ source, onSaved }: { source: DataSourceRow; onSaved: (up
         )}
         {source.syncFrequency !== 'MANUAL' && source.nextSyncAt && (
           <span className="text-neutral-500">
-            Next: {new Date(source.nextSyncAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}
+            Next: {dates.dateTime(source.nextSyncAt, 'medium')}
           </span>
         )}
         {error && <span className="text-red-400">{error}</span>}

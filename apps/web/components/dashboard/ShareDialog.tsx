@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import type { ShareSummary } from '@/lib/shares';
 import type { FilterField } from '@/lib/filterFields';
 import { describeFilters, type FilterValues } from '@/lib/widgets/query';
+import { useDates } from '@/components/DatePrefsProvider';
 
 interface Props {
   layoutId: string;
@@ -27,15 +28,12 @@ const STATUS_LABEL: Record<ShareSummary['status'], string> = {
   locked: 'Locked after 10 wrong passwords',
 };
 
-function formatDate(iso: string): string {
-  return new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
-}
-
 /**
  * Share links for one dashboard (F4.3): create a read-only link with an expiry
  * and an optional password, copy it once, and turn links off or back on.
  */
 export function ShareDialog({ layoutId, dashboardName, filters, filterFields, onClose }: Props) {
+  const dates = useDates();
   // Shared copies are read with Member access, where a restricted filter does not apply.
   const open = filterFields.filter((f) => !f.restricted);
   const labels = Object.fromEntries(open.map((f) => [f.key, f.label]));
@@ -215,7 +213,7 @@ export function ShareDialog({ layoutId, dashboardName, filters, filterFields, on
                       {s.hasPassword && <span className="ml-2 rounded bg-neutral-800 px-1.5 py-0.5 text-[10px] text-neutral-400">Password</span>}
                     </p>
                     <p className="mt-0.5 text-neutral-500">
-                      Created {formatDate(s.createdAt)}{s.createdBy ? ` by ${s.createdBy}` : ''} · {s.status === 'expired' ? 'expired' : 'until'} {formatDate(s.expiresAt)} · {s.viewCount} {s.viewCount === 1 ? 'view' : 'views'}
+                      Created {dates.date(s.createdAt, 'medium')}{s.createdBy ? ` by ${s.createdBy}` : ''} · {s.status === 'expired' ? 'expired' : 'until'} {dates.date(s.expiresAt, 'medium')} · {s.viewCount} {s.viewCount === 1 ? 'view' : 'views'}
                     </p>
                   </div>
                   {s.status === 'active' && (

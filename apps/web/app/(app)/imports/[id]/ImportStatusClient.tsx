@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { FailedImportActions } from './FailedImportActions';
 import { describeCleanup, type CleanupSummary } from '@koora/db/src/cleanup';
+import { useDates } from '@/components/DatePrefsProvider';
 
 interface ImportRunSnapshot {
   status: string;
@@ -55,6 +56,7 @@ function StatusBadge({ status }: { status: string }) {
 }
 
 export function ImportStatusClient({ importRunId, isManager, initial }: Props) {
+  const dates = useDates();
   const [data, setData] = useState<ImportRunSnapshot>(initial);
 
   useEffect(() => {
@@ -100,7 +102,7 @@ export function ImportStatusClient({ importRunId, isManager, initial }: Props) {
           <StatusBadge status={data.status} />
           {data.completedAt && (
             <span className="text-xs text-neutral-500">
-              Completed {new Date(data.completedAt).toLocaleString()}
+              Completed {dates.dateTime(data.completedAt, 'medium')}
             </span>
           )}
         </div>

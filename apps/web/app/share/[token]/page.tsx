@@ -8,6 +8,9 @@ import { SharePasswordForm } from '@/components/dashboard/SharePasswordForm';
 import { resolveShare, shareUnlocked, unlockCookieName } from '@/lib/shares';
 import { filterLabels } from '@/lib/filterFields';
 import { currentFilters, describeFilters } from '@/lib/widgets/query';
+import { getDatePrefs } from '@/lib/datePrefs';
+import { formatDate } from '@/lib/dates';
+import { DatePrefsProvider } from '@/components/DatePrefsProvider';
 
 // A read-only shared dashboard (F4.3), open to anyone with the link and, when
 // set, the password. Data comes from /api/public/share/[token]/widgets, which
@@ -82,7 +85,8 @@ export default async function SharedDashboardPage({ params }: { params: Promise<
 
   const filters = currentFilters(share.filters);
   const labels = await filterLabels(share.organisationId, filters.filters, MEMBER_ACCESS);
-  const expires = share.expiresAt.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+  const datePrefs = await getDatePrefs(share.organisationId);
+  const expires = formatDate(share.expiresAt, datePrefs, 'long');
 
   return (
     <Frame>
@@ -100,13 +104,15 @@ export default async function SharedDashboardPage({ params }: { params: Promise<
             <PrintButton label="Download PDF" />
           </div>
         </header>
-        <StaticDashboard
-          widgets={share.widgets}
-          filters={filters}
-          layoutId={null}
-          dataUrlBase={`/api/public/share/${token}/widgets`}
-          hideNamedPeople
-        />
+        <DatePrefsProvider prefs={datePrefs}>
+          <StaticDashboard
+            widgets={share.widgets}
+            filters={filters}
+            layoutId={null}
+            dataUrlBase={`/api/public/share/${token}/widgets`}
+            hideNamedPeople
+          />
+        </DatePrefsProvider>
       </main>
     </Frame>
   );

@@ -6,10 +6,11 @@ import { memberOfOrganisation, prisma } from '@koora/db';
 import { getReportRun, undelivered } from '@koora/agent';
 import { ReportView } from '@/components/reports/ReportView';
 import { RunDelivery, RunReview } from '@/components/reports/RunReview';
+import { getDatePrefs } from '@/lib/datePrefs';
+import { formatDate } from '@/lib/dates';
 
 export const metadata: Metadata = { title: 'Report' };
 
-const date = (d: Date) => d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
 
 /** One prepared report, with its figures frozen. Everyone may read a sent one; only Owners and Admins a draft. */
 export default async function ReportRunPage({ params }: { params: Promise<{ id: string }> }) {
@@ -18,6 +19,8 @@ export default async function ReportRunPage({ params }: { params: Promise<{ id: 
   const user = await prisma.user.findUnique({ where: { clerkId }, select: { organisationId: true, role: true } });
   if (!user?.organisationId) redirect('/dashboard');
   const { organisationId } = user;
+  const datePrefs = await getDatePrefs(organisationId);
+  const date = (d: Date) => formatDate(d, datePrefs, 'long');
   const manager = user.role === 'OWNER' || user.role === 'ADMIN';
 
   const found = await getReportRun(organisationId, (await params).id);
@@ -49,7 +52,7 @@ export default async function ReportRunPage({ params }: { params: Promise<{ id: 
       {/* Keyed by revision, so the form starts again from what was saved. */}
       {run.status === 'DRAFT' && <RunReview key={run.revision} run={run} members={members} />}
       {run.status !== 'DRAFT' && manager && (run.status === 'APPROVED' || waiting > 0) && <RunDelivery run={run} waiting={waiting} />}
-      <ReportView report={report} commentary={run.commentary} hidden={run.hiddenSections} frozenAt={report.builtAt} />
+      <ReportView report={report} commentary={run.commentary} hidden={run.hiddenSections} frozenAt={report.builtAt} datePrefs={datePrefs} />
     </main>
   );
 }

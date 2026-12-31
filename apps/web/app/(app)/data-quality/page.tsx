@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { AskRecords } from './AskRecords';
 import type { QualityIssue, QualityIssueKind, QualityReport, QualityRow, ValueMeaning } from '@koora/analytics';
+import { useDates } from '@/components/DatePrefsProvider';
 
 async function send<T>(url: string, method: string, body?: unknown): Promise<T> {
   const res = await fetch(url, {
@@ -31,6 +32,7 @@ interface Fixed {
 }
 
 export default function DataQualityPage() {
+  const dates = useDates();
   const [report, setReport] = useState<QualityReport | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [fixed, setFixed] = useState<Record<string, Fixed>>({});
@@ -105,7 +107,7 @@ export default function DataQualityPage() {
             {total === 0
               ? `No problems found across ${report.employees} people.`
               : `${total} thing${total === 1 ? '' : 's'} to look at across ${report.employees} people.`}{' '}
-            <span className="text-neutral-600">Checked {new Date(report.checkedAt).toLocaleString()}.</span>
+            <span className="text-neutral-600">Checked {dates.dateTime(report.checkedAt, 'medium')}.</span>
           </p>
           {report.issues.map((issue) => (
             <IssueCard key={issue.kind} issue={issue} fixed={fixed} onSetStartDate={setStartDate} onSetMeaning={(body) => changeMeaning('/api/data-quality/values', 'POST', body)} />

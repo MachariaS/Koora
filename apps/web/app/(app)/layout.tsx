@@ -2,6 +2,9 @@ import type { Metadata } from 'next';
 import { auth, currentUser } from '@clerk/nextjs/server';
 import { redirect } from 'next/navigation';
 import { Nav } from '@/components/nav';
+import { DatePrefsProvider } from '@/components/DatePrefsProvider';
+import { getDatePrefs } from '@/lib/datePrefs';
+import { formatDateTime } from '@/lib/dates';
 import { prisma, recordAudit } from '@koora/db';
 import { acceptInvite, activeAnnouncements, activeSupportGrant } from '@koora/agent';
 
@@ -62,10 +65,11 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   }
 
   // Banners from Koora staff (O5). A failure here never blocks the app.
-  const [announcements, supportGrant] = await Promise.all([
+  const [announcements, supportGrant, datePrefs] = await Promise.all([
     activeAnnouncements(user.organisationId).catch(() => []),
     // Everyone in the organisation sees when Koora Support has access (O6).
     activeSupportGrant(user.organisationId).catch(() => null),
+    getDatePrefs(user.organisationId),
   ]);
 
   return (
@@ -91,11 +95,13 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         {supportGrant && (
           <div role="status" className="relative border-b border-amber-800 bg-amber-950/60 px-6 py-2 text-center text-sm text-amber-200">
             Koora Support is viewing this organisation. Access ends on{' '}
-            {supportGrant.expiresAt.toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' })} UTC.
+            {formatDateTime(supportGrant.expiresAt, datePrefs, 'medium')}.
           </div>
         )}
       </div>
-      <div className="relative mx-auto max-w-[1440px] px-6 py-8">{children}</div>
+      <div className="relative mx-auto max-w-[1440px] px-4 py-6 sm:px-6 sm:py-8">
+        <DatePrefsProvider prefs={datePrefs}>{children}</DatePrefsProvider>
+      </div>
     </div>
   );
 }

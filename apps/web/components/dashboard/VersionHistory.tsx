@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { summariseItems } from '@koora/agent/layout';
 import { listChanges, type VersionView } from './agentApi';
+import { useDates } from '@/components/DatePrefsProvider';
 
 interface Props {
   open: boolean;
@@ -26,6 +27,7 @@ const STATUS_LABEL: Record<string, string> = {
 
 /** Agent changes to this dashboard, newest first, each with one-click undo. */
 export function VersionHistory({ open, onClose, layoutId, refreshKey, onUndo, onReview }: Props) {
+  const dates = useDates();
   const [versions, setVersions] = useState<VersionView[] | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -59,7 +61,7 @@ export function VersionHistory({ open, onClose, layoutId, refreshKey, onUndo, on
   return createPortal(
     <>
       <div className="fixed inset-0 z-40 bg-black/40" onClick={onClose} />
-      <aside className="fixed right-0 top-0 z-50 flex h-full w-96 flex-col bg-neutral-950 shadow-2xl ring-1 ring-neutral-800">
+      <aside className="fixed right-0 top-0 z-50 flex h-full w-96 max-w-full flex-col bg-neutral-950 shadow-2xl ring-1 ring-neutral-800">
         <div className="flex items-center justify-between border-b border-neutral-800 px-5 py-4">
           <div>
             <p className="text-sm font-semibold text-white">Change history</p>
@@ -94,10 +96,7 @@ export function VersionHistory({ open, onClose, layoutId, refreshKey, onUndo, on
                     {STATUS_LABEL[v.status] ?? v.status}
                   </span>
                   <span className="text-[10px] text-neutral-500">
-                    {new Date(v.appliedAt ?? v.createdAt).toLocaleString(undefined, {
-                      dateStyle: 'medium',
-                      timeStyle: 'short',
-                    })}
+                    {dates.dateTime(v.appliedAt ?? v.createdAt, 'medium')}
                   </span>
                 </div>
                 <p className="mt-1.5 text-sm text-neutral-200">“{v.prompt}”</p>

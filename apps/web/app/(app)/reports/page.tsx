@@ -5,14 +5,15 @@ import { redirect } from 'next/navigation';
 import { prisma } from '@koora/db';
 import { listReportRuns, type ReportRunView } from '@koora/agent';
 import { REPORT_KEYS, REPORTS, latestCompletePeriod } from '@koora/analytics';
+import { getDatePrefs } from '@/lib/datePrefs';
+import { formatDate, type DatePrefs } from '@/lib/dates';
 
 export const metadata: Metadata = { title: 'Reports' };
 // "Latest" depends on today's date.
 export const dynamic = 'force-dynamic';
 
-const date = (d: Date) => d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
-
-function Runs({ title, runs }: { title: string; runs: ReportRunView[] }) {
+function Runs({ title, runs, datePrefs }: { title: string; runs: ReportRunView[]; datePrefs: DatePrefs }) {
+  const date = (d: Date) => formatDate(d, datePrefs, 'medium');
   return (
     <section>
       <h2 className="text-sm font-semibold text-neutral-100">{title}</h2>
@@ -41,6 +42,7 @@ export default async function ReportsPage() {
   const manager = user.role === 'OWNER' || user.role === 'ADMIN';
   const unsent = manager ? await listReportRuns(user.organisationId, { unsent: true }) : [];
   const sent = await listReportRuns(user.organisationId, { unsent: false });
+  const datePrefs = await getDatePrefs(user.organisationId);
   return (
     <main className="space-y-6">
       <header>
@@ -50,7 +52,7 @@ export default async function ReportsPage() {
           Ready-made reports for a month or a quarter, built from your data when you open them. Save one as a PDF, or have it prepared and emailed each period.
         </p>
       </header>
-      {unsent.length > 0 && <Runs title="Waiting to be sent" runs={unsent} />}
+      {unsent.length > 0 && <Runs datePrefs={datePrefs} title="Waiting to be sent" runs={unsent} />}
       <ul className="grid gap-4 md:grid-cols-2">
         {REPORT_KEYS.map((key) => {
           const report = REPORTS[key];
@@ -68,7 +70,7 @@ export default async function ReportsPage() {
           );
         })}
       </ul>
-      {sent.length > 0 && <Runs title="Sent reports" runs={sent} />}
+      {sent.length > 0 && <Runs datePrefs={datePrefs} title="Sent reports" runs={sent} />}
     </main>
   );
 }

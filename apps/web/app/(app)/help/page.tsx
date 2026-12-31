@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { STATUS_LABELS, type ThreadStatus } from '@/components/help/status';
+import { useDates } from '@/components/DatePrefsProvider';
 
 interface Thread {
   id: string;
@@ -16,6 +17,7 @@ interface Thread {
 
 /** Conversations with Koora Support (O7). New ones start from the Help button. */
 export default function HelpPage() {
+  const dates = useDates();
   const [threads, setThreads] = useState<Thread[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -49,7 +51,7 @@ export default function HelpPage() {
                   <span className="block truncate text-white">{t.subject}</span>
                   <span className="text-xs text-neutral-500">
                     {t.createdBy ?? 'A former member'} · {t.messageCount} message{t.messageCount === 1 ? '' : 's'} ·{' '}
-                    {new Date(t.lastMessageAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}
+                    {dates.dateTime(t.lastMessageAt, 'medium')}
                   </span>
                 </span>
                 <span className={`shrink-0 rounded-full border px-2 py-0.5 text-xs ${STATUS_LABELS[t.status].className}`}>

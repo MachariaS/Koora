@@ -27,6 +27,7 @@ import { meetsTarget, readTarget, type Target } from '@koora/agent/target';
 import { TargetBadge } from '@/components/analytics/TargetBadge';
 import type { SelectPart } from '@/components/analytics/chartSelection';
 import { FilterBadges } from '@/components/analytics/FilterBadges';
+import { useDates } from '@/components/DatePrefsProvider';
 
 // ── Data types ────────────────────────────────────────────────────────────────
 
@@ -145,6 +146,7 @@ function KpiWidget({ widgetType, data, loading, notes, target }: { widgetType: s
 }
 
 function RecentHiresTable({ data, loading }: { data: RecentHire[]; loading: boolean }) {
+  const dates = useDates();
   if (loading) return <div className="h-full min-h-[120px] animate-pulse rounded-xl bg-neutral-800/60" />;
   if (!data?.length) return <p className="flex h-full items-center justify-center text-sm text-neutral-500">No recent hires in this period.</p>;
   return (
@@ -165,7 +167,7 @@ function RecentHiresTable({ data, loading }: { data: RecentHire[]; loading: bool
               <td className="py-2 pr-4 text-neutral-400">{h.jobTitle ?? '—'}</td>
               <td className="py-2 pr-4 text-neutral-400">{h.department ?? '—'}</td>
               <td className="py-2 text-neutral-500">
-                {h.startDate ? new Date(h.startDate).toLocaleDateString() : '—'}
+                {h.startDate ? dates.day(h.startDate) : '—'}
               </td>
             </tr>
           ))}
@@ -176,6 +178,7 @@ function RecentHiresTable({ data, loading }: { data: RecentHire[]; loading: bool
 }
 
 function OpenRolesTable({ data, loading }: { data: OpenRole[]; loading: boolean }) {
+  const dates = useDates();
   if (loading) return <div className="h-full min-h-[120px] animate-pulse rounded-xl bg-neutral-800/60" />;
   if (!data?.length) return <p className="flex h-full items-center justify-center text-sm text-neutral-500">No open roles right now.</p>;
   const positions = data.reduce((sum, r) => sum + (r.openings ?? 1), 0);
@@ -200,7 +203,7 @@ function OpenRolesTable({ data, loading }: { data: OpenRole[]; loading: boolean 
               <td className="py-2 pr-4 font-medium text-white">{r.title}</td>
               <td className="py-2 pr-4 text-neutral-400">{r.department ?? '—'}</td>
               <td className="py-2 pr-4 text-neutral-500">
-                {r.openedAt ? new Date(r.openedAt).toLocaleDateString() : '—'}
+                {r.openedAt ? dates.day(r.openedAt) : '—'}
               </td>
               <td className="py-2 pr-4 text-neutral-400">{r.openings ?? 1}</td>
               <td className="py-2 text-teal-400">{r.applicationCount}</td>
@@ -235,6 +238,13 @@ interface Props {
   onAsk?: () => void;
   /** Called once the widget's data has arrived or failed, so a PDF waits for every widget. */
   onLoaded?: () => void;
+}
+
+/** The card's subtitle; the trend chart names its real number of months (K14). */
+export function cardDescription(widgetType: string, description: string, config: WidgetConfig, filters: FilterValues): string {
+  if (widgetType !== 'chart-headcount-trend') return description;
+  const months = Number(analyticsParams(widgetType, config, filters)?.get('months') ?? filters.months);
+  return `Headcount over the last ${months === 1 ? 'month' : `${months} months`}, as a line chart.`;
 }
 
 export function WidgetRenderer({ widget, filters, editMode, layoutId, onConfigure, onRemove, dataUrl, readOnly = false, interactive = false, onFiltersChange, onConfigChange, onAsk, onLoaded }: Props) {
@@ -381,7 +391,7 @@ export function WidgetRenderer({ widget, filters, editMode, layoutId, onConfigur
                 <FilterBadges notes={notes} />
               </div>
               {def?.description && (
-                <p className="mt-0.5 truncate text-xs text-neutral-500">{def.description}</p>
+                <p className="mt-0.5 truncate text-xs text-neutral-500">{cardDescription(widgetType, def.description, config, filters)}</p>
               )}
             </div>
           </div>

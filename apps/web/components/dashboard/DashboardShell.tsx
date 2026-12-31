@@ -28,6 +28,7 @@ import {
   type ApplyResponse,
   type VersionView,
 } from './agentApi';
+import { useDates } from '@/components/DatePrefsProvider';
 
 interface Props {
   initialLayout: LayoutConfig | null;
@@ -62,6 +63,7 @@ export function DashboardShell({
   copyTargets = [],
   canEdit = true,
 }: Props) {
+  const dates = useDates();
   const router = useRouter();
   const [filters, setFilters] = useState<FilterValues>(initialFilters);
   const [copilotOpen, setCopilotOpen] = useState(false);
@@ -254,10 +256,7 @@ export function DashboardShell({
         <h1 className="mt-1 truncate text-2xl font-semibold tracking-tight text-white">{currentName}</h1>
         <p className="mt-1 text-xs text-neutral-500">
           Updated{' '}
-          {new Date(updatedAt).toLocaleString(undefined, {
-            dateStyle: 'medium',
-            timeStyle: 'short',
-          })}
+          {dates.dateTime(updatedAt, 'medium')}
         </p>
       </div>
       {canEdit && <div className="flex items-center gap-2">

@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { useDates } from '@/components/DatePrefsProvider';
 
 interface AuditEntry {
   id: string;
@@ -48,6 +49,7 @@ function detailText(details: unknown): string | null {
  * for 12 months.
  */
 export function AuditLogSection() {
+  const dates = useDates();
   const [filters, setFilters] = useState<Filters>({ category: '', from: '', to: '' });
   const [entries, setEntries] = useState<AuditEntry[] | null>(null);
   const [categories, setCategories] = useState<Record<string, string>>({});
@@ -153,9 +155,9 @@ export function AuditLogSection() {
                 <time
                   dateTime={e.at}
                   className="w-36 shrink-0 text-xs text-neutral-500"
-                  title={new Date(e.at).toLocaleString()}
+                  title={dates.dateTime(e.at, 'long')}
                 >
-                  {new Date(e.at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}
+                  {dates.dateTime(e.at, 'medium')}
                 </time>
                 <div className="min-w-0 space-y-0.5">
                   <p className="text-neutral-100">

@@ -9,6 +9,7 @@ import { PipelineFunnelChart, type FunnelPoint } from './PipelineFunnelChart';
 import { HiresVsAttritionChart, type MonthlyHAPoint } from './HiresVsAttritionChart';
 import { FilterBar, type FilterValues } from './FilterBar';
 import { filtersToQuery } from '@/lib/widgets/query';
+import { useDates } from '@/components/DatePrefsProvider';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -63,6 +64,7 @@ function ChartCard({ title, children }: { title: string; children: React.ReactNo
 // ── DashboardClient ───────────────────────────────────────────────────────────
 
 export function DashboardClient({ initial, initialFilters, departments, updatedAt }: Props) {
+  const dates = useDates();
   const router = useRouter();
   const [data, setData] = useState<DashboardData>(initial);
   const [loading, setLoading] = useState(false);
@@ -153,7 +155,7 @@ export function DashboardClient({ initial, initialFilters, departments, updatedA
 
       {/* Last-updated footnote */}
       <p className="text-right text-xs text-neutral-600">
-        Data as of {new Date(updatedAt).toLocaleString()}
+        Data as of {dates.dateTime(updatedAt, 'medium')}
       </p>
     </div>
   );

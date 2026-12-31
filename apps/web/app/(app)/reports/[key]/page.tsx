@@ -10,6 +10,8 @@ import { PrintButton } from '@/components/dashboard/PrintButton';
 import { AutoPrint, PeriodPicker } from '@/components/reports/ReportControls';
 import { PrepareButton, ReportSchedulePanel } from '@/components/reports/ReportSchedulePanel';
 import { ReportView } from '@/components/reports/ReportView';
+import { getDatePrefs } from '@/lib/datePrefs';
+import { formatDate } from '@/lib/dates';
 
 type Params = Promise<{ key: string }>;
 
@@ -62,7 +64,8 @@ export default async function ReportPage({
   const periods = listReportPeriods(cadence, cadence === 'month' ? 24 : 12);
   // A link may name an older period than the list goes back to.
   if (!periods.some((p) => p.key === period.key)) periods.push(period);
-  const builtOn = new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
+  const datePrefs = await getDatePrefs(user.organisationId);
+  const builtOn = formatDate(new Date(), datePrefs, 'long');
 
   return (
     <main className="space-y-6">
@@ -104,7 +107,7 @@ export default async function ReportPage({
       </header>
       {schedule && <ReportSchedulePanel reportKey={key} cadence={cadence} initial={schedule} />}
       {report ? (
-        <ReportView report={report} />
+        <ReportView report={report} datePrefs={datePrefs} />
       ) : (
         <div className="rounded-2xl border border-dashed border-neutral-800 px-6 py-16 text-center">
           <p className="text-lg font-semibold text-white">No employee data yet</p>

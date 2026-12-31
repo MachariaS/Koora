@@ -4,6 +4,7 @@ import { redirect } from 'next/navigation';
 import { prisma } from '@koora/db';
 import { ImportsList } from '@/components/data-sources/ImportsList';
 import { IMPORTS_PAGE_SIZE, listImports } from '@/lib/importHistory';
+import { getDatePrefs } from '@/lib/datePrefs';
 
 export default async function ImportsPage() {
   const { userId } = await auth();
@@ -28,7 +29,7 @@ export default async function ImportsPage() {
           Add data
         </Link>
       </div>
-      <ImportsList imports={imports} />
+      <ImportsList imports={imports} datePrefs={await getDatePrefs(user?.organisationId)} />
     </main>
   );
 }

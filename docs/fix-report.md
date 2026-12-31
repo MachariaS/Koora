@@ -15,12 +15,12 @@ Koora’s workforce numbers are right, but it is not ready for clients: imports 
 | K5 | Ask gives wrong answers | 1 | 3 | Done |
 | K6 | Build a metric always fails | 1 | 3 | Done |
 | K7 | Cards show 0 when there is no data | 2 | 2 | Done |
-| K8 | The source panel is squashed inside its card | 2 | 4 | Not started |
-| K9 | Reversed dates are accepted | 2 | 4 | Not started |
+| K8 | The source panel is squashed inside its card | 2 | 4 | Done |
+| K9 | Reversed dates are accepted | 2 | 4 | Done |
 | K10 | A failed source says Active | 2 | 1 | Done |
-| K11 | Hard to use on a phone | 2 | 4 | Not started |
+| K11 | Hard to use on a phone | 2 | 4 | Done |
 | K12 | An expired session looks like missing data | 2 | 1 | Done |
-| K13–K20 | Polish | 3 | 4 | Not started |
+| K13–K20 | Polish | 3 | 4 | Done |
 
 ## Before you code
 

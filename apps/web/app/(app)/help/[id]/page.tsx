@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { use, useCallback, useEffect, useState } from 'react';
 import { STATUS_LABELS, type ThreadStatus } from '@/components/help/status';
+import { useDates } from '@/components/DatePrefsProvider';
 
 interface Message {
   id: string;
@@ -23,6 +24,7 @@ interface Thread {
 
 /** One conversation with Koora Support (O7). */
 export default function HelpThreadPage({ params }: { params: Promise<{ id: string }> }) {
+  const dates = useDates();
   const { id } = use(params);
   const [thread, setThread] = useState<Thread | null>(null);
   const [reply, setReply] = useState('');
@@ -90,7 +92,7 @@ export default function HelpThreadPage({ params }: { params: Promise<{ id: strin
               >
                 <p className="text-xs text-neutral-400">
                   {m.kind === 'STAFF' ? `${m.authorName}, Koora Support` : m.authorName} ·{' '}
-                  {new Date(m.createdAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}
+                  {dates.dateTime(m.createdAt, 'medium')}
                 </p>
                 <p className="mt-2 whitespace-pre-wrap text-sm text-neutral-100">{m.body}</p>
                 {m.hasScreenshot && (

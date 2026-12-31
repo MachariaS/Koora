@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { MetricSource } from '@koora/analytics';
+import { useDates } from '@/components/DatePrefsProvider';
 
 interface Props {
   /** /api/analytics/source URL for the widget, or null when closed. */
@@ -30,13 +31,13 @@ const STATUS_STYLES: Record<string, string> = {
   DISCONNECTED: 'bg-neutral-800 text-neutral-400',
 };
 
-function syncedLabel(iso: string | null): string {
+function syncedLabel(iso: string | null, at: (iso: string) => string): string {
   if (!iso) return 'Never synced';
   const ms = Date.now() - new Date(iso).getTime();
   const hours = Math.floor(ms / 3_600_000);
   const when =
     hours < 1 ? 'less than an hour ago' : hours < 48 ? `${hours} hour${hours === 1 ? '' : 's'} ago` : `${Math.floor(hours / 24)} days ago`;
-  return `Synced ${when} (${new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })})`;
+  return `Synced ${when} (${at(iso)})`;
 }
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
@@ -50,6 +51,7 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 
 /** Side panel showing how a number is calculated and where its rows came from. */
 export function MetricSourceDrawer({ url, onClose }: Props) {
+  const dates = useDates();
   const [source, setSource] = useState<MetricSource | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -179,7 +181,7 @@ export function MetricSourceDrawer({ url, onClose }: Props) {
                       <p className="mt-1 text-xs text-neutral-500">
                         {KIND_LABELS[s.kind] ?? s.kind} · {s.rows.toLocaleString()} rows
                       </p>
-                      <p className="mt-0.5 text-xs text-neutral-500">{syncedLabel(s.lastSyncedAt)}</p>
+                      <p className="mt-0.5 text-xs text-neutral-500">{syncedLabel(s.lastSyncedAt, (iso) => dates.dateTime(iso, 'medium'))}</p>
                     </li>
                   ))}
                   {source.unlinkedRows > 0 && (
@@ -205,7 +207,7 @@ export function MetricSourceDrawer({ url, onClose }: Props) {
 
         {source && (
           <div className="border-t border-neutral-800 px-5 py-3 text-xs text-neutral-500">
-            {source.lastSyncedAt ? `Data last synced ${new Date(source.lastSyncedAt).toLocaleString()}` : 'No synced sources behind this number.'}
+            {source.lastSyncedAt ? `Data last synced ${dates.dateTime(source.lastSyncedAt, 'medium')}` : 'No synced sources behind this number.'}
           </div>
         )}
       </aside>

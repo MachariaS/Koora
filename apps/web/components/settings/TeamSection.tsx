@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { useDates } from '@/components/DatePrefsProvider';
 
 type Role = 'OWNER' | 'ADMIN' | 'MEMBER' | 'VIEWER';
 
@@ -79,6 +80,7 @@ const INPUT = 'rounded-lg border border-neutral-700 bg-neutral-950 px-2.5 py-1.5
  * and, for Owners and Admins, which fields are restricted to them.
  */
 export function TeamSection(props: { onError: (message: string | null) => void }) {
+  const dates = useDates();
   const { onError } = props;
   const [team, setTeam] = useState<TeamState | null>(null);
   const [fields, setFields] = useState<FieldAccess[] | null>(null);
@@ -152,8 +154,8 @@ export function TeamSection(props: { onError: (message: string | null) => void }
       setUndo(null);
       setNotice(
         res.emailed
-          ? `We emailed ${i.email} again. The invite now lasts until ${new Date(res.invite.expiresAt).toLocaleDateString()}.`
-          : `Email is not set up, so send ${i.email} this link yourself: ${res.signUpUrl}. The invite now lasts until ${new Date(res.invite.expiresAt).toLocaleDateString()}.`,
+          ? `We emailed ${i.email} again. The invite now lasts until ${dates.date(res.invite.expiresAt, 'medium')}.`
+          : `Email is not set up, so send ${i.email} this link yourself: ${res.signUpUrl}. The invite now lasts until ${dates.date(res.invite.expiresAt, 'medium')}.`,
       );
       await load();
     } catch (err) {
@@ -178,7 +180,7 @@ export function TeamSection(props: { onError: (message: string | null) => void }
   const mayChange = (m: Member) => team.canManage && (m.role !== 'OWNER' || (isOwner && m.id !== team.me.id));
   const admins = team.members.filter((m) => m.role === 'ADMIN');
   const transfer = team.ownerTransfer;
-  const until = (iso: string) => new Date(iso).toLocaleDateString();
+  const until = (iso: string) => dates.date(iso, 'medium');
 
   return (
     <section className="space-y-4">

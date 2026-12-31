@@ -4,6 +4,7 @@ import type { ReportData, ReportFigure } from '@koora/analytics';
 import { HeadcountTrendChart } from '@/components/analytics/HeadcountTrendChart';
 import { HiresVsAttritionChart } from '@/components/analytics/HiresVsAttritionChart';
 import { filterValueLabel } from '@/lib/widgets/query';
+import { DEFAULT_DATE_PREFS, formatDate, type DatePrefs } from '@/lib/dates';
 
 const number = (n: number) => n.toLocaleString('en-US');
 
@@ -80,9 +81,9 @@ function Note({ text }: { text: string | undefined }) {
  * worked out. A prepared report (D4) adds its commentary, leaves out hidden
  * sections, and says when its figures were frozen.
  */
-export function ReportView({ report, commentary, hidden = [], frozenAt }: { report: ReportData; commentary?: ReportCommentary; hidden?: ReportSection[]; frozenAt?: Date }) {
+export function ReportView({ report, commentary, hidden = [], frozenAt, datePrefs = DEFAULT_DATE_PREFS }: { report: ReportData; commentary?: ReportCommentary; hidden?: ReportSection[]; frozenAt?: Date; datePrefs?: DatePrefs }) {
   const periods = report.cadence === 'month' ? 'months' : 'quarters';
-  const openedOn = report.asOf.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
+  const openedOn = formatDate(report.asOf, datePrefs, 'long');
   return (
     <div className="space-y-4">
       {report.inProgress && (
@@ -111,7 +112,7 @@ export function ReportView({ report, commentary, hidden = [], frozenAt }: { repo
               <span className="ml-2 text-sm font-normal text-neutral-400">{number(report.openPositions)} positions</span>
             )}
           </p>
-          <p className="mt-1 text-xs text-neutral-500">{frozenAt ? `On ${frozenAt.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}` : 'As of now, not the end of the period'}</p>
+          <p className="mt-1 text-xs text-neutral-500">{frozenAt ? `On ${formatDate(frozenAt, datePrefs, 'long')}` : 'As of now, not the end of the period'}</p>
         </div>
       </div>
 

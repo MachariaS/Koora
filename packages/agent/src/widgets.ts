@@ -171,7 +171,7 @@ export const WIDGET_REGISTRY: Record<string, WidgetDefinition> = {
   'chart-headcount-trend': {
     id: 'chart-headcount-trend',
     name: 'Headcount Trend',
-    description: 'Headcount over the last N months as a line chart.',
+    description: 'Headcount month by month as a line chart.',
     category: 'CHART',
     defaultSize: { w: 12, h: 4 },
     minSize: { w: 4, h: 3 },
