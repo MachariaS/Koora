@@ -20,6 +20,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Open roles show how many positions they hire for, on the dashboard and in reports.
 
 ### Fixed
+- Build a metric failed for most requests (K6). Blank fields the AI sent as null are now ignored,
+  it is asked for a JSON reply with more room to write it, and when an answer can't be used it is
+  told why and tries once more. If it still can't, people see "Koora couldn't build that. Try
+  describing it another way." and the detail goes to the logs. "Percentage of active employees who
+  are contractors" now gives the right share instead of a plain count.
 - Time to fill and offer acceptance showed 0 when there was nothing to measure (K7). They now show
   "—" with "No roles filled in this period" or "No offers in this period"; a true 0% still shows as
   0%. An empty hiring funnel says so and links to Data Sources.
