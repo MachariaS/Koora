@@ -20,6 +20,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Open roles show how many positions they hire for, on the dashboard and in reports.
 
 ### Fixed
+- Ask Koora gave wrong answers (K5). It answered from seven numbers for the last 90 days written into
+  its prompt, so it read a 90-day attrition rate as yearly and said about 1 person left in 12 months
+  instead of 5. It now works each number out from the data, uses the dashboard's dates and filters
+  unless the question names its own period, and says which period every number covers. "Show it as
+  a chart" adds the card again, and when the AI is busy it says how many seconds to wait.
 - Build a metric failed for most requests (K6). Blank fields the AI sent as null are now ignored,
   it is asked for a JSON reply with more room to write it, and when an answer can't be used it is
   told why and tries once more. If it still can't, people see "Koora couldn't build that. Try

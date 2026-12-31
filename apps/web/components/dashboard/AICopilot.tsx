@@ -5,6 +5,7 @@ import { WIDGET_REGISTRY, newWidgetId } from '@/lib/widgets/registry';
 import type { WidgetInstance, WidgetConfig } from '@/lib/widgets/registry';
 import type { MetricConfig, MetricResult } from '@koora/analytics';
 import { summariseItems } from '@koora/agent/layout';
+import type { FilterValues } from '@/lib/widgets/query';
 import { runAgentRequest, stepLabel, type AgentRunResult, type PendingChanges } from './agentApi';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -41,6 +42,8 @@ interface Props {
   onClearFocus?: () => void;
   /** Goes up each time something on the dashboard asks for a change, which is the agent's job. */
   agentRequests?: number;
+  /** The dashboard's dates and filters: Ask answers for what the person is looking at. */
+  filters?: FilterValues;
 }
 
 // ── Suggested prompts ─────────────────────────────────────────────────────────
@@ -71,7 +74,7 @@ const BUILD_SUGGESTIONS = [
 
 // ── Component ─────────────────────────────────────────────────────────────────
 
-export function AICopilot({ open, onClose, organisationId, onAddWidget, layoutId, widgets, onAgentResult, pending: carriedOn, focus, onClearFocus, agentRequests = 0 }: Props) {
+export function AICopilot({ open, onClose, organisationId, onAddWidget, layoutId, widgets, onAgentResult, pending: carriedOn, focus, onClearFocus, agentRequests = 0, filters }: Props) {
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState('');
   const [streaming, setStreaming] = useState(false);
@@ -122,6 +125,7 @@ export function AICopilot({ open, onClose, organisationId, onAddWidget, layoutId
         body: JSON.stringify({
           message: text,
           conversationHistory: historySnapshot,
+          ...(filters ? { view: filters } : {}),
         }),
       });
 

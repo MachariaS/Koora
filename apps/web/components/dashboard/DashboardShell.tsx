@@ -308,6 +308,7 @@ export function DashboardShell({
       focus={focusWidget ? { id: focusWidget.id, title: widgetLabel(focusWidget) } : null}
       onClearFocus={() => setFocusId(null)}
       agentRequests={agentRequests}
+      filters={filters}
     />
   );
 
