@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { WIDGETS_BY_CATEGORY, WIDGET_REGISTRY } from '@/lib/widgets/registry';
 import type { WidgetCategory } from '@/lib/widgets/registry';
 
@@ -86,6 +86,9 @@ interface Props {
 }
 
 export function WidgetPicker({ onAdd, onClose, existingTypes }: Props) {
+  // Focus starts inside the panel, on its close button (K18).
+  const closeRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => closeRef.current?.focus(), []);
   // Close on Escape
   useEffect(() => {
     function handler(e: KeyboardEvent) { if (e.key === 'Escape') onClose(); }
@@ -101,12 +104,23 @@ export function WidgetPicker({ onAdd, onClose, existingTypes }: Props) {
       <div className="fixed inset-0 z-40 bg-black/40" onClick={onClose} />
 
       {/* Panel */}
-      <div className="fixed right-0 top-0 z-50 flex h-full w-80 flex-col bg-neutral-950 shadow-2xl ring-1 ring-neutral-800">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="widget-picker-title"
+        className="fixed right-0 top-0 z-50 flex h-full w-80 max-w-full flex-col bg-neutral-950 shadow-2xl ring-1 ring-neutral-800"
+      >
         {/* Header */}
         <div className="flex items-center justify-between border-b border-neutral-800 px-5 py-4">
-          <h2 className="text-sm font-semibold text-white">Add widget</h2>
-          <button onClick={onClose} className="text-neutral-400 hover:text-neutral-200">
-            <svg className="h-4 w-4" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
+          <h2 id="widget-picker-title" className="text-sm font-semibold text-white">Add widget</h2>
+          <button
+            ref={closeRef}
+            type="button"
+            onClick={onClose}
+            aria-label="Close"
+            className="rounded text-neutral-400 hover:text-neutral-200 focus:outline-none focus-visible:ring-1 focus-visible:ring-teal-500"
+          >
+            <svg aria-hidden="true" className="h-4 w-4" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
               <path d="M2 2l8 8M10 2L2 10" />
             </svg>
           </button>
