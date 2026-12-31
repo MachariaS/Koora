@@ -24,6 +24,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   no names or records: groups under 5 are hidden or joined, box plots leave out the lowest and highest
   tenth, and only Owners and Admins can see them for pay. Length of service and Days to fill are new
   built-in fields to use with them.
+- Data Sources opens with a search for your HR system (F12, first part). A system Koora connects to opens
+  its connector; any other can be requested from Koora Support in two clicks, with a spreadsheet or the
+  push API offered meanwhile. Behind it, a system can now be added as a ready-made template: the
+  address, sign-in, paging and columns, with only the named columns ever kept. The SeamlessHR template
+  is written from its documentation and stays on Request until it has been tried with test keys.
 - Mistral can be the AI provider (`AI_PROVIDER=mistral`). Its free plan takes prompts the size of
   Ask Koora's agent. When Mistral is busy, down or slow, calls go to Groq instead. The Ollama option,
   which only suited a model on the same machine, is removed.

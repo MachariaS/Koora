@@ -2,6 +2,7 @@ import type { DataSource, PrismaClient } from '@prisma/client';
 import type { ConnectorAdapter, ConnectionResult, DetectColumnsResult, SyncResult } from '../types';
 import { syncEmployeeRows, type RawRow } from '../lib/employeeSync';
 import { decryptCredentials } from '../lib/credentials';
+import { findTemplate, keepTemplateFields } from '../templates';
 import { checkPublicUrl, safeGet, SafeFetchError, type SafeResponse } from '../lib/safeFetch';
 
 // ── Settings ──────────────────────────────────────────────────────────────────
@@ -10,6 +11,8 @@ export type RestAuth =
   | { type: 'none' }
   /** A key sent in a header, such as X-API-Key. */
   | { type: 'header'; name: string; value: string }
+  /** Several headers, for a ready-made template whose system needs more than one key. */
+  | { type: 'headers'; headers: Record<string, string> }
   /** A key sent in the address, such as ?api_key=. */
   | { type: 'query'; name: string; value: string }
   | { type: 'bearer'; token: string }
@@ -32,6 +35,8 @@ export interface RestApiCredentials {
   /** Where the list of rows is in the answer, such as data.items. Empty when the answer is the list. */
   rowsPath: string;
   pagination: RestPagination;
+  /** The ready-made template these settings came from (F12): only the columns it names are ever kept. */
+  template?: string;
 }
 
 export type RestCell = string | number | boolean | null;
@@ -165,6 +170,7 @@ function columnsOf(rows: Record<string, unknown>[]): string[] {
 function headersFor(auth: RestAuth): Record<string, string> {
   const headers: Record<string, string> = { accept: 'application/json', 'user-agent': 'Koora/1.0 (+https://koorahr.me)' };
   if (auth.type === 'header') headers[auth.name] = auth.value;
+  if (auth.type === 'headers') Object.assign(headers, auth.headers);
   if (auth.type === 'bearer') headers.authorization = `Bearer ${auth.token}`;
   if (auth.type === 'basic') headers.authorization = `Basic ${Buffer.from(`${auth.username}:${auth.password}`).toString('base64')}`;
   return headers;
@@ -288,6 +294,9 @@ export async function readRestPages(
   const seen = new Set<string>();
   let previous: string | null = null;
   let url: URL | null = firstPage(creds);
+  const template = findTemplate(creds.template);
+  // Without its template there is no saying which columns are safe to keep.
+  if (creds.template && !template) throw new RestApiError('Koora no longer has the settings for this system. Contact support.');
 
   for (let page = 0; url; page++) {
     if (page >= MAX_PAGES) throw new RestApiError(`The API has more than ${MAX_PAGES} pages. Ask for bigger pages, or for fewer rows.`);
@@ -302,7 +311,7 @@ export async function readRestPages(
     if (page > 0 && body === previous) break;
     previous = body;
 
-    rows.push(...pageRows.map((r) => flattenRow(r)));
+    rows.push(...pageRows.map((r) => (template ? keepTemplateFields(flattenRow(r), template) : flattenRow(r))));
     if (limit !== null && rows.length >= limit) return rows.slice(0, limit);
     if (firstPageOnly) return rows;
     if (rows.length > MAX_ROWS) throw new RestApiError(`The API has more than ${MAX_ROWS.toLocaleString('en')} rows, more than Koora reads from one source.`);

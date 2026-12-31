@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { MappingModal, type MappingSaved } from '@/components/data-sources/MappingModal';
 import { SheetTabsModal, type SheetTabsChosen, type TableKind } from '@/components/data-sources/SheetTabsModal';
 import { RestApiModal } from '@/components/data-sources/RestApiModal';
+import { ConnectSystem } from '@/components/data-sources/ConnectSystem';
 import { PushApiModal } from '@/components/data-sources/PushApiModal';
 import type { SheetImport } from '@/lib/sheetSources';
 import { readSpreadsheetLinks } from '@/lib/spreadsheetLinks';
@@ -645,15 +646,13 @@ function RenameModal({
 // ── Available connector definitions ──────────────────────────────────────────
 
 const AVAILABLE_CONNECTORS = [
-  { kind: 'CSV', label: 'CSV / XLSX Upload', description: 'Upload a file manually', comingSoon: false },
-  { kind: 'GREENHOUSE', label: 'Greenhouse', description: 'Harvest API — API key', comingSoon: false },
-  { kind: 'GOOGLE_SHEETS', label: 'Google Sheets', description: 'OAuth 2.0', comingSoon: false },
-  { kind: 'AIRTABLE', label: 'Airtable', description: 'Personal access token', comingSoon: false },
-  { kind: 'REST_API', label: 'REST API', description: 'Any API that answers with JSON', comingSoon: false },
-  { kind: 'PUSH_API', label: 'Push API', description: 'Your systems send rows to Koora', comingSoon: false },
-  { kind: 'LEVER', label: 'Lever', description: 'OAuth 2.0', comingSoon: true },
-  { kind: 'BAMBOOHR', label: 'BambooHR', description: 'Subdomain + API key', comingSoon: false },
-  { kind: 'WORKDAY', label: 'Workday', description: 'RaaS API', comingSoon: true },
+  { kind: 'CSV', label: 'CSV / XLSX Upload', description: 'Upload a file manually' },
+  { kind: 'GREENHOUSE', label: 'Greenhouse', description: 'Harvest API — API key' },
+  { kind: 'GOOGLE_SHEETS', label: 'Google Sheets', description: 'OAuth 2.0' },
+  { kind: 'AIRTABLE', label: 'Airtable', description: 'Personal access token' },
+  { kind: 'REST_API', label: 'REST API', description: 'Any API that answers with JSON' },
+  { kind: 'PUSH_API', label: 'Push API', description: 'Your systems send rows to Koora' },
+  { kind: 'BAMBOOHR', label: 'BambooHR', description: 'Subdomain + API key' },
 ] as const;
 
 type ConnectorKind = (typeof AVAILABLE_CONNECTORS)[number]['kind'];
@@ -1263,13 +1262,15 @@ export default function DataSourcesPage() {
 
       {/* Available connectors */}
       <section className="space-y-4">
-        <h2 className="text-xl font-bold text-white">Add a data source</h2>
+        <h2 className="text-xl font-bold text-white">Connect your HR system</h2>
         {welcome && (
           <p className="rounded-xl bg-teal-500/10 px-4 py-3 text-sm text-teal-100 ring-1 ring-teal-500/30">
             Your organisation is ready, with a first dashboard. Connect your data to fill it in
             {suggested.size > 0 ? ': the sources marked Suggested match the systems you told us about.' : '.'}
           </p>
         )}
+        <ConnectSystem onConnector={handleConnectClick} onConnected={afterConnect} />
+        <h3 className="pt-4 text-sm font-semibold text-neutral-300">All ways to connect</h3>
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {[...AVAILABLE_CONNECTORS]
             .sort((a, b) => Number(suggested.has(b.kind)) - Number(suggested.has(a.kind)))
@@ -1292,18 +1293,12 @@ export default function DataSourcesPage() {
                   <p className="text-xs text-neutral-500">{c.description}</p>
                 </div>
               </div>
-              {c.comingSoon ? (
-                <span className="self-start rounded-full bg-neutral-800 px-3 py-1 text-xs font-medium text-neutral-500 ring-1 ring-neutral-700">
-                  Coming soon
-                </span>
-              ) : (
-                <button
-                  onClick={() => handleConnectClick(c.kind as ConnectorKind)}
-                  className="self-start rounded-full bg-teal-600/20 px-4 py-1.5 text-xs font-semibold text-teal-400 ring-1 ring-teal-500/30 transition hover:bg-teal-600/30 hover:text-teal-300"
-                >
-                  Connect
-                </button>
-              )}
+              <button
+                onClick={() => handleConnectClick(c.kind)}
+                className="self-start rounded-full bg-teal-600/20 px-4 py-1.5 text-xs font-semibold text-teal-400 ring-1 ring-teal-500/30 transition hover:bg-teal-600/30 hover:text-teal-300"
+              >
+                Connect
+              </button>
             </div>
           ))}
         </div>

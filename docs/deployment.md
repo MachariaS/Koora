@@ -244,6 +244,20 @@ The script is safe to rerun; it skips rows already sealed with the current key. 
 
 ---
 
+## Adding an HR system template
+
+An HR system with a JSON API is one entry in `packages/connectors/src/templates.ts` and one in
+`packages/connectors/src/systems.ts`; no connector code changes.
+
+1. Copy the address, sign-in headers, paging and field names from the system's own documentation. If they
+   are not documented, leave the system without a template: it is offered as Request this system.
+2. List only the columns Koora needs. The tests refuse pay, bank, identity, family, health and religion columns.
+3. Keep `live: false` until a sync with real test keys gives the right headcount, then set it to `true`.
+
+SeamlessHR waits for step 3. Ask support@seamlesshr.com for keys to its test address,
+`https://api-sandbox.seamlesshr.app`, and check three things its documentation leaves open: the largest
+`limit`, whether people who left are in the list, and what `contract_type` holds.
+
 ## Rotating secrets
 
 Rotate every key below when someone who had access leaves, when a key may have leaked (pasted into

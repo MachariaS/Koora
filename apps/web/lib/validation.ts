@@ -75,6 +75,13 @@ export const restApiConnectSchema = z.object({
 });
 export type RestApiConnectInput = z.infer<typeof restApiConnectSchema>;
 
+/** An HR system connected by its ready-made template (F12). The route checks the keys against the template. */
+export const templateConnectSchema = z.object({
+  template: z.string().min(1).max(60),
+  name: z.string().trim().max(120).optional(),
+  keys: z.record(z.string().max(60), secret('Each key')),
+});
+
 /** A push API source (D1.3): only a name; the key is made by Koora. */
 export const pushApiConnectSchema = z.object({
   name: z.string().trim().min(1, 'Give the source a name.').max(120),
