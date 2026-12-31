@@ -44,6 +44,18 @@ function CustomTooltip({ active, payload, label }: TooltipPayload) {
   );
 }
 
+const MAX_LABEL_CHARS = 24;
+
+/** Room for the longest name at 12 px (about 7 px a character), so "Customer Success" is not cut off (K15). */
+export function labelAxisWidth(labels: string[]): number {
+  const longest = Math.min(MAX_LABEL_CHARS, labels.reduce((n, l) => Math.max(n, l.length), 0));
+  return Math.max(60, Math.ceil(longest * 7) + 12);
+}
+
+function shortLabel(label: string): string {
+  return label.length > MAX_LABEL_CHARS ? `${label.slice(0, MAX_LABEL_CHARS - 1)}…` : label;
+}
+
 export function DepartmentBreakdownChart({ data, loading = false, selected, onSelect }: Props) {
   if (loading) {
     return <div className="h-full min-h-[160px] animate-pulse rounded-xl bg-neutral-800" />;
@@ -77,7 +89,8 @@ export function DepartmentBreakdownChart({ data, loading = false, selected, onSe
             tick={{ fill: '#94A3B8', fontSize: 12 }}
             axisLine={false}
             tickLine={false}
-            width={110}
+            width={labelAxisWidth(labels)}
+            tickFormatter={shortLabel}
           />
           <Tooltip content={<CustomTooltip />} cursor={{ fill: 'rgba(255,255,255,0.04)' }} />
           <Bar dataKey="count" radius={[0, 4, 4, 0]}>
