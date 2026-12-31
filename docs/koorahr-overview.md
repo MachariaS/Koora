@@ -123,7 +123,7 @@ Upload → detect columns → AI suggests a mapping → user reviews → confirm
 | Authentication | Clerk 7 | Hosted sign-in with social login; free plan covers early growth |
 | Database | PostgreSQL + Prisma 5 | Relational HR data (employees, roles, applications, offers); type-safe queries |
 | Background jobs | BullMQ + Redis | Imports, syncs and scans run outside web requests, with retries |
-| AI | `packages/ai`: Groq first, Gemini as fallback, Ollama for self-hosting | Free, fast inference; switching provider is one environment variable |
+| AI | `packages/ai`: Groq first, Gemini as fallback, or Mistral with Groq behind it | Free, fast inference; switching provider is one environment variable |
 | File storage | Cloudflare R2 (S3-compatible), via `@koora/storage` | Free 10 GB; web and worker share uploaded files |
 | Charts | Recharts | |
 | Validation | Zod | Every API route that changes data validates its input |
@@ -136,7 +136,7 @@ apps/
   web/          Next.js app: pages, API routes, dashboard UI
   worker/       BullMQ worker: imports, connector syncs, anomaly scan
 packages/
-  ai/           AI provider layer (Groq / Gemini / Ollama)
+  ai/           AI provider layer (Groq / Gemini / Mistral)
   analytics/    Metric definitions, query engine, insights
   connectors/   Greenhouse, Google Sheets, Airtable adapters
   db/           Prisma schema, client, seed

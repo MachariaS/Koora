@@ -66,12 +66,12 @@ describe('getAIClient()', () => {
     expect(provider.baseURL).toContain('generativelanguage.googleapis.com');
   });
 
-  it('returns ollama provider when AI_PROVIDER=ollama', () => {
-    setProvider('ollama');
+  it('returns mistral provider when AI_PROVIDER=mistral', () => {
+    setProvider('mistral');
     clearClientCache();
     const { provider } = getAIClient();
-    expect(provider.name).toBe('ollama');
-    expect(provider.apiKey).toBe('ollama');
+    expect(provider.name).toBe('mistral');
+    expect(provider.baseURL).toBe('https://api.mistral.ai/v1');
   });
 
   it('caches the client instance (same reference on repeat calls)', () => {
@@ -106,8 +106,8 @@ describe('PROVIDERS config', () => {
     expect(PROVIDERS.gemini.maxContextTokens).toBe(1_000_000);
   });
 
-  it('ollama has no meaningful rate limits', () => {
-    expect(PROVIDERS.ollama.requestsPerMinute).toBeGreaterThan(100);
+  it('mistral stays within the free plan of one request a second', () => {
+    expect(PROVIDERS.mistral.requestsPerMinute).toBeLessThanOrEqual(60);
   });
 });
 

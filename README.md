@@ -28,7 +28,7 @@ Coming next: BambooHR, scheduled syncs, team roles, exports, billing. See the [r
 | Background jobs | BullMQ + Redis |
 | Database | PostgreSQL via Prisma ORM |
 | File storage | Local disk in dev; Cloudflare R2 (S3-compatible) in production |
-| AI inference | Groq (primary) → Gemini (fallback) → Ollama (self-hosted) |
+| AI inference | Groq (primary) → Gemini (fallback), or Mistral with Groq behind it |
 | Monorepo | Turborepo + pnpm workspaces |
 | Hosting | Vercel (web) · Heroku EU (worker, Postgres, Redis) · Cloudflare R2 (files) |
 | Local infra | Docker Compose (Postgres + Redis) |
@@ -42,7 +42,7 @@ apps/
   web/              # Next.js frontend + API routes
   worker/           # BullMQ background job processor
 packages/
-  ai/               # Provider-agnostic AI layer (Groq / Gemini / Ollama)
+  ai/               # Provider-agnostic AI layer (Groq / Gemini / Mistral)
   analytics/        # Metric registry, query engine, insights
   connectors/       # Data source adapters (Greenhouse, Google Sheets, Airtable)
   db/               # Prisma schema, client, and seed
@@ -133,14 +133,13 @@ All secrets live in environment files. The table below shows every key, where to
 | `REDIS_TLS_INSECURE` | `true` for Heroku Key-Value Store | Production |
 | `STORAGE_DRIVER` | `local` (default) or `s3` | Production: `s3` |
 | `S3_BUCKET_NAME`, `AWS_REGION`, `S3_ENDPOINT`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | Cloudflare R2 → bucket + API token (Object Read & Write). `AWS_REGION=auto` for R2 | When `STORAGE_DRIVER=s3` |
-| `AI_PROVIDER` | `groq` \| `gemini` \| `ollama` (default: `groq`) | ✅ |
+| `AI_PROVIDER` | `groq` \| `gemini` \| `mistral` (default: `groq`) | ✅ |
 | `GROQ_API_KEY` | [console.groq.com](https://console.groq.com) — free, no card | ✅ |
 | `GEMINI_API_KEY` | [ai.google.dev](https://ai.google.dev) — free tier | Optional |
 | `GEMINI_ALLOW_CUSTOMER_DATA` | `false` (default). `true` only on a paid Gemini plan; otherwise prompts with customer data never go to Gemini | Optional |
 | `AI_LOG_PROMPTS` | `true` logs each prompt as sent, after redaction. Local debugging only | Optional |
-| `OLLAMA_BASE_URL` | `http://localhost:11434/v1` when running locally | If using Ollama |
-| `OLLAMA_MODEL` | `llama3.2` (8GB RAM) or `llama3.1` (16GB+) | If using Ollama |
-| `OLLAMA_FAST_MODEL` | `llama3.2:1b` (8GB RAM) or `llama3.2` (16GB+) | If using Ollama |
+| `MISTRAL_API_KEY` | [console.mistral.ai](https://console.mistral.ai) — free Experiment plan; turn off training on your data | If using Mistral |
+| `MISTRAL_MODEL`, `MISTRAL_FAST_MODEL` | `mistral-small-latest` (default for both) | Optional |
 
 ### `apps/worker/.env`
 
@@ -157,7 +156,7 @@ Koora uses a provider-agnostic AI layer (`packages/ai`) built on the OpenAI SDK.
 ```bash
 AI_PROVIDER=groq    # default — free, 30 RPM, fast LPU inference
 AI_PROVIDER=gemini  # fallback — free, 10 RPM, 1M token context
-AI_PROVIDER=ollama  # enterprise — self-hosted, no rate limits, data stays local
+AI_PROVIDER=mistral # free plan, 1 request a second, large context; Groq takes over when it is busy
 ```
 
 **Privacy layer.** Before a prompt with customer data leaves Koora, `createRedactor()` in
@@ -166,7 +165,7 @@ AI_PROVIDER=ollama  # enterprise — self-hosted, no rate limits, data stays loc
 to the Gemini free tier: `callWithFallback` treats every prompt as customer data unless told
 otherwise, and `getAIClient({ containsCustomerData: true })` uses Groq when `AI_PROVIDER=gemini`.
 
-**Automatic fallback:** When using Groq, if a rate limit (429) is hit the request automatically retries on Gemini. On Ollama there is no fallback (enterprise deployments are assumed to have capacity).
+**Automatic fallback:** When using Groq, if a rate limit (429) is hit the request automatically retries on Gemini. On Mistral, a call that times out, is rate-limited or hits a Mistral error goes to Groq instead.
 
 ### AI use cases
 
@@ -184,29 +183,12 @@ otherwise, and `getAIClient({ containsCustomerData: true })` uses Groq when `AI_
 | Groq | 14,400 | ~86,000 imports/month at 5 cols each |
 | Gemini | 250 (fallback only) | Handles ~5% Groq overflow comfortably |
 
-### Ollama models for Apple Silicon
-
-| RAM | Recommended OLLAMA_MODEL | Recommended OLLAMA_FAST_MODEL |
-|-----|--------------------------|-------------------------------|
-| 8 GB | `llama3.2` (3B, ~2 GB) | `llama3.2:1b` (~0.7 GB) |
-| 16 GB | `llama3.1` (8B, ~5 GB) | `llama3.2` (3B) |
-| 32 GB+ | `llama3.3` (70B, ~43 GB) | `llama3.1` (8B) |
+### Testing a provider
 
 ```bash
-# Install Ollama
-brew install ollama
-
-# Start the server (keep this terminal open)
-ollama serve
-
-# Pull models (in a second terminal)
-ollama pull llama3.2
-ollama pull llama3.2:1b
-
-# Test all three providers
-AI_PROVIDER=groq   pnpm test:ai
-AI_PROVIDER=gemini pnpm test:ai
-AI_PROVIDER=ollama pnpm test:ai
+AI_PROVIDER=groq    pnpm test:ai
+AI_PROVIDER=gemini  pnpm test:ai
+AI_PROVIDER=mistral pnpm test:ai
 ```
 
 ---

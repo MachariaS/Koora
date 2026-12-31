@@ -7,9 +7,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ## [Unreleased]
 
 ### Added
-- Koora can use an Ollama model on your own Mac, reached through a Tailscale Funnel address and a
-  gate that accepts only Koora's key and only chat requests (`scripts/ollama-gate`). When the Mac
-  cannot be reached, requests go to Groq after at most 90 seconds.
+- Mistral can be the AI provider (`AI_PROVIDER=mistral`). Its free plan takes prompts the size of
+  Ask Koora's agent. When Mistral is busy, down or slow, calls go to Groq instead. The Ollama option,
+  which only suited a model on the same machine, is removed.
 - Jobs, applications and offers can be imported from a sheet, a file or Airtable (K3). Koora suggests
   the type and which column holds each field from the headers, whatever they are called, and every
   choice can be changed. Each row is matched by its own ID, so importing the same sheet again updates

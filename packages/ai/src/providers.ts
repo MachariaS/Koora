@@ -1,4 +1,4 @@
-export type ProviderName = 'groq' | 'gemini' | 'ollama';
+export type ProviderName = 'groq' | 'gemini' | 'mistral';
 
 export type ProviderConfig = {
   name: ProviderName;
@@ -47,22 +47,22 @@ export const PROVIDERS: Record<ProviderName, ProviderConfig> = {
     supportsStreaming: true,
     supportsSystemPrompt: true,
   },
-  ollama: {
-    name: 'ollama',
-    get baseURL() {
-      return process.env.OLLAMA_BASE_URL || 'http://localhost:11434/v1';
-    },
-    // Ollama itself has no keys. Behind a tunnel, the gate in front of it checks
-    // this one (scripts/ollama-gate), so the model is not open to the internet.
+  mistral: {
+    name: 'mistral',
+    baseURL: 'https://api.mistral.ai/v1',
     get apiKey() {
-      return process.env.OLLAMA_API_KEY || 'ollama';
+      return process.env.MISTRAL_API_KEY ?? '';
     },
     get defaultModel() {
-      return process.env.OLLAMA_MODEL || 'llama3.3';
+      return process.env.MISTRAL_MODEL || 'mistral-small-latest';
     },
-    maxContextTokens: 32768,
-    requestsPerMinute: 999,
-    requestsPerDay: 999999,
+    get fallbackModel() {
+      return process.env.MISTRAL_FAST_MODEL || 'mistral-small-latest';
+    },
+    maxContextTokens: 128000,
+    // The free plan allows one request a second.
+    requestsPerMinute: 60,
+    requestsPerDay: 86400,
     supportsStreaming: true,
     supportsSystemPrompt: true,
   },
@@ -70,7 +70,7 @@ export const PROVIDERS: Record<ProviderName, ProviderConfig> = {
 
 export function getActiveProviderName(): ProviderName {
   const val = process.env.AI_PROVIDER ?? 'groq';
-  if (val === 'groq' || val === 'gemini' || val === 'ollama') return val;
+  if (val === 'groq' || val === 'gemini' || val === 'mistral') return val;
   console.warn(`[ai] Unknown AI_PROVIDER "${val}", defaulting to groq`);
   return 'groq';
 }

@@ -1,7 +1,7 @@
 import type { ChatCompletionMessageParam } from 'openai/resources/chat/completions';
 import { getAIClient, getClientForProvider } from './client';
 import { AIRateLimitError, AIProviderError, parseAIError } from './errors';
-import { allowsCustomerData, getActiveProviderName } from './providers';
+import { allowsCustomerData, getActiveProviderName, type ProviderName } from './providers';
 import { logPrompt } from './privacy';
 
 export async function withFallback<T>(
@@ -65,7 +65,7 @@ export async function callWithFallback(params: CallWithFallbackParams): Promise<
     return messages;
   };
 
-  const callProvider = async (providerName: 'groq' | 'gemini' | 'ollama'): Promise<string> => {
+  const callProvider = async (providerName: ProviderName): Promise<string> => {
     const { client, provider } = getClientForProvider(providerName);
     const resolvedModel = model ?? provider.defaultModel;
     const outgoing = buildMessages();
@@ -85,8 +85,9 @@ export async function callWithFallback(params: CallWithFallbackParams): Promise<
     }
   };
 
-  if (activeProvider === 'ollama') {
-    return callProvider('ollama');
+  // Mistral's client sends its own calls to Groq when Mistral is down or busy.
+  if (activeProvider === 'mistral') {
+    return callProvider('mistral');
   }
 
   if (containsCustomerData && !allowsCustomerData('gemini')) {

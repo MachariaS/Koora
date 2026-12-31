@@ -9,7 +9,7 @@ one environment variable to switch between them.
 |----------|-----------|-----|--------|----------|-------------------------|
 | Groq     | Free      | 30  | 14,400 | 32k      | Primary (fast LPU)      |
 | Gemini   | Free      | 10  | 250    | 1M       | Fallback / large docs   |
-| Ollama   | Self-host | ∞   | ∞      | 32k      | Enterprise / air-gapped |
+| Mistral  | Free      | 60  | —      | 128k     | Agent-sized prompts; Groq behind it |
 
 ## Switching providers
 
@@ -18,7 +18,7 @@ Set one env var — zero code changes:
 ```bash
 AI_PROVIDER=groq   # default
 AI_PROVIDER=gemini
-AI_PROVIDER=ollama
+AI_PROVIDER=mistral
 ```
 
 ## Rate limit and fallback behaviour
@@ -29,8 +29,9 @@ AI_PROVIDER=ollama
   (`rateLimitTracker.getWaitTimeMs(provider)` ms) before retrying.
 - When `AI_PROVIDER=groq` (or unset), `callWithFallback()` automatically retries
   failed requests on Gemini when Groq returns 429 or 503.
-- When `AI_PROVIDER=ollama`, fallback is skipped (assumed enterprise; no external
-  fallback available).
+- When `AI_PROVIDER=mistral`, a call that times out (30 s), is rate-limited or
+  hits a Mistral error is sent to Groq with Groq's model of the same tier. A
+  wrong key or a bad request is not hidden this way.
 - `withRetry()` wraps any async function with exponential backoff + jitter.
   Default: 3 attempts, 1 s base delay, 10 s max, retry only on `AIRateLimitError`.
 

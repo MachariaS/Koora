@@ -1,5 +1,5 @@
 import OpenAI from 'openai';
-import { PROVIDERS, allowsCustomerData, getActiveProviderName, type ProviderConfig } from './providers';
+import { PROVIDERS, allowsCustomerData, getActiveProviderName, type ProviderConfig, type ProviderName } from './providers';
 import { AIProviderError } from './errors';
 
 const clientCache = new Map<string, OpenAI>();
@@ -13,49 +13,49 @@ export function withReasoningRoom<T extends { model: string; max_tokens?: number
   return { reasoning_effort: 'low', ...body, ...(body.max_tokens ? { max_tokens: body.max_tokens + REASONING_ROOM } : {}) };
 }
 
-/** How long to wait for a self-hosted model before trying Groq. A sleeping laptop should not hang a request. */
-const OLLAMA_TIMEOUT_MS = 90_000;
+/** How long to wait for Mistral before trying Groq, leaving Groq time to answer within a request. */
+const MISTRAL_TIMEOUT_MS = 30_000;
 
 /**
- * Whether a failed Ollama call means the model could not be reached (the machine
- * is off or asleep, the tunnel or gate is down, it timed out), rather than a
- * problem with the request itself, which Groq would refuse too.
+ * Whether a failed Mistral call should be retried on Groq: Mistral could not be
+ * reached, timed out, is over its free plan's rate limit, or had an error of its
+ * own. A wrong key or a bad request is not hidden this way.
  */
-export function isUnreachable(err: unknown): boolean {
+export function shouldUseGroq(err: unknown): boolean {
   if (err instanceof OpenAI.APIConnectionError) return true; // includes timeouts
   const status = (err as { status?: number } | null)?.status;
-  return status === undefined || status === 404 || status === 502 || status === 503 || status === 504 || status === 530;
+  return status === undefined || status === 429 || status >= 500;
 }
 
 type Create = (body: { model: string; stream?: boolean | null }, options?: unknown) => unknown;
 
 function createClient(provider: ProviderConfig): OpenAI {
-  const ollama = provider.name === 'ollama';
+  const mistral = provider.name === 'mistral';
   const client = new OpenAI({
     apiKey: provider.apiKey,
     baseURL: provider.baseURL,
-    ...(ollama ? { timeout: Number(process.env.OLLAMA_TIMEOUT_MS) || OLLAMA_TIMEOUT_MS, maxRetries: 0 } : {}),
+    ...(mistral ? { timeout: MISTRAL_TIMEOUT_MS, maxRetries: 0 } : {}),
   });
   const completions = client.chat.completions;
   const create = completions.create.bind(completions) as Create;
   const send: Create = (body, options) => create(withReasoningRoom(body), options);
-  completions.create = (ollama ? withGroqFallback(send) : send) as typeof completions.create;
+  completions.create = (mistral ? withGroqFallback(send) : send) as typeof completions.create;
   return client;
 }
 
 /**
- * Sends a self-hosted model's calls to Groq while the model cannot be reached,
- * when a Groq key is set. The model is swapped for Groq's of the same tier.
+ * Sends Mistral's calls to Groq when Mistral cannot answer, if a Groq key is
+ * set. The model is swapped for Groq's of the same tier.
  */
 function withGroqFallback(send: Create): Create {
   return async (body, options) => {
     try {
       return await send(body, options);
     } catch (err) {
-      if (!PROVIDERS.groq.apiKey || !isUnreachable(err)) throw err;
-      const fast = body.model === (process.env.OLLAMA_FAST_MODEL || '') && body.model !== PROVIDERS.ollama.defaultModel;
+      if (!PROVIDERS.groq.apiKey || !shouldUseGroq(err)) throw err;
+      const fast = body.model === PROVIDERS.mistral.fallbackModel && body.model !== PROVIDERS.mistral.defaultModel;
       const model = fast ? PROVIDERS.groq.fallbackModel! : PROVIDERS.groq.defaultModel;
-      console.warn('[ai] Ollama could not be reached, using Groq', { model, reason: (err as Error).message?.slice(0, 120) });
+      console.warn('[ai] Mistral could not answer, using Groq', { model, reason: (err as Error).message?.slice(0, 120) });
       const { client: groq } = getClientForProvider('groq');
       return groq.chat.completions.create({ ...body, model } as Parameters<typeof groq.chat.completions.create>[0], options as never);
     }
@@ -92,7 +92,7 @@ export function getAIClient(options: AIClientOptions = {}): { client: OpenAI; pr
   return { client, provider };
 }
 
-export function getClientForProvider(providerName: 'groq' | 'gemini' | 'ollama'): { client: OpenAI; provider: ProviderConfig } {
+export function getClientForProvider(providerName: ProviderName): { client: OpenAI; provider: ProviderConfig } {
   const provider = PROVIDERS[providerName];
 
   let client = clientCache.get(providerName);

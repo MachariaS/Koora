@@ -4,7 +4,7 @@
  * Usage:
  *   AI_PROVIDER=groq   GROQ_API_KEY=<key>   pnpm test:ai
  *   AI_PROVIDER=gemini GEMINI_API_KEY=<key> pnpm test:ai
- *   AI_PROVIDER=ollama                       pnpm test:ai  (requires `ollama serve`)
+ *   AI_PROVIDER=mistral MISTRAL_API_KEY=<key> pnpm test:ai
  */
 
 import { callWithFallback, getAIClient, getModel } from '../packages/ai/src/index.js';
