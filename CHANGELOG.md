@@ -7,6 +7,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ## [Unreleased]
 
 ### Added
+- Four more ways to draw a custom card (F11, step 1). A heatmap shades a grid of two breakdowns, such
+  as departments by month, for any measure. A funnel runs stages largest first with the drop between
+  each. A treemap sizes a box for each group and names up to twelve before adding the rest up as
+  “Other”. A gauge shows a single number against its target. Each appears in the chart menu only when
+  the card's data suits it, and Ask Koora can choose them.
 - Mistral can be the AI provider (`AI_PROVIDER=mistral`). Its free plan takes prompts the size of
   Ask Koora's agent. When Mistral is busy, down or slow, calls go to Groq instead. The Ollama option,
   which only suited a model on the same machine, is removed.

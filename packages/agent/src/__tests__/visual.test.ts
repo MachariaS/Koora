@@ -35,9 +35,11 @@ describe('visual spec', () => {
   });
 
   it('offers parts of a whole only for values that add up to one', () => {
-    expect(chartsFor({ breakdown: groups, additive: true })).toEqual(['bar', 'column', 'donut', 'share', 'number']);
+    expect(chartsFor({ breakdown: groups, additive: true })).toEqual(['bar', 'column', 'donut', 'share', 'treemap', 'funnel', 'number']);
     expect(chartsFor({ breakdown: groups })).toEqual(['bar', 'column', 'number']);
     expect(chartsFor({ breakdown: [{ label: 'A', value: -1 }, { label: 'B', value: 2 }], additive: true })).not.toContain('donut');
+    expect(chartsFor({ breakdown: groups })).not.toContain('funnel');
+    expect(chartsFor({ breakdown: periods, breakdownKind: 'time', additive: true })).not.toContain('treemap');
     expect(chartsFor({ breakdown: periods, breakdownKind: 'time', additive: true })).toEqual(['column', 'line', 'area', 'bar', 'number']);
     expect(chartsFor({})).toEqual(['number']);
     expect(resolveVisual({ chart: 'donut' }, { breakdown: groups }).chart).toBe('bar');
@@ -75,6 +77,38 @@ describe('visual spec', () => {
   });
 });
 
+describe('step 1 charts (F11)', () => {
+  it('draws a gauge only for a single number with a target', () => {
+    expect(chartsFor({}, { target: true })).toEqual(['gauge', 'number']);
+    expect(chartsFor({})).toEqual(['number']);
+    expect(resolveVisual({ chart: 'gauge' }, {}, { target: true })).toMatchObject({ chart: 'gauge', points: [], showTotal: false });
+    expect(resolveVisual({ chart: 'gauge' }, {}).chart).toBe('number');
+    expect(resolveVisual({ chart: 'gauge' }, { breakdown: groups }, { target: true }).chart).toBe('bar');
+    expect(chartUnavailable('gauge', { rows: 'none', columns: 'none', additive: true })).toMatch(/target/);
+    expect(chartUnavailable('gauge', { rows: 'group', columns: 'none', additive: true, target: true })).toMatch(/single number/);
+  });
+
+  it('keeps every part of a treemap, naming twelve by default', () => {
+    const many = Array.from({ length: 15 }, (_, i) => ({ label: `T${i}`, value: 15 - i }));
+    const { chart, points, leftOut } = resolveVisual({ chart: 'treemap' }, { breakdown: many, additive: true });
+    expect(chart).toBe('treemap');
+    expect(points).toHaveLength(13);
+    expect(points.at(-1)).toEqual({ label: 'Other (3)', value: 6, other: true });
+    expect(points.reduce((n, p) => n + p.value, 0)).toBe(many.reduce((n, g) => n + g.value, 0));
+    expect(leftOut).toBeNull();
+    expect(resolveVisual({ chart: 'treemap', limit: 20 }, { breakdown: many, additive: true }).points).toHaveLength(15);
+  });
+
+  it('runs a funnel largest first and refuses averages', () => {
+    const stages = [{ label: 'Offer', value: 4 }, { label: 'Applied', value: 40 }, { label: 'Interview', value: 12 }];
+    const funnel = resolveVisual({ chart: 'funnel' }, { breakdown: stages, additive: true });
+    expect(funnel).toMatchObject({ chart: 'funnel', showValues: true });
+    expect(funnel.points.map((p) => p.label)).toEqual(['Applied', 'Interview', 'Offer']);
+    expect(resolveVisual({ chart: 'funnel' }, { breakdown: stages }).chart).toBe('bar');
+    expect(chartUnavailable('funnel', { rows: 'group', columns: 'none', additive: false })).toMatch(/how many reach each stage/);
+  });
+});
+
 describe('a second breakdown', () => {
   // Seven levels, A the largest, over two departments.
   const names = ['G', 'F', 'E', 'D', 'C', 'B', 'A'];
@@ -109,6 +143,18 @@ describe('a second breakdown', () => {
     expect(split!.series).toHaveLength(7);
     expect(split!.series.some((s) => s.other)).toBe(false);
     expect(split!.total).toBe(35);
+  });
+
+  it('shades a heatmap for any measure, with every column and nothing folded', () => {
+    const averages = { ...result, additive: undefined, split: { ...result.split, additive: undefined } };
+    const { chart, split, showValues } = resolveVisual({ chart: 'heatmap' }, averages);
+    expect(chart).toBe('heatmap');
+    expect(showValues).toBe(true);
+    expect(split!.series).toHaveLength(7);
+    expect(split!.series.some((s) => s.other)).toBe(false);
+    expect(chartsFor(result)).toContain('heatmap');
+    expect(chartUnavailable('heatmap', { rows: 'group', columns: 'none', additive: true })).toMatch(/second breakdown/);
+    expect(chartUnavailable('heatmap', { rows: 'group', columns: 'time', additive: false })).toBeUndefined();
   });
 
   it('never stacks or folds averages', () => {

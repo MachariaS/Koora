@@ -34,7 +34,7 @@ export const MAX_CHART_GROUPS = 10;
 
 /** The parts the widget draws from this data. */
 function partsDrawn(widgetType: string, config: WidgetConfig, data: unknown): string[] {
-  if (widgetType === 'custom-card') return resolveVisual(config.visual, data as MetricResult).points.map((p) => p.label);
+  if (widgetType === 'custom-card') return resolveVisual(config.visual, data as MetricResult, { target: config.target !== undefined }).points.map((p) => p.label);
   if (!Array.isArray(data)) return [];
   const points = data as Array<{ label?: string; department?: string; stage?: string; count: number }>;
   const sorted = [...points].sort((a, b) => b.count - a.count);
@@ -50,9 +50,9 @@ function partsDrawn(widgetType: string, config: WidgetConfig, data: unknown): st
  */
 export function withAllParts(widgetType: string, config: WidgetConfig, filtered: unknown, all: unknown, selected: string[], selectedSeries: string[] = []): unknown {
   if (all && widgetType === 'custom-card') {
-    const visual = resolveVisual(config.visual, all as MetricResult);
+    const visual = resolveVisual(config.visual, all as MetricResult, { target: config.target !== undefined });
     // A filtered table shows the filtered rows and columns: its totals must match them.
-    if (visual.chart === 'pivot') return filtered;
+    if (visual.chart === 'pivot' || visual.chart === 'heatmap') return filtered;
     if (selectedSeries.length && !visual.split?.series.some((s) => selectedSeries.includes(s.label))) return filtered;
   }
   const visible = all ? partsDrawn(widgetType, config, all) : [];

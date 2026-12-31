@@ -154,7 +154,7 @@ export async function buildWidgetConfig(
       const check = await executeMetric(ctx.organisationId, input.metricConfig);
       if (check.error) throw new Error(`Metric is not valid: ${check.error}`);
       const chart = config.visual?.chart;
-      const problem = chart && chartUnavailableFor(chart, check);
+      const problem = chart && chartUnavailableFor(chart, check, { target: Boolean(config.target) });
       if (problem) ignored.push(`visual.chart ${chart} (${problem}; the recommended chart is drawn)`);
       else if (chart && chart !== 'auto' && chart !== 'number' && check.split && !usesSplit(chart, { columns: check.split.kind ?? 'group' })) {
         ignored.push(`splitBy (${chart} shows only the first breakdown; use stacked, grouped or pivot)`);

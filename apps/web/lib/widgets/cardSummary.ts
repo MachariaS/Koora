@@ -89,6 +89,7 @@ export function cardSummary(config: WidgetConfig, fields: Fields): SummaryLine[]
     rows: axisKind(zones.rows, zones),
     columns: axisKind(zones.columns, zones),
     additive: metric.aggregation === 'count' || metric.aggregation === 'sum',
+    target: config.target !== undefined,
   };
   const chart = config.visual?.chart ?? 'auto';
   lines.push({ label: 'Chart', value: CHART_LABELS[chart === 'auto' || chartUnavailable(chart, shape) ? recommendedChart(shape) : chart] });

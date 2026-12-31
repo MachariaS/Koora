@@ -11,23 +11,29 @@ interface Props {
   splitKind?: 'none' | 'group' | 'time';
   /** The groups add up to a whole (counts and sums, not averages or rates), so they can be parts of one. */
   additive: boolean;
+  /** The card has a target, which a gauge needs. */
+  hasTarget?: boolean;
   onChange: (value: VisualSpec) => void;
 }
 
 export const CHART_LABELS: Record<ChartType, string> = {
   auto: 'Automatic',
   number: 'Number only',
+  gauge: 'Gauge',
   bar: 'Bars',
   column: 'Columns',
   line: 'Line',
   area: 'Area',
   donut: 'Donut',
   share: 'Share of 100%',
+  treemap: 'Treemap',
+  funnel: 'Funnel',
   stacked: 'Stacked',
   stacked100: 'Stacked to 100%',
   stacked_area: 'Stacked area',
   grouped: 'Side by side',
   pivot: 'Pivot table',
+  heatmap: 'Heatmap',
 };
 const COLOR_LABELS = { teal: 'Teal', blue: 'Blue', amber: 'Amber' } as const;
 
@@ -35,15 +41,16 @@ const SELECT_CLASS =
   'w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-2 text-sm text-white focus:border-teal-500 focus:outline-none';
 
 /** The card builder's chart settings (D2.1). They change how the card looks, never its numbers. */
-export function CardAppearance({ value, breakdown, splitKind = 'none', additive, onChange }: Props) {
+export function CardAppearance({ value, breakdown, splitKind = 'none', additive, hasTarget = false, onChange }: Props) {
   const set = (patch: Partial<VisualSpec>) => onChange({ ...value, ...patch });
   const chart = value.chart ?? 'auto';
-  const shape = { rows: breakdown, columns: splitKind, additive };
+  const shape = { rows: breakdown, columns: splitKind, additive, target: hasTarget };
   const unavailable = (c: ChartType) => chartUnavailable(c, shape);
   // What is drawn: a choice the metric no longer supports falls back to the automatic one.
   const drawn = chart === 'auto' || unavailable(chart) ? recommendedChart(shape) : chart;
   const isSplit = splitKind !== 'none' && usesSplit(drawn, shape);
-  const isParts = drawn === 'donut' || drawn === 'share';
+  const isParts = drawn === 'donut' || drawn === 'share' || drawn === 'treemap';
+  const isGrid = drawn === 'pivot' || drawn === 'heatmap';
   const isBar = drawn === 'bar' || isParts;
   const showValues = value.showValues ?? isBar;
   const isTime = breakdown === 'time';
@@ -52,13 +59,37 @@ export function CardAppearance({ value, breakdown, splitKind = 'none', additive,
     <fieldset className="mt-5 space-y-3 rounded-lg border border-neutral-800 p-3">
       <legend className="px-1 text-xs font-semibold text-neutral-300">Appearance</legend>
       {breakdown === 'none' ? (
-        <p className="text-xs text-neutral-500">
-          This card shows a single number. Pick a metric with a breakdown to choose a chart.
-        </p>
+        <div className="space-y-2">
+          <div role="group" aria-label="Chart type" className="flex flex-wrap gap-1.5">
+            {(['number', 'gauge'] as const).map((c) => {
+              const reason = unavailable(c);
+              const pressed = c === 'gauge' ? chart === 'gauge' && !reason : chart !== 'gauge' || Boolean(unavailable('gauge'));
+              return (
+                <button
+                  key={c}
+                  type="button"
+                  aria-pressed={pressed}
+                  disabled={Boolean(reason)}
+                  title={reason}
+                  onClick={() => set({ chart: c === 'number' ? undefined : c })}
+                  className={[
+                    'rounded-lg px-3 py-1.5 text-xs font-medium transition disabled:cursor-not-allowed disabled:opacity-40',
+                    pressed ? 'bg-teal-600 text-white' : 'border border-neutral-700 text-neutral-400 hover:text-neutral-200',
+                  ].join(' ')}
+                >
+                  {CHART_LABELS[c]}
+                </button>
+              );
+            })}
+          </div>
+          <p className="text-xs text-neutral-500">
+            {hasTarget ? 'A gauge shows the number against its target.' : 'Set a target to show the number as a gauge.'} Pick a metric with a breakdown to choose a chart.
+          </p>
+        </div>
       ) : (
         <>
           <div role="group" aria-label="Chart type" className="flex flex-wrap gap-1.5">
-            {CHART_TYPES.map((c) => {
+            {CHART_TYPES.filter((c) => c !== 'gauge').map((c) => {
               const reason = unavailable(c);
               return (
                 <button
@@ -83,17 +114,23 @@ export function CardAppearance({ value, breakdown, splitKind = 'none', additive,
 
           {chart !== 'number' && (
             <>
-              {isSplit && drawn !== 'pivot' && additive && (
+              {isSplit && !isGrid && additive && (
                 <p className="text-xs text-neutral-500">Names the five largest colours; the rest are added up as “Other”.</p>
               )}
               {splitKind !== 'none' && !isSplit && (
                 <p className="text-xs text-amber-400/90">This chart shows only the first breakdown. Choose a stacked chart, side by side or a pivot table to use both.</p>
               )}
-              {isParts && (
+              {isParts && drawn !== 'treemap' && (
                 <p className="text-xs text-neutral-500">Shows the five largest groups; the rest are added up as “Other”.</p>
               )}
-              {!isParts && <div className="grid grid-cols-2 gap-3">
-                {breakdown === 'group' && (
+              {drawn === 'funnel' && (
+                <p className="text-xs text-neutral-500">Stages run largest first, with the drop from each one to the next.</p>
+              )}
+              {drawn === 'heatmap' && (
+                <p className="text-xs text-neutral-500">Darker cells hold larger values. Rows are the first breakdown, columns the second.</p>
+              )}
+              {(!isParts || drawn === 'treemap') && <div className="grid grid-cols-2 gap-3">
+                {breakdown === 'group' && drawn !== 'treemap' && (
                   <label className="block space-y-1.5">
                     <span className="text-xs font-medium text-neutral-400">Order</span>
                     <select
@@ -116,7 +153,7 @@ export function CardAppearance({ value, breakdown, splitKind = 'none', additive,
                     min={1}
                     max={MAX_VISUAL_LIMIT}
                     value={value.limit ?? ''}
-                    placeholder={breakdown === 'time' ? '24' : drawn === 'pivot' ? '20' : '6'}
+                    placeholder={breakdown === 'time' ? '24' : isGrid ? '20' : drawn === 'treemap' ? '12' : '6'}
                     onChange={(e) => {
                       const n = Math.trunc(Number(e.target.value));
                       set({ limit: n >= 1 ? Math.min(n, MAX_VISUAL_LIMIT) : undefined });
@@ -142,7 +179,7 @@ export function CardAppearance({ value, breakdown, splitKind = 'none', additive,
                 </label>
               )}
 
-              {!isParts && !isSplit && <div role="group" aria-label="Colour" className="flex items-center gap-2">
+              {(!isParts || drawn === 'treemap') && (!isSplit || drawn === 'heatmap') && <div role="group" aria-label="Colour" className="flex items-center gap-2">
                 <span className="text-xs font-medium text-neutral-400">Colour</span>
                 {VISUAL_COLORS.map((c) => (
                   <button
@@ -171,7 +208,7 @@ export function CardAppearance({ value, breakdown, splitKind = 'none', additive,
                   />
                   Show the total above the chart
                 </label>
-                {!isSplit && <label className="flex items-center gap-2">
+                {(!isSplit || drawn === 'heatmap') && <label className="flex items-center gap-2">
                   <input
                     type="checkbox"
                     checked={showValues}

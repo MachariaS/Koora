@@ -14,6 +14,7 @@ import { filterValueLabel } from '@/lib/widgets/query';
 import { CHART_LABELS } from './CardAppearance';
 import { CustomCardChart } from './CustomCardChart';
 import { ExplainDrawer, PointMenu, requestExplanation } from './ExplainDrawer';
+import { FunnelChart, GaugeChart, HeatmapChart, TreemapChart } from './MoreCharts';
 import { PartsChart } from './PartsChart';
 import { PivotTable, SplitChart } from './SplitChart';
 
@@ -110,7 +111,8 @@ export function CustomCardWidget({ title, data, loading = false, cardId, layoutI
   }
 
   const allNotes = [...notes, ...(data.filterNotes ?? [])];
-  const visual = resolveVisual(visualSpec, data);
+  const card = { target: Boolean(target) };
+  const visual = resolveVisual(visualSpec, data, card);
   const { points, colors } = visual;
   const insights = insightsFor(visualSpec, visual, data);
   const markOf = new Map(insights.marks.map((m) => [m.label, m]));
@@ -120,13 +122,13 @@ export function CustomCardWidget({ title, data, loading = false, cardId, layoutI
     visual.split && (visual.chart === 'grouped' || visual.chart === 'line')
       ? visual.split.rows.flatMap((r) => r.values.filter((v): v is number => v !== null))
       : undefined;
-  const hasTargetLine = points.length > 0 && !['stacked100', 'pivot', 'donut', 'share'].includes(visual.chart);
+  const hasTargetLine = points.length > 0 && !['stacked100', 'pivot', 'heatmap', 'donut', 'share', 'treemap', 'funnel'].includes(visual.chart);
   const valueLabels = points.map((p) => formatVisualValue(p.value, data.valueFormat, true));
   // One width for every value, so all the bars are drawn to the same scale.
   const valueWidth = `${Math.max(4, ...valueLabels.map((l) => l.length + 1))}ch`;
 
   const opacity = partOpacity(points.map((p) => p.label), selected);
-  const charts = chartsFor(data);
+  const charts = chartsFor(data, card);
 
   const comparison = data.comparison;
   const labels = data.breakdown?.map((b) => b.label) ?? [];
@@ -192,13 +194,21 @@ export function CustomCardWidget({ title, data, loading = false, cardId, layoutI
         </div>
       )}
 
-      {target && (
+      {target && visual.chart !== 'gauge' && (
         <div className="mt-1.5">
           <TargetBadge status={targetStatus(data, target, marks)} targetLabel={formatVisualValue(target.value, data.valueFormat)} line={hasTargetLine} />
         </div>
       )}
 
-      {visual.split &&
+      {visual.chart === 'gauge' && target && data.value !== null && (
+        <GaugeChart value={data.value} target={target} format={data.valueFormat} color={colors[0]!} />
+      )}
+      {visual.split && visual.chart === 'heatmap' && (
+        <HeatmapChart split={visual.split} format={data.valueFormat} color={colors[1] ?? colors[0]!} showValues={visual.showValues} selected={selected} onSelect={onSelect} onMenu={onMenu} selectedSeries={selectedSeries} onSelectSeries={onSelectSeries} />
+      )}
+      {visual.chart === 'funnel' && <FunnelChart {...pointActions} visual={visual} format={data.valueFormat} selected={selected} onSelect={onSelect} />}
+      {visual.chart === 'treemap' && <TreemapChart {...pointActions} visual={visual} format={data.valueFormat} selected={selected} onSelect={onSelect} />}
+      {visual.split && visual.chart !== 'heatmap' &&
         (visual.chart === 'pivot' ? (
           <PivotTable {...pointActions} visual={visual} split={visual.split} format={data.valueFormat} selected={selected} onSelect={onSelect} selectedSeries={selectedSeries} onSelectSeries={onSelectSeries} />
         ) : (

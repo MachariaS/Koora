@@ -24,11 +24,11 @@ const FALLBACK_TOOLS = ['add_widget', 'run_metric'];
 const WHEN: Array<{ tools: string[]; words: RegExp }> = [
   {
     tools: ['add_widget'],
-    words: /\b(add|show|chart|graph|plot|card|kpi|widget|table|build|create|pin|yes|please|go ahead|do it|visuali[sz]e|display|track|swap|replace|instead|board pack|dashboard (about|for|on))\b/i,
+    words: /\b(add|show|chart|graph|plot|card|kpi|widget|table|build|create|pin|yes|please|go ahead|do it|visuali[sz]e|display|heat ?map|funnel|gauge|tree ?map|track|swap|replace|instead|board pack|dashboard (about|for|on))\b/i,
   },
   {
     tools: ['update_widget'],
-    words: /\b(make|edit|update|rename|title|resize|bigger|smaller|wider|taller|colou?r|sort|order|target|goal|monthly|weekly|quarterly|daily|yearly|instead|only|switch|turn|tidy|fix|improve|clean|chart type|as a (bar|line|donut|table|pie|column)|show (it|them|this))\b/i,
+    words: /\b(make|edit|update|rename|title|resize|bigger|smaller|wider|taller|colou?r|sort|order|target|goal|monthly|weekly|quarterly|daily|yearly|instead|only|switch|turn|tidy|fix|improve|clean|chart type|as an? (bar|line|donut|table|pie|column|heat ?map|funnel|gauge|tree ?map)|heat ?map|funnel|gauge|tree ?map|show (it|them|this))\b/i,
   },
   { tools: ['remove_widget'], words: /\b(remove|delete|drop|get rid|tidy|clean|replace|swap|instead of|duplicates?)\b/i },
   { tools: ['reorder_widgets'], words: /\b(reorder|re-order|order|move|rearrange|arrange|tidy|to the top|first|layout)\b/i },

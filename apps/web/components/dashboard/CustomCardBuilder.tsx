@@ -365,7 +365,7 @@ export function CustomCardBuilder({ widget, onApply, onClose, side }: Props) {
     // A chart that cannot show a newly added breakdown gives way to the recommended one.
     if (next.columns && next.columns !== splitBy) {
       setVisual((v) => {
-        const shape = { rows: axisKind(next.rows, state), columns: axisKind(next.columns, state), additive };
+        const shape = { rows: axisKind(next.rows, state), columns: axisKind(next.columns, state), additive, target: Boolean(draftTarget(target)) };
         return v.chart && v.chart !== 'auto' && (chartUnavailable(v.chart, shape) || !usesSplit(v.chart, shape)) ? { ...v, chart: 'auto' } : v;
       });
     }
@@ -548,7 +548,7 @@ export function CustomCardBuilder({ widget, onApply, onClose, side }: Props) {
   // What the chart settings apply to: nothing, groups, or periods.
   const breakdownKind = mode === 'preset' ? (PRESETS_WITH_BREAKDOWN.includes(metricKey) ? 'group' : 'none') : axisKind(groupBy, zones);
   const splitKind = mode === 'preset' ? 'none' : axisKind(splitBy, zones);
-  const shape = { rows: breakdownKind, columns: splitKind, additive };
+  const shape = { rows: breakdownKind, columns: splitKind, additive, target: Boolean(draftTarget(target)) };
   const drawn = !visual.chart || visual.chart === 'auto' || chartUnavailable(visual.chart, shape) ? recommendedChart(shape) : visual.chart;
   const splitUnused = splitKind !== 'none' && !usesSplit(drawn, shape);
   const usedIn: Record<string, string[]> = {};
@@ -713,7 +713,7 @@ export function CustomCardBuilder({ widget, onApply, onClose, side }: Props) {
 
             {(groupableFields.length > 0 || sharedDimensions.length > 0) && (
               <div className="grid gap-3 sm:grid-cols-2">
-                <DropZone {...zoneProps('rows')} hint={drawn === 'pivot' ? 'Rows' : 'X axis or bars'}>
+                <DropZone {...zoneProps('rows')} hint={drawn === 'pivot' || drawn === 'heatmap' ? 'Rows' : 'X axis or bars'}>
                   <select aria-label="Break down by" value={groupBy} onChange={(e) => applyBreakdowns(e.target.value, splitBy)} className={FIELD_CLASS}>
                   <option value="">None</option>
                   {groupableFields.length > 0 && (
@@ -733,7 +733,7 @@ export function CustomCardBuilder({ widget, onApply, onClose, side }: Props) {
                   </select>
                   {levelPicker(groupBy)}
                 </DropZone>
-                <DropZone {...zoneProps('columns')} hint={drawn === 'pivot' ? 'Columns' : 'Colour'} muted={!groupBy || crossDataset || splitUnused}>
+                <DropZone {...zoneProps('columns')} hint={drawn === 'pivot' || drawn === 'heatmap' ? 'Columns' : 'Colour'} muted={!groupBy || crossDataset || splitUnused}>
                   <select
                     aria-label="Then by"
                     value={splitBy}
@@ -936,7 +936,7 @@ export function CustomCardBuilder({ widget, onApply, onClose, side }: Props) {
           </div>
         )}
 
-        <CardAppearance value={visual} breakdown={breakdownKind} splitKind={splitKind} additive={additive} onChange={setVisual} />
+        <CardAppearance value={visual} breakdown={breakdownKind} splitKind={splitKind} additive={additive} hasTarget={Boolean(draftTarget(target))} onChange={setVisual} />
 
         <div className="mt-5 rounded-lg border border-neutral-800 p-3">
           <TargetField
