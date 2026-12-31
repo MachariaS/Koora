@@ -8,18 +8,18 @@ Koora’s workforce numbers are right, but it is not ready for clients: imports 
 
 | ID | Problem | Priority | Phase | Status |
 |---|---|---|---|---|
-| K1 | Imports and Sync now hang | 1 | 1 | In patch |
-| K2 | IDs import as -1 | 1 | 1 | In patch |
-| K3 | Hiring data cannot reach the hiring cards | 1 | 2 | Not started |
-| K4 | The agent cannot run on the current AI plan | 1 | 3 | Not started |
-| K5 | Ask gives wrong answers | 1 | 3 | Not started |
-| K6 | Build a metric always fails | 1 | 3 | Not started |
-| K7 | Cards show 0 when there is no data | 2 | 2 | Not started |
+| K1 | Imports and Sync now hang | 1 | 1 | Done |
+| K2 | IDs import as -1 | 1 | 1 | Done |
+| K3 | Hiring data cannot reach the hiring cards | 1 | 2 | Done |
+| K4 | The agent cannot run on the current AI plan | 1 | 3 | Done |
+| K5 | Ask gives wrong answers | 1 | 3 | Done |
+| K6 | Build a metric always fails | 1 | 3 | Done |
+| K7 | Cards show 0 when there is no data | 2 | 2 | Done |
 | K8 | The source panel is squashed inside its card | 2 | 4 | Not started |
 | K9 | Reversed dates are accepted | 2 | 4 | Not started |
-| K10 | A failed source says Active | 2 | 1 | Not started |
+| K10 | A failed source says Active | 2 | 1 | Done |
 | K11 | Hard to use on a phone | 2 | 4 | Not started |
-| K12 | An expired session looks like missing data | 2 | 1 | Not started |
+| K12 | An expired session looks like missing data | 2 | 1 | Done |
 | K13–K20 | Polish | 3 | 4 | Not started |
 
 ## Before you code

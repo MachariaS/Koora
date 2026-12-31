@@ -1,9 +1,9 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { prisma } from '@koora/db';
 import { deleteTestOrg, hasTestDatabase } from '@koora/db/src/testing';
 import { createRedactor } from '@platform/ai';
 import { seedAnalyticsOrg } from '../../../analytics/src/__tests__/fixtures';
-import { runAgent } from '../agent';
+import { runAgent, STOPPED_EARLY } from '../agent';
 import type { ChangeItem } from '../layout';
 import { scriptedClient } from './helpers';
 
@@ -59,8 +59,63 @@ describe.skipIf(!hasTestDatabase)('runAgent', () => {
     expect(result.calls.every((c) => !c.error)).toBe(true);
     expect(result.message).toContain('recruitment dashboard');
     expect(result.stopReason).toBe('done');
-    // The tools were offered to the model.
-    expect(requests[0]!.tools?.length).toBeGreaterThanOrEqual(11);
+    // Only the tools this request needs were offered to the model (K4).
+    const offered = (requests[0]!.tools as Array<{ function: { name: string } }>).map((t) => t.function.name);
+    expect(offered).toEqual(expect.arrayContaining(['list_metrics', 'create_dashboard', 'add_widget']));
+    expect(offered).not.toContain('schedule_report');
+  });
+
+  describe('fitting a free AI plan (K4)', () => {
+    const LEAVERS_CHART = 'Add a bar chart of leavers by department for the last 12 months';
+    const leaversCard = {
+      widgetType: 'custom-card',
+      config: {
+        title: 'Leavers by department (last 12 months)',
+        metricConfig: { field: 'employee.count', aggregation: 'count', groupBy: 'employee.department', dateField: 'employee.endDate', dateWindow: 'last_365' },
+        ignoreFilters: true,
+        visual: { chart: 'bar' },
+      },
+    };
+
+    it('previews the leavers chart with a small request', async () => {
+      const { client, requests } = scriptedClient([
+        { calls: [{ name: 'describe_fields', args: { model: 'employee' } }] },
+        { calls: [{ name: 'add_widget', args: leaversCard }] },
+        { content: 'I added a bar chart of leavers by department for the last 12 months.' },
+      ]);
+      const result = await runAgent({ organisationId: orgId, prompt: LEAVERS_CHART, layout: { widgets: [] }, client, model: 'test', redactor: createRedactor() });
+
+      expect(result.calls.every((c) => !c.error)).toBe(true);
+      expect(result.items).toHaveLength(1);
+      expect(result.layoutAfter.widgets[0]!.config).toMatchObject({ visual: { chart: 'bar' }, metricConfig: { groupBy: 'employee.department', dateWindow: 'last_365' } });
+      const sent = requests[0]!;
+      const fixed = JSON.stringify(sent.tools).length + String(sent.messages[0]!.content).length;
+      expect(fixed).toBeLessThanOrEqual(12_000);
+      expect((sent.tools as Array<{ function: { name: string } }>).map((t) => t.function.name).sort()).toEqual(['add_widget', 'describe_fields', 'find_values', 'get_dashboard', 'list_metrics']);
+    });
+
+    it('ends with what it has, and says so, when time runs out', async () => {
+      const { client } = scriptedClient([{ calls: [{ name: 'add_widget', args: leaversCard }] }, { content: 'never reached' }]);
+      const start = Date.now();
+      let clock = start;
+      const now = vi.spyOn(Date, 'now').mockImplementation(() => clock);
+      const slowClient = {
+        chat: {
+          completions: {
+            create: async (...args: Parameters<typeof client.chat.completions.create>) => {
+              clock += 46_000;
+              return client.chat.completions.create(...args);
+            },
+          },
+        },
+      } as unknown as typeof client;
+      const result = await runAgent({ organisationId: orgId, prompt: LEAVERS_CHART, layout: { widgets: [] }, client: slowClient, model: 'test', redactor: createRedactor(), deadline: start + 50_000 });
+      now.mockRestore();
+      expect(result.stopReason).toBe('deadline');
+      expect(result.message).toBe(STOPPED_EARLY);
+      // The card made before time ran out is kept for review.
+      expect(result.items).toHaveLength(1);
+    });
   });
 
   it('redacts names in the prompt and restores them in tool arguments', async () => {

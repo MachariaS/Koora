@@ -4,7 +4,7 @@ import type {
   ChatCompletionMessageToolCall,
   ChatCompletionTool,
 } from 'openai/resources/chat/completions';
-import { parseAIError } from './errors';
+import { AIRateLimitError, parseAIError } from './errors';
 import { logPrompt } from './privacy';
 import type { ProviderName } from './providers';
 
@@ -27,7 +27,7 @@ export interface ToolCallRecord {
   error?: string;
 }
 
-export type ToolLoopStopReason = 'done' | 'max_steps' | 'token_budget';
+export type ToolLoopStopReason = 'done' | 'max_steps' | 'token_budget' | 'deadline';
 
 export interface ToolLoopResult {
   /** The model's last plain-text reply. */
@@ -55,11 +55,23 @@ export interface RunToolLoopParams {
   transformArgs?: (json: string) => string;
   onToolCall?: (record: ToolCallRecord) => void;
   source?: string;
+  /**
+   * When the run must be over (epoch ms), e.g. before a serverless time limit.
+   * No model call starts too close to it; one that runs into it is cut off and
+   * the loop returns what it has with stopReason "deadline" (K4).
+   */
+  deadline?: number;
 }
 
 export const DEFAULT_MAX_STEPS = 12;
 export const DEFAULT_TOKEN_BUDGET = 60_000;
 const MAX_RESULT_CHARS = 6_000;
+/** Less time than this left, and no further model call starts. */
+export const MIN_STEP_MS = 6_000;
+/** The longest wait on a rate limit inside one run. */
+const MAX_RATE_LIMIT_WAIT_MS = 30_000;
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
  * Runs the model with tools until it answers without calling one, or a limit
@@ -79,7 +91,9 @@ export async function runToolLoop(params: RunToolLoopParams): Promise<ToolLoopRe
     transformArgs = (s) => s,
     onToolCall,
     source = 'toolLoop',
+    deadline,
   } = params;
+  const timeLeft = () => (deadline === undefined ? Infinity : deadline - Date.now());
 
   const messages: ChatCompletionMessageParam[] = [...params.messages];
   const byName = new Map(tools.map((t) => [t.name, t]));
@@ -97,16 +111,38 @@ export async function runToolLoop(params: RunToolLoopParams): Promise<ToolLoopRe
     const finalStep = step === maxSteps;
     logPrompt(source, provider, messages);
 
+    if (timeLeft() < MIN_STEP_MS) {
+      return { message: lastText, calls, steps: step - 1, tokensUsed, stopReason: 'deadline' };
+    }
+
     let response;
-    try {
-      response = await client.chat.completions.create({
-        model,
-        messages,
-        max_tokens: maxTokensPerStep,
-        ...(finalStep ? {} : { tools: toolSpecs, tool_choice: 'auto' as const }),
-      });
-    } catch (err) {
-      throw parseAIError(err, provider);
+    for (let attempt = 1; ; attempt++) {
+      try {
+        response = await client.chat.completions.create(
+          {
+            model,
+            messages,
+            max_tokens: maxTokensPerStep,
+            ...(finalStep ? {} : { tools: toolSpecs, tool_choice: 'auto' as const }),
+          },
+          // The loop handles waits and the deadline itself, so the SDK does not retry.
+          deadline === undefined ? undefined : { timeout: Math.max(1_000, timeLeft() - 1_000), maxRetries: 0 },
+        );
+        break;
+      } catch (err) {
+        const parsed = parseAIError(err, provider);
+        // A rate limit with a short, known wait that still leaves time for the call: wait once.
+        const wait = parsed instanceof AIRateLimitError ? parsed.retryAfterMs : undefined;
+        if (attempt === 1 && wait !== undefined && wait <= MAX_RATE_LIMIT_WAIT_MS && timeLeft() - wait >= MIN_STEP_MS) {
+          await sleep(wait);
+          continue;
+        }
+        // Cut off by the deadline: return what the run has so far.
+        if (deadline !== undefined && timeLeft() <= 1_000 && !(parsed instanceof AIRateLimitError)) {
+          return { message: lastText, calls, steps: step, tokensUsed, stopReason: 'deadline' };
+        }
+        throw parsed;
+      }
     }
 
     tokensUsed += response.usage?.total_tokens ?? 0;

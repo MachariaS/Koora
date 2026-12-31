@@ -71,3 +71,16 @@ export function parseAIError(error: unknown, provider: ProviderName | 'unknown' 
 
   return new AIProviderError(message, provider, status);
 }
+
+/**
+ * What to tell a person when the AI provider is rate limited: how long to
+ * wait, from its retry-after, and never an empty reply (K4). A wait of hours
+ * means the day's allowance is used up.
+ */
+export function busyMessage(err: AIRateLimitError): string {
+  const seconds = err.retryAfterMs ? Math.max(1, Math.ceil(err.retryAfterMs / 1000)) : 60;
+  if (seconds < 120) return `Koora's AI is busy. Try again in ${seconds} second${seconds === 1 ? '' : 's'}.`;
+  const minutes = Math.ceil(seconds / 60);
+  if (minutes < 120) return `Koora's AI is busy. Try again in ${minutes} minutes.`;
+  return `Koora's AI has used up today's allowance. Try again in about ${Math.round(minutes / 60)} hours.`;
+}

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import type { ChatCompletionMessageParam } from 'openai/resources/chat/completions';
-import { AIAuthError, AIRateLimitError, getAIClient, logPrompt, parseAIError } from '@platform/ai';
+import { AIAuthError, AIRateLimitError, busyMessage, getAIClient, logPrompt, parseAIError } from '@platform/ai';
 import {
   MEMBER_ACCESS,
   RecordQueryError,
@@ -76,7 +76,7 @@ export async function POST(request: NextRequest) {
       raw = completion.choices[0]?.message?.content?.trim() ?? '';
     } catch (err) {
       const failure = parseAIError(err, provider?.name ?? 'groq');
-      if (failure instanceof AIRateLimitError) return NextResponse.json({ error: 'AI is busy, try again in a moment.' }, { status: 429 });
+      if (failure instanceof AIRateLimitError) return NextResponse.json({ error: busyMessage(failure) }, { status: 429 });
       if (failure instanceof AIAuthError) return NextResponse.json({ error: 'AI provider is not configured correctly.' }, { status: 500 });
       return NextResponse.json({ error: 'AI request failed.' }, { status: 502 });
     }

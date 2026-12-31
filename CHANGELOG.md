@@ -20,6 +20,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Open roles show how many positions they hire for, on the dashboard and in reports.
 
 ### Fixed
+- The Ask Koora agent could not run on Groq's free plan (K4): every request sent 33,700 characters of
+  instructions and tool definitions, more than the plan allows in a minute. A request now gets only
+  the tools its words call for, deep argument shapes go as one-line outlines, and guidance travels
+  with its tool, so the leavers chart request sends 7,700 characters. Fixed text comes first so the
+  provider can cache it. A run stops itself after 50 seconds with what it has and says so, waits once
+  for a short rate limit, and otherwise says how many seconds (or hours, once the day's allowance is
+  used) to wait. Build a metric, data quality questions and calculated-field suggestions give the
+  same wait.
 - Ask Koora gave wrong answers (K5). It answered from seven numbers for the last 90 days written into
   its prompt, so it read a 90-day attrition rate as yearly and said about 1 person left in 12 months
   instead of 5. It now works each number out from the data, uses the dashboard's dates and filters

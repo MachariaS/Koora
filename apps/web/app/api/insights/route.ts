@@ -19,7 +19,7 @@ import {
   type MetricResult,
   type AnomalyCandidate,
 } from '@koora/analytics';
-import { getAIClient, AIRateLimitError, AIAuthError, parseAIError, logPrompt } from '@platform/ai';
+import { getAIClient, AIRateLimitError, AIAuthError, parseAIError, logPrompt, busyMessage } from '@platform/ai';
 import type { ProviderName } from '@platform/ai';
 import type { ChatCompletionMessageParam } from 'openai/resources/chat/completions';
 import { createOrgRedactor } from '@/lib/ai/privacy';
@@ -33,7 +33,7 @@ import type { WidgetInstance } from '@/lib/widgets/registry';
 function aiErrorResponse(err: unknown, providerName: ProviderName): NextResponse {
   const parsed = parseAIError(err, providerName);
   if (parsed instanceof AIRateLimitError) {
-    return NextResponse.json({ error: 'AI is busy, try again in a moment.' }, { status: 429 });
+    return NextResponse.json({ error: busyMessage(parsed) }, { status: 429 });
   }
   if (parsed instanceof AIAuthError) {
     return NextResponse.json({ error: 'AI provider is not configured correctly.' }, { status: 500 });

@@ -19,7 +19,7 @@ import {
   type MetricResult,
 } from '@koora/analytics';
 import type { LoopTool } from '@platform/ai';
-import { toJsonSchema } from './jsonSchema';
+import { outlined, toJsonSchema } from './jsonSchema';
 import { applyMetricChanges, metricChangesSchema } from './metricChanges';
 import { chartUnavailableFor, compactVisual, usesSplit, visualSpecSchema } from './visual';
 import { takesTarget, targetSchema } from './target';
@@ -27,6 +27,10 @@ import { WIDGET_REGISTRY, type LayoutConfig, type WidgetConfig, type WidgetInsta
 import { defaultSize, findSlot, reflow, widgetLabel, type ChangeItem, GRID_COLUMNS } from './layout';
 import { explainTools } from './explain';
 import { cardMetric, countFieldOf, suggestTools } from './suggestMetrics';
+
+// The deep argument shapes go to the model as one-line outlines (K4).
+for (const schema of [metricConfigSchema, metricChangesSchema, visualSpecSchema, targetSchema]) outlined(schema);
+outlined(metricFilterSchema, 'Filter');
 
 // ── Context ──────────────────────────────────────────────────────────────────
 
@@ -428,11 +432,11 @@ export function buildTools(ctx: AgentContext): LoopTool[] {
       'Adds a widget to the dashboard. KPI cards go at the top, charts and tables below. Returns the new widget id.',
       z.object({
         widgetType: z.string().describe('A widgetType from list_metrics'),
-        config: widgetConfigInputSchema.optional(),
+        // metricChanges edits an existing card, so add_widget leaves it out (K4: a smaller definition).
+        config: widgetConfigInputSchema.omit({ metricChanges: true }).optional(),
         ...sizeSchema,
       }),
       async ({ widgetType, config: input, w, h }) => {
-        if (input?.metricChanges) throw new Error('metricChanges edits an existing card: use it with update_widget, or pass metricConfig here.');
         const { config, ignored, shows } = await buildWidgetConfig(ctx, widgetType, input ?? {});
         const size = defaultSize(widgetType);
         const width = w ?? size.w;

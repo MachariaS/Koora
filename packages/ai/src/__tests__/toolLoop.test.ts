@@ -1,6 +1,7 @@
-import { describe, it, expect, vi } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 import type OpenAI from 'openai';
-import { runToolLoop, type LoopTool } from '../toolLoop';
+import { runToolLoop, MIN_STEP_MS, type LoopTool } from '../toolLoop';
+import { AIRateLimitError } from '../errors';
 
 type Reply = { content?: string | null; calls?: Array<{ name: string; args: string }>; tokens?: number };
 
@@ -99,5 +100,59 @@ describe('runToolLoop', () => {
     expect(result.calls[0]!.result).toEqual({ echoed: 'Jane Doe' });
     const toolMsg = (sent[1] as { messages: Array<{ role: string; content: string }> }).messages.at(-1)!;
     expect(toolMsg.content).toBe('{"echoed":"[PERSON_1]"}');
+  });
+
+  describe('deadline and rate limits (K4)', () => {
+    afterEach(() => vi.useRealTimers());
+    const rateLimited = (seconds: number) => Object.assign(new Error('Rate limit reached'), { status: 429, headers: { 'retry-after': String(seconds) } });
+
+    it('starts no model call too close to the deadline and keeps what it has', async () => {
+      const { client, create } = scriptedClient([{ content: 'checking', calls: [{ name: 'echo', args: '{"text":"a"}' }] }, { content: 'never sent' }]);
+      let now = 1_000_000;
+      vi.spyOn(Date, 'now').mockImplementation(() => now);
+      const echoSlow: LoopTool = { ...echo, execute: async (args) => { now += 50_000; return echo.execute(args); } };
+      const result = await runToolLoop({ client, model: 'm', messages: [], tools: [echoSlow], deadline: 1_000_000 + 52_000 });
+      expect(create).toHaveBeenCalledTimes(1);
+      expect(result.stopReason).toBe('deadline');
+      expect(result.calls).toHaveLength(1);
+      expect(result.message).toBe('checking');
+      vi.restoreAllMocks();
+    });
+
+    it('limits each model call to the time left and turns off the SDK retries', async () => {
+      const { client, create } = scriptedClient([{ content: 'done' }]);
+      await runToolLoop({ client, model: 'm', messages: [], tools: [echo], deadline: Date.now() + 30_000 });
+      const options = create.mock.calls[0]![1 as never] as { timeout: number; maxRetries: number };
+      expect(options.maxRetries).toBe(0);
+      expect(options.timeout).toBeGreaterThan(MIN_STEP_MS);
+      expect(options.timeout).toBeLessThanOrEqual(30_000);
+    });
+
+    it('waits once for a short rate limit, then carries on', async () => {
+      vi.useFakeTimers();
+      const { client, create } = scriptedClient([{ content: 'done' }]);
+      create.mockRejectedValueOnce(rateLimited(3));
+      const run = runToolLoop({ client, model: 'm', messages: [], tools: [echo], deadline: Date.now() + 50_000 });
+      await vi.advanceTimersByTimeAsync(3_000);
+      const result = await run;
+      expect(result).toMatchObject({ message: 'done', stopReason: 'done' });
+      expect(create).toHaveBeenCalledTimes(2);
+    });
+
+    it('does not wait when the wait would run past the deadline', async () => {
+      const { client, create } = scriptedClient([{ content: 'done' }]);
+      create.mockRejectedValueOnce(rateLimited(15));
+      await expect(runToolLoop({ client, model: 'm', messages: [], tools: [echo], deadline: Date.now() + 18_000 })).rejects.toBeInstanceOf(AIRateLimitError);
+      expect(create).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not wait out a long rate limit', async () => {
+      const { client } = scriptedClient([{ content: 'done' }]);
+      const create = client.chat.completions.create as unknown as ReturnType<typeof vi.fn>;
+      create.mockRejectedValueOnce(rateLimited(60));
+      const err = await runToolLoop({ client, model: 'm', messages: [], tools: [echo], deadline: Date.now() + 50_000 }).catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(AIRateLimitError);
+      expect((err as AIRateLimitError).retryAfterMs).toBe(60_000);
+    });
   });
 });

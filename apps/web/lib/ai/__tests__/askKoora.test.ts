@@ -117,8 +117,8 @@ describe('Ask Koora (K5)', () => {
     expect(create.mock.calls.length).toBeLessThanOrEqual(4);
   });
 
-  it('passes a rate limit up to the caller', async () => {
-    create.mockRejectedValueOnce(Object.assign(new Error('Rate limit reached'), { status: 429, headers: { 'retry-after': '12' } }));
+  it('passes a long rate limit up to the caller', async () => {
+    create.mockRejectedValueOnce(Object.assign(new Error('Rate limit reached'), { status: 429, headers: { 'retry-after': '45' } }));
     await expect(ask()).rejects.toBeInstanceOf(AIRateLimitError);
   });
 
@@ -126,5 +126,7 @@ describe('Ask Koora (K5)', () => {
     expect(busyMessage(new AIRateLimitError('busy', 'groq', 12_000))).toBe("Koora's AI is busy. Try again in 12 seconds.");
     expect(busyMessage(new AIRateLimitError('busy', 'groq', 400))).toBe("Koora's AI is busy. Try again in 1 second.");
     expect(busyMessage(new AIRateLimitError('busy', 'groq'))).toBe("Koora's AI is busy. Try again in 60 seconds.");
+    expect(busyMessage(new AIRateLimitError('busy', 'groq', 300_000))).toBe("Koora's AI is busy. Try again in 5 minutes.");
+    expect(busyMessage(new AIRateLimitError('busy', 'groq', 5 * 3_600_000))).toBe("Koora's AI has used up today's allowance. Try again in about 5 hours.");
   });
 });

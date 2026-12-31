@@ -16,13 +16,15 @@ import {
   type VersionView,
   VersionError,
 } from '@koora/agent';
-import { getAIClient, parseAIError, AIRateLimitError } from '@platform/ai';
+import { getAIClient, parseAIError, AIRateLimitError, busyMessage } from '@platform/ai';
 import { layoutConfigSchema, parseBody, widgetInstanceSchema } from '@/lib/validation';
 import { requireEditor, versionErrorResponse } from '@/lib/agent/session';
 import { audit } from '@/lib/audit';
 
-// The tool loop makes up to 12 model calls.
+// The tool loop makes up to 12 model calls, and stops itself RUN_DEADLINE_MS
+// after the request starts so the answer arrives before this limit (K4).
 export const maxDuration = 60;
+const RUN_DEADLINE_MS = 50_000;
 
 const agentRequestSchema = z.object({
   prompt: z.string().trim().min(1, 'prompt is required.').max(2000),
@@ -66,6 +68,7 @@ export interface PublicResult {
 }
 
 export async function POST(request: NextRequest) {
+  const deadline = Date.now() + RUN_DEADLINE_MS;
   const user = await requireEditor();
   if (user instanceof NextResponse) return user;
   const organisationId = user.organisationId;
@@ -132,6 +135,7 @@ export async function POST(request: NextRequest) {
           provider: provider.name,
           redactor,
           onToolCall: (call) => send({ type: 'step', tool: call.name, ok: !call.error }),
+          deadline,
         });
         const version = await proposeVersion({
           organisationId,
@@ -187,7 +191,7 @@ export async function POST(request: NextRequest) {
           type: 'error',
           message:
             aiError instanceof AIRateLimitError
-              ? 'AI is busy, try again in a moment.'
+              ? busyMessage(aiError)
               : aiError.statusCode === 413
                 ? 'This request is larger than Koora’s AI plan allows. Trying again will not help; please contact support.'
               : 'The agent could not finish. Try again.',

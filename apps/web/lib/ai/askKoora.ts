@@ -7,12 +7,14 @@ import type OpenAI from 'openai';
 import type { ChatCompletionMessageParam } from 'openai/resources/chat/completions';
 import { buildTools } from '@koora/agent';
 import { getMetricFields, type MetricFieldRegistry } from '@koora/analytics';
-import { AIRateLimitError, runToolLoop, type ProviderName, type Redactor, type ToolCallRecord } from '@platform/ai';
+import { runToolLoop, type ProviderName, type Redactor, type ToolCallRecord } from '@platform/ai';
 import type { FilterValues } from '@/lib/widgets/query';
 
 export const ASK_TOOLS = ['run_metric', 'find_values'] as const;
 export const ASK_MAX_STEPS = 4;
 export const ASK_MAX_TOKENS_PER_STEP = 600;
+/** Ask answers within this, well inside the route's time limit. */
+export const ASK_DEADLINE_MS = 45_000;
 export const ASK_NO_ANSWER = "Koora couldn't answer that. Try asking another way.";
 
 /** One line per field the AI may use; custom fields by name only, never their values. */
@@ -79,11 +81,8 @@ export function askTools(organisationId: string) {
   }).filter((t) => wanted.includes(t.name));
 }
 
-/** "Try again in 12 seconds", from the provider's retry-after; never an empty reply. */
-export function busyMessage(err: AIRateLimitError): string {
-  const seconds = err.retryAfterMs ? Math.max(1, Math.ceil(err.retryAfterMs / 1000)) : 60;
-  return `Koora's AI is busy. Try again in ${seconds} second${seconds === 1 ? '' : 's'}.`;
-}
+/** Shared with the agent and Build a metric; kept here for existing callers. */
+export { busyMessage } from '@platform/ai';
 
 export interface AskParams {
   organisationId: string;
@@ -126,6 +125,7 @@ export async function askKoora(params: AskParams): Promise<AskResult> {
     transformResult: (json) => redactor.redact(json),
     onToolCall: params.onToolCall,
     source: 'ask',
+    deadline: Date.now() + ASK_DEADLINE_MS,
   });
 
   const message = redactor.restore(result.message).trim();

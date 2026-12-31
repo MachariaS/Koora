@@ -14,6 +14,7 @@ export {
   AIContextLengthError,
   AIAuthError,
   parseAIError,
+  busyMessage,
 } from './errors';
 export { withRetry } from './utils/retry';
 export type { RetryOptions } from './utils/retry';

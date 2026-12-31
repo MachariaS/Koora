@@ -5,6 +5,7 @@ export * from './chartInsights';
 export * from './layout';
 export * from './tools';
 export * from './agent';
+export * from './toolChoice';
 export { createOrgRedactor } from './redactor';
 export { toJsonSchema } from './jsonSchema';
 export * from './versions';
