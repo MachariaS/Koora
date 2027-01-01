@@ -42,6 +42,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Open roles show how many positions they hire for, on the dashboard and in reports.
 
 ### Fixed
+- Koora on a phone is finished (F2): dashboards are for viewing only below 640 px, the imports page and
+  long emails in Settings no longer scroll the page sideways, and the chosen settings tab is always in
+  view. Cards' positions are saved only while someone is editing, so a phone can never change them.
 - Numbers in pale heatmap and retention cells are readable, and right-clicking a treemap box opens the
   Explain menu.
 - Koora works on a phone (K11). Below 900 px the header has a menu button that holds the pages, the

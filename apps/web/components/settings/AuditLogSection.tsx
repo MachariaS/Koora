@@ -151,7 +151,7 @@ export function AuditLogSection() {
           {entries.map((e) => {
             const details = detailText(e.details);
             return (
-              <li key={e.id} className="flex gap-4 px-4 py-3 text-sm">
+              <li key={e.id} className="flex flex-col gap-1 px-4 py-3 text-sm sm:flex-row sm:gap-4">
                 <time
                   dateTime={e.at}
                   className="w-36 shrink-0 text-xs text-neutral-500"
@@ -160,7 +160,7 @@ export function AuditLogSection() {
                   {dates.dateTime(e.at, 'medium')}
                 </time>
                 <div className="min-w-0 space-y-0.5">
-                  <p className="text-neutral-100">
+                  <p className="text-neutral-100 [overflow-wrap:anywhere]">
                     <span className={e.actorType === 'AGENT' ? 'text-teal-300' : e.actorType === 'SUPPORT' ? 'font-medium text-amber-300' : 'font-medium'}>{e.actor}</span>{' '}
                     <span className="text-neutral-400">·</span> {e.label}
                     {e.target?.label && <span className="text-neutral-300">: {e.target.label}</span>}

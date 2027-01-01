@@ -1,6 +1,6 @@
 'use client';
 
-import { Suspense, useCallback, useEffect, useState } from 'react';
+import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { AUTONOMY_INFO, AUTONOMY_LEVELS, autonomyRank, type AutonomyLevel } from '@koora/agent/autonomy';
@@ -110,6 +110,13 @@ function SettingsTabs() {
     void load();
   }, [load]);
 
+  // On a phone the tab bar scrolls, so the chosen tab is brought into view.
+  const tabsRef = useRef<HTMLElement>(null);
+  const loaded = autonomy !== null;
+  useEffect(() => {
+    tabsRef.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest', inline: 'center' });
+  }, [searchParams, loaded]);
+
   async function saveAutonomy(update: Partial<Pick<AutonomyState, 'userLevel' | 'orgDefault' | 'orgMax'>>) {
     setSaving(true);
     setError(null);
@@ -155,7 +162,7 @@ function SettingsTabs() {
         <p className="mt-1 text-sm text-neutral-400">Your organisation, its people and what the agent may do.</p>
       </div>
 
-      <nav aria-label="Settings sections" className="-mx-1 flex gap-1 overflow-x-auto border-b border-neutral-800 pb-px">
+      <nav ref={tabsRef} aria-label="Settings sections" className="-mx-1 flex gap-1 overflow-x-auto border-b border-neutral-800 pb-px">
         {visible.map((t) => (
           <button
             key={t.key}

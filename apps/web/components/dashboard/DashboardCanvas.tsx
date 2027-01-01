@@ -72,6 +72,19 @@ export function stackedLayout(widgets: WidgetInstance[]): Layout {
   return items;
 }
 
+/**
+ * The widgets to save after the grid reports its positions. Only a person
+ * editing moves cards: on a phone, in a preview or while viewing, what the grid
+ * reports is how it drew them, so the saved layout stays the very same (F2).
+ */
+export function afterLayoutChange(widgets: WidgetInstance[], layout: Layout, editing: boolean): WidgetInstance[] {
+  if (!editing) return widgets;
+  return widgets.map((w) => {
+    const item = layout.find((l) => l.i === w.id);
+    return item ? { ...w, x: item.x, y: item.y, w: item.w, h: item.h } : w;
+  });
+}
+
 export function DashboardCanvas({
   widgets: savedWidgets,
   onWidgetsChange,
@@ -85,19 +98,28 @@ export function DashboardCanvas({
   readOnly = false,
   onAskAbout,
 }: Props) {
-  const [editModeState, setEditMode] = useState(false);
-  const previewing = Boolean(preview);
-  const editMode = editModeState && !previewing && !readOnly;
   const widgets = preview?.widgets ?? savedWidgets;
   const [pickerOpen, setPickerOpen] = useState(false);
   const [configTarget, setConfigTarget] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveMsg, setSaveMsg] = useState<string | null>(null);
+  const [editModeState, setEditMode] = useState(false);
 
   // ── Container width ──────────────────────────────────────────────────────────
 
   const containerRef = useRef<HTMLDivElement>(null);
   const [containerWidth, setContainerWidth] = useState(1200);
+
+  // On a phone the cards stack (K11) and the dashboard is for viewing only (F2).
+  // The stacked layout is only drawn: the saved desktop layout is never changed by it.
+  const narrow = containerWidth < NARROW_WIDTH;
+  const previewing = Boolean(preview);
+  const canEdit = !previewing && !readOnly && !narrow;
+  const editMode = editModeState && canEdit;
+  // Made narrow while editing, it goes back to viewing and stays there when widened again.
+  useEffect(() => {
+    if (narrow) setEditMode(false);
+  }, [narrow]);
 
   useEffect(() => {
     const el = containerRef.current;
@@ -112,9 +134,6 @@ export function DashboardCanvas({
 
   // ── Layout items for react-grid-layout v2 ───────────────────────────────────
 
-  // On a phone the cards stack (K11). The stacked layout is only drawn: the
-  // saved desktop layout is never changed by it.
-  const narrow = containerWidth < NARROW_WIDTH;
   const layoutItems: Layout = narrow ? stackedLayout(widgets) : widgets.map((w) => {
     const def = WIDGET_REGISTRY[w.widgetType];
     return {
@@ -132,15 +151,10 @@ export function DashboardCanvas({
 
   const handleLayoutChange = useCallback(
     (newLayout: Layout) => {
-      if (previewing || narrow) return;
-      const updated = widgets.map((w) => {
-        const item = newLayout.find((l) => l.i === w.id);
-        if (!item) return w;
-        return { ...w, x: item.x, y: item.y, w: item.w, h: item.h };
-      });
-      onWidgetsChange(updated);
+      const updated = afterLayoutChange(widgets, newLayout, editMode);
+      if (updated !== widgets) onWidgetsChange(updated);
     },
-    [widgets, onWidgetsChange, previewing, narrow],
+    [widgets, onWidgetsChange, editMode],
   );
 
   const handleAddWidget = useCallback(
@@ -276,7 +290,7 @@ export function DashboardCanvas({
               </button>
             </>
           )}
-          {!previewing && !readOnly && <button
+          {canEdit && <button
             onClick={() => { setEditMode((e) => !e); if (pickerOpen) setPickerOpen(false); }}
             aria-pressed={editMode}
             className={[
@@ -296,7 +310,7 @@ export function DashboardCanvas({
         </div>
       </div>
 
-      {pickerOpen && (
+      {pickerOpen && editMode && (
         <WidgetPicker
           onAdd={handleAddWidget}
           onClose={() => setPickerOpen(false)}
@@ -321,7 +335,9 @@ export function DashboardCanvas({
       {widgets.length === 0 ? (
         <div className="flex h-64 flex-col items-center justify-center gap-3 rounded-2xl border border-dashed border-neutral-800 text-center">
           <p className="text-sm text-neutral-500">No widgets yet.</p>
-          {readOnly ? null : editMode ? (
+          {narrow && !readOnly ? (
+            <p className="text-xs text-neutral-500">Open this dashboard on a larger screen to add some.</p>
+          ) : readOnly ? null : editMode ? (
             <button
               onClick={() => setPickerOpen(true)}
               className="rounded-full bg-teal-600 px-5 py-2 text-sm font-semibold text-white hover:bg-teal-500"
@@ -340,8 +356,8 @@ export function DashboardCanvas({
             width={containerWidth}
             layout={layoutItems}
             gridConfig={{ cols: 12, rowHeight: 80, margin: [16, 16], containerPadding: [0, 0], maxRows: Infinity }}
-            dragConfig={{ enabled: editMode && !narrow, handle: '.widget-drag-handle' }}
-            resizeConfig={{ enabled: editMode && !narrow, handles: ['se'] }}
+            dragConfig={{ enabled: editMode, handle: '.widget-drag-handle' }}
+            resizeConfig={{ enabled: editMode, handles: ['se'] }}
             onLayoutChange={handleLayoutChange}
           >
             {widgets.map((widget) => {

@@ -164,7 +164,7 @@ export function SupportAccessSection() {
       )}
 
       {state.active ? (
-        <div className="space-y-2 rounded-lg border border-teal-900 bg-teal-950/30 p-4 text-sm">
+        <div className="space-y-2 rounded-lg border border-teal-900 bg-teal-950/30 p-4 text-sm [overflow-wrap:anywhere]">
           <p className="text-teal-100">
             Koora Support has <strong>{SCOPES[state.active.scope].label}</strong> access until{' '}
             {when(state.active.expiresAt)}.

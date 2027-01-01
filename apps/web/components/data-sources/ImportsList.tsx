@@ -27,7 +27,7 @@ export function ImportsList({ imports, datePrefs = DEFAULT_DATE_PREFS }: { impor
     );
   }
   return (
-    <div className="overflow-x-auto rounded-xl border border-neutral-800 bg-neutral-900/60">
+    <div className="relative overflow-x-auto rounded-xl border border-neutral-800 bg-neutral-900/60">
       <table className="min-w-full text-left text-sm">
         <thead className="border-b border-neutral-800 text-xs text-neutral-400">
           <tr>
@@ -43,7 +43,7 @@ export function ImportsList({ imports, datePrefs = DEFAULT_DATE_PREFS }: { impor
         <tbody className="divide-y divide-neutral-800">
           {imports.map((run) => (
             <tr key={run.id}>
-              <td className="max-w-xs px-4 py-3">
+              <td className="max-w-[10rem] px-4 py-3 sm:max-w-xs">
                 <p className="truncate font-medium text-neutral-100" title={run.name}>
                   {run.name}
                 </p>
