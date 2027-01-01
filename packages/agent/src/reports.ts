@@ -4,9 +4,9 @@
 
 import { memberOfOrganisation, prisma } from '@koora/db';
 import { Prisma, type ReportRun, type ReportRunStatus, type ReportSchedule } from '@prisma/client';
-import { REPORTS, buildReport, isReportKey, latestCompletePeriod, parseReportPeriod, type ReportCadence, type ReportData, type ReportKey, type ReportPeriod } from '@koora/analytics';
+import { REPORTS, buildReport, hasReportData, isReportKey, latestCompletePeriod, parseReportPeriod, weekdayOf, type ReportCadence, type ReportData, type ReportKey, type ReportPeriod } from '@koora/analytics';
 import { VersionError } from './versions';
-import { REPORT_SECTIONS, draftCommentary, ruleCommentary, type ReportCommentary, type ReportSection } from './reportCommentary';
+import { REPORT_SECTIONS, draftCommentary, ruleCommentary, sectionsOf, type ReportCommentary, type ReportSection } from './reportCommentary';
 
 export const REPORT_MAX_RECIPIENTS = 20;
 
@@ -16,8 +16,14 @@ export interface ReportRecipient {
   kind: 'member' | 'external';
 }
 
-/** Frozen figures, and when they were worked out. */
-export type FrozenReport = ReportData & { builtAt: Date };
+/** The agency that manages an organisation (F4.2). Its name and logo go at the top of the organisation's reports. */
+export interface ReportAgency {
+  name: string;
+  logoUrl: string | null;
+}
+
+/** Frozen figures, when they were worked out, and who prepared them. `agency` is missing in reports from before F7. */
+export type FrozenReport = ReportData & { builtAt: Date; agency?: ReportAgency | null };
 
 export interface ReportRunView {
   id: string;
@@ -73,9 +79,19 @@ function instantAt(timezone: string, year: number, month: number, day: number, h
   return new Date(guess);
 }
 
-/** The first run strictly after `from`: `day` days into a month or quarter, at `hour` in the time zone. Pure. */
+/**
+ * The first run strictly after `from`, at `hour` in the time zone: `day` days
+ * into a month or quarter, or on that day of the week (1 = Monday). Pure.
+ */
 export function nextReportTime(cadence: ReportCadence, schedule: { day: number; hour: number; timezone: string }, from: Date): Date {
   const local = wallClock(schedule.timezone, from);
+  if (cadence === 'week') {
+    const first = local.getDate() + ((schedule.day - weekdayOf(local) + 7) % 7);
+    for (let i = 0; ; i++) {
+      const at = instantAt(schedule.timezone, local.getFullYear(), local.getMonth(), first + i * 7, schedule.hour);
+      if (at > from) return at;
+    }
+  }
   const step = cadence === 'month' ? 1 : 3;
   const start = Math.floor(local.getMonth() / step) * step;
   for (let i = 0; ; i++) {
@@ -129,12 +145,13 @@ export interface ReportScheduleView extends ReportScheduleInput {
   members: Array<{ email: string; name: string | null }>;
 }
 
-async function scheduleView(organisationId: string, row: ReportSchedule | null): Promise<ReportScheduleView> {
+async function scheduleView(organisationId: string, reportKey: ReportKey, row: ReportSchedule | null): Promise<ReportScheduleView> {
   const members = await memberEmails(organisationId);
-  const organisation = row ? null : await prisma.organisation.findUnique({ where: { id: organisationId }, select: { timezone: true } });
+  const organisation = row ? null : await prisma.organisation.findUnique({ where: { id: organisationId }, select: { timezone: true, weekStart: true } });
   return {
     enabled: row?.enabled ?? false,
-    day: row?.day ?? 3,
+    // A weekly report goes out the morning after its week has ended.
+    day: row?.day ?? (REPORTS[reportKey].cadence === 'week' ? (organisation?.weekStart ?? 1) : 3),
     hour: row?.hour ?? 8,
     timezone: row?.timezone ?? organisation?.timezone ?? 'UTC',
     recipients: row ? readRecipients(row.recipients).map((r) => r.email) : [],
@@ -146,12 +163,14 @@ async function scheduleView(organisationId: string, row: ReportSchedule | null):
 }
 
 export async function getReportSchedule(organisationId: string, reportKey: ReportKey): Promise<ReportScheduleView> {
-  return scheduleView(organisationId, await prisma.reportSchedule.findUnique({ where: { organisationId_reportKey: { organisationId, reportKey } } }));
+  return scheduleView(organisationId, reportKey, await prisma.reportSchedule.findUnique({ where: { organisationId_reportKey: { organisationId, reportKey } } }));
 }
 
 export async function saveReportSchedule(organisationId: string, userId: string, reportKey: ReportKey, input: ReportScheduleInput, now = new Date()): Promise<ReportScheduleView> {
   const recipients = await toRecipients(organisationId, input.recipients);
   if (input.enabled && recipients.length === 0) throw new VersionError('Choose at least one recipient.');
+  const { cadence } = REPORTS[reportKey];
+  if (cadence === 'week' && input.day > 7) throw new VersionError('Choose a day of the week.');
   const timezone = checkTimezone(input.timezone);
   const data = {
     enabled: input.enabled,
@@ -160,7 +179,7 @@ export async function saveReportSchedule(organisationId: string, userId: string,
     timezone,
     recipients: recipients as unknown as Prisma.InputJsonValue,
     needsApproval: input.needsApproval,
-    nextRunAt: input.enabled ? nextReportTime(REPORTS[reportKey].cadence, { ...input, timezone }, now) : null,
+    nextRunAt: input.enabled ? nextReportTime(cadence, { ...input, timezone }, now) : null,
     updatedByUserId: userId,
   };
   const row = await prisma.reportSchedule.upsert({
@@ -168,12 +187,12 @@ export async function saveReportSchedule(organisationId: string, userId: string,
     create: { organisationId, reportKey, ...data },
     update: data,
   });
-  return scheduleView(organisationId, row);
+  return scheduleView(organisationId, reportKey, row);
 }
 
 /** The period a schedule reports on when it runs at `now`, by its own time zone's calendar. */
-export function scheduledPeriod(reportKey: ReportKey, timezone: string, now: Date): ReportPeriod {
-  return latestCompletePeriod(REPORTS[reportKey].cadence, wallClock(timezone, now));
+export function scheduledPeriod(reportKey: ReportKey, timezone: string, now: Date, weekStart?: number): ReportPeriod {
+  return latestCompletePeriod(REPORTS[reportKey].cadence, wallClock(timezone, now), weekStart);
 }
 
 // ── Runs ────────────────────────────────────────────────────────────────────
@@ -186,7 +205,10 @@ export function thawReport(value: Prisma.JsonValue): FrozenReport {
     asOf: new Date(data.asOf),
     builtAt: new Date(data.builtAt),
     period: { ...data.period, from: new Date(data.period.from), to: new Date(data.period.to) },
-  };
+    ...(data.key === 'weekly-hiring'
+      ? { hiring: { ...data.hiring, countedAt: new Date(data.hiring.countedAt), comparedAt: data.hiring.comparedAt && new Date(data.hiring.comparedAt) } }
+      : {}),
+  } as FrozenReport;
 }
 
 function toRunView(row: Omit<ReportRun, 'data'>): ReportRunView {
@@ -235,26 +257,55 @@ export async function getReportRun(organisationId: string, id: string): Promise<
   return row && isReportKey(row.reportKey) ? { run: toRunView(row), report: thawReport(row.data) } : null;
 }
 
-async function freeze(organisationId: string, reportKey: ReportKey, period: ReportPeriod, now: Date, ai: boolean) {
-  if ((await prisma.employee.count({ where: { organisationId } })) === 0) {
-    throw new VersionError('There is no employee data yet, so there is nothing to report.');
+/**
+ * The organisation a prepared report belongs to, when it is another one this
+ * person may read it in. Someone at an agency gets emails about several
+ * clients, and a link opens while they are working in any of them.
+ */
+export async function findReportElsewhere(userId: string, id: string): Promise<{ organisationId: string; name: string } | null> {
+  const row = await prisma.reportRun.findFirst({
+    where: {
+      id,
+      OR: [
+        { status: 'SENT', organisation: { memberships: { some: { userId } } } },
+        { organisation: { memberships: { some: { userId, role: { in: ['OWNER', 'ADMIN'] } } } } },
+      ],
+    },
+    select: { organisation: { select: { id: true, name: true } } },
+  });
+  return row ? { organisationId: row.organisation.id, name: row.organisation.name } : null;
+}
+
+/** Works a report out and freezes it. `now` is the clock where it is read, and `at` the moment itself. */
+async function freeze(organisationId: string, reportKey: ReportKey, period: ReportPeriod, now: Date, at: Date, ai: boolean) {
+  if (!(await hasReportData(organisationId, reportKey))) {
+    throw new VersionError(`There ${reportKey === 'weekly-hiring' ? 'are no jobs' : 'is no employee data'} yet, so there is nothing to report.`);
   }
-  const report = await buildReport(organisationId, reportKey, period, now);
+  const report = await buildReport(organisationId, reportKey, period, now, at);
   const commentary = ai ? await draftCommentary(organisationId, report) : ruleCommentary(report);
+  const { managedBy } = await prisma.organisation.findUniqueOrThrow({ where: { id: organisationId }, select: { managedBy: { select: { name: true, brandLogoUrl: true } } } });
+  const agency: ReportAgency | null = managedBy && { name: managedBy.name, logoUrl: managedBy.brandLogoUrl };
   return {
-    data: JSON.parse(JSON.stringify({ ...report, builtAt: new Date() })) as Prisma.InputJsonValue,
+    data: JSON.parse(JSON.stringify({ ...report, builtAt: new Date(), agency })) as Prisma.InputJsonValue,
     commentary: commentary as unknown as Prisma.InputJsonValue,
   };
 }
 
+/** What the clock shows where the organisation is. */
+async function organisationClock(organisationId: string, at: Date): Promise<Date> {
+  const { timezone } = await prisma.organisation.findUniqueOrThrow({ where: { id: organisationId }, select: { timezone: true } });
+  return wallClock(timezone, at);
+}
+
 /** Prepares a draft by hand, addressed to the schedule's recipients if there are any. */
-export async function createReportDraft(organisationId: string, reportKey: ReportKey, periodKey: string, now = new Date()): Promise<ReportRunView> {
+export async function createReportDraft(organisationId: string, reportKey: ReportKey, periodKey: string, at = new Date()): Promise<ReportRunView> {
+  const now = await organisationClock(organisationId, at);
   const period = parseReportPeriod(REPORTS[reportKey].cadence, periodKey, now);
   if (!period) throw new VersionError('Choose a period that has started.');
   const waiting = await prisma.reportRun.findFirst({ where: { organisationId, reportKey, periodKey: period.key, status: { not: 'SENT' } }, select: { id: true } });
   if (waiting) throw new VersionError(`${REPORTS[reportKey].title} for ${period.label} is already waiting. Open it from Reports.`, 409);
   const schedule = await prisma.reportSchedule.findUnique({ where: { organisationId_reportKey: { organisationId, reportKey } }, select: { recipients: true } });
-  const frozen = await freeze(organisationId, reportKey, period, now, true);
+  const frozen = await freeze(organisationId, reportKey, period, now, at, true);
   return toRunView(
     await prisma.reportRun.create({
       data: { organisationId, reportKey, periodKey: period.key, ...frozen, recipients: (schedule?.recipients ?? []) as Prisma.InputJsonValue },
@@ -271,10 +322,11 @@ export async function createReportDraft(organisationId: string, reportKey: Repor
 export async function createScheduledRun(schedule: ReportSchedule, now = new Date()): Promise<{ run: ReportRunView; created: boolean }> {
   const { organisationId, needsApproval } = schedule;
   const reportKey = schedule.reportKey as ReportKey;
-  const period = scheduledPeriod(reportKey, schedule.timezone, now);
+  const { weekStart } = await prisma.organisation.findUniqueOrThrow({ where: { id: organisationId }, select: { weekStart: true } });
+  const period = scheduledPeriod(reportKey, schedule.timezone, now, weekStart);
   const existing = await prisma.reportRun.findFirst({ where: { organisationId, reportKey, periodKey: period.key }, orderBy: { createdAt: 'desc' } });
   if (existing) return { run: toRunView(existing), created: false };
-  const frozen = await freeze(organisationId, reportKey, period, wallClock(schedule.timezone, now), needsApproval);
+  const frozen = await freeze(organisationId, reportKey, period, wallClock(schedule.timezone, now), now, needsApproval);
   const row = await prisma.reportRun.create({
     data: {
       organisationId,
@@ -313,8 +365,10 @@ export interface ReportDraftPatch {
 export async function updateReportDraft(organisationId: string, id: string, revision: number, patch: ReportDraftPatch): Promise<ReportRunView> {
   const current = await getReportRun(organisationId, id);
   if (!current) throw new VersionError('That report no longer exists.', 404);
-  const { commentary } = current.run;
-  const next: ReportCommentary = { ...commentary, summary: patch.summary ?? commentary.summary, notes: { ...commentary.notes, ...patch.notes } };
+  const { commentary, reportKey } = current.run;
+  const notes = { ...commentary.notes };
+  for (const section of sectionsOf(reportKey)) if (patch.notes?.[section] !== undefined) notes[section] = patch.notes[section];
+  const next: ReportCommentary = { ...commentary, summary: patch.summary ?? commentary.summary, notes };
   return changeDraft(organisationId, id, revision, {
     commentary: next as unknown as Prisma.InputJsonValue,
     ...(patch.hiddenSections ? { hiddenSections: [...new Set(patch.hiddenSections)] } : {}),
@@ -323,11 +377,11 @@ export async function updateReportDraft(organisationId: string, id: string, revi
 }
 
 /** Works the draft's figures out again from today's data, and writes new commentary to match. */
-export async function refreshReportDraft(organisationId: string, id: string, revision: number, now = new Date()): Promise<ReportRunView> {
+export async function refreshReportDraft(organisationId: string, id: string, revision: number, at = new Date()): Promise<ReportRunView> {
   const current = await getReportRun(organisationId, id);
   if (!current) throw new VersionError('That report no longer exists.', 404);
   if (current.run.status !== 'DRAFT' || current.run.revision !== revision) return changeDraft(organisationId, id, revision, {});
-  const { data, commentary } = await freeze(organisationId, current.run.reportKey, current.report.period, now, true);
+  const { data, commentary } = await freeze(organisationId, current.run.reportKey, current.report.period, await organisationClock(organisationId, at), at, true);
   return changeDraft(organisationId, id, revision, { data, commentary });
 }
 

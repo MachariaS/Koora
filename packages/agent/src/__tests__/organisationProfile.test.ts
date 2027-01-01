@@ -137,7 +137,10 @@ describe.skipIf(!hasTestDatabase)('organisation profile (O1, O2)', () => {
     expect(cleared.after.contacts).toMatchObject({ primary: { name: 'A' }, billing: null });
 
     const prefs = profileUpdateSchema.parse({ section: 'preferences', data: { timezone: 'Africa/Kampala', currency: 'UGX', fiscalYearStart: 1, dateFormat: 'YMD' } });
-    expect((await updateOrganisationProfile(owner, prefs)).after).toMatchObject({ currency: 'UGX', dateFormat: 'YMD' });
+    expect((await updateOrganisationProfile(owner, prefs)).after).toMatchObject({ currency: 'UGX', dateFormat: 'YMD', weekStart: 1 });
+    // One preference can change on its own.
+    const sunday = await updateOrganisationProfile(owner, profileUpdateSchema.parse({ section: 'preferences', data: { weekStart: 7 } }));
+    expect([sunday.changed, sunday.after.weekStart, sunday.after.currency]).toEqual([['weekStart'], 7, 'UGX']);
 
     const member = await createTestUser(prisma, { organisationId: org.id, role: 'MEMBER' });
     users.push(member.id);

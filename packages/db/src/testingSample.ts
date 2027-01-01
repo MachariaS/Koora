@@ -1,11 +1,13 @@
-// The people tabs of the sample workbook, for the tests of performance, pay and
-// leave (F5). The company is made up, and names, emails and the columns no test
-// reads are left out.
+// The sample workbook: its people tabs, for the tests of performance, pay and
+// leave (F5), and its hiring tabs, for the hiring cards and reports (K3, F7).
+// The company is made up, and names, emails and the columns no test reads are
+// left out.
 //
 // Not exported from the package index: import it as '@koora/db/src/testingSample'
 // from test files only.
 
 import type { PrismaClient } from '@prisma/client';
+import { importHiringRows, suggestHiringColumns, type HiringKind } from './hiring';
 
 const table = (text: string) => text.trim().split(/;\s*/).map((row) => row.split(','));
 const employeeId = (n: string) => `EMP-${n.padStart(4, '0')}`;
@@ -247,4 +249,112 @@ export async function seedPeopleSample(prisma: PrismaClient, organisationId: str
     });
     if (links) await prisma.datasetLink.create({ data: { organisationId, fromField: `${key}.attr.employee_id`, toField: 'employee.externalId' } });
   }
+}
+
+// ── Hiring ───────────────────────────────────────────────────────────────────
+// IDs, job titles, dates, stages and statuses only.
+
+export const SAMPLE_JOBS: string[][] = [
+  ['Job ID', 'Job Title', 'Department', 'Headcount', 'Status', 'Opened Date', 'Closed Date'],
+  ['JOB-001', 'Engineering Manager', 'Engineering', '1', 'Filled', '2024-10-10', '2024-12-19'],
+  ['JOB-002', 'Product Designer', 'Product', '1', 'Filled', '2024-12-18', '2025-02-24'],
+  ['JOB-003', 'Operations Analyst', 'Operations', '1', 'Filled', '2025-03-22', '2025-05-02'],
+  ['JOB-004', 'Customer Success Manager', 'Customer Success', '1', 'Filled', '2025-06-02', '2025-07-09'],
+  ['JOB-005', 'Office Administrator', 'Operations', '1', 'Filled', '2025-05-20', '2025-07-07'],
+  ['JOB-006', 'Financial Analyst', 'Finance', '1', 'Filled', '2025-06-16', '2025-08-08'],
+  ['JOB-007', 'Account Executive', 'Sales', '1', 'Filled', '2025-11-17', '2026-01-12'],
+  ['JOB-008', 'Marketing Specialist', 'Marketing', '1', 'Filled', '2026-01-09', '2026-03-19'],
+  ['JOB-009', 'People Operations Specialist', 'People', '1', 'Filled', '2026-02-15', '2026-04-01'],
+  ['JOB-010', 'Software Engineer', 'Engineering', '1', 'Filled', '2026-04-27', '2026-06-02'],
+  ['JOB-011', 'Engineering Manager', 'Engineering', '1', 'Filled', '2026-04-02', '2026-05-13'],
+  ['JOB-012', 'Finance Manager', 'Finance', '1', 'Filled', '2026-05-04', '2026-06-27'],
+  ['JOB-013', 'Support Specialist', 'Customer Success', '1', 'Filled', '2026-05-21', '2026-07-13'],
+  ['JOB-014', 'Engineering Manager', 'Engineering', '1', 'Filled', '2026-06-20', '2026-08-01'],
+  ['JOB-015', 'Customer Success Specialist', 'Customer Success', '3', 'Open', '2026-10-05', ''],
+  ['JOB-016', 'Backend Engineer', 'Engineering', '1', 'Open', '2026-09-14', ''],
+  ['JOB-017', 'Data Analyst', 'Finance', '1', 'Open', '2026-11-02', ''],
+  ['JOB-018', 'Sales Development Rep', 'Sales', '2', 'Open', '2026-11-16', ''],
+  ['JOB-019', 'Product Designer', 'Product', '1', 'Open', '2026-10-20', ''],
+  ['JOB-020', 'Marketing Intern', 'Marketing', '1', 'Open', '2026-12-01', ''],
+  ['JOB-021', 'Finance Manager', 'Finance', '1', 'On hold', '2026-08-10', ''],
+  ['JOB-022', 'QA Engineer', 'Engineering', '1', 'Cancelled', '2026-06-01', '2026-07-20'],
+];
+
+export const SAMPLE_OFFERS: string[][] = [
+  ['Offer ID', 'Application ID', 'Job ID', 'Candidate ID', 'Sent Date', 'Status', 'Response Date'],
+  ['OFF-001', 'APP-0054', 'JOB-001', 'CAN-0045', '2024-12-07', 'Accepted', '2024-12-19'],
+  ['OFF-002', 'APP-0091', 'JOB-002', 'CAN-0080', '2025-01-16', 'Declined', '2025-01-20'],
+  ['OFF-003', 'APP-0103', 'JOB-002', 'CAN-0091', '2025-02-12', 'Accepted', '2025-02-24'],
+  ['OFF-004', 'APP-0137', 'JOB-003', 'CAN-0121', '2025-04-16', 'Declined', '2025-04-20'],
+  ['OFF-005', 'APP-0156', 'JOB-003', 'CAN-0139', '2025-04-24', 'Accepted', '2025-05-02'],
+  ['OFF-006', 'APP-0214', 'JOB-005', 'CAN-0194', '2025-06-05', 'Declined', '2025-06-10'],
+  ['OFF-007', 'APP-0262', 'JOB-005', 'CAN-0238', '2025-06-25', 'Accepted', '2025-07-07'],
+  ['OFF-008', 'APP-0208', 'JOB-004', 'CAN-0188', '2025-07-01', 'Accepted', '2025-07-09'],
+  ['OFF-009', 'APP-0263', 'JOB-006', 'CAN-0239', '2025-07-30', 'Declined', '2025-08-06'],
+  ['OFF-010', 'APP-0294', 'JOB-006', 'CAN-0268', '2025-07-31', 'Accepted', '2025-08-08'],
+  ['OFF-011', 'APP-0302', 'JOB-007', 'CAN-0273', '2025-12-12', 'Expired', ''],
+  ['OFF-012', 'APP-0329', 'JOB-007', 'CAN-0298', '2026-01-01', 'Accepted', '2026-01-12'],
+  ['OFF-013', 'APP-0334', 'JOB-008', 'CAN-0303', '2026-02-20', 'Declined', '2026-02-24'],
+  ['OFF-014', 'APP-0361', 'JOB-008', 'CAN-0330', '2026-03-08', 'Accepted', '2026-03-19'],
+  ['OFF-015', 'APP-0398', 'JOB-009', 'CAN-0365', '2026-03-25', 'Accepted', '2026-04-01'],
+  ['OFF-016', 'APP-0385', 'JOB-009', 'CAN-0353', '2026-03-27', 'Expired', ''],
+  ['OFF-017', 'APP-0470', 'JOB-011', 'CAN-0432', '2026-05-07', 'Accepted', '2026-05-13'],
+  ['OFF-018', 'APP-0429', 'JOB-011', 'CAN-0394', '2026-05-09', 'Expired', ''],
+  ['OFF-019', 'APP-0427', 'JOB-010', 'CAN-0392', '2026-05-27', 'Accepted', '2026-06-02'],
+  ['OFF-020', 'APP-0505', 'JOB-012', 'CAN-0466', '2026-06-18', 'Accepted', '2026-06-27'],
+  ['OFF-021', 'APP-0516', 'JOB-013', 'CAN-0477', '2026-06-30', 'Declined', '2026-07-05'],
+  ['OFF-022', 'APP-0541', 'JOB-013', 'CAN-0501', '2026-06-30', 'Accepted', '2026-07-13'],
+  ['OFF-023', 'APP-0570', 'JOB-014', 'CAN-0529', '2026-07-25', 'Accepted', '2026-08-01'],
+  ['OFF-024', 'APP-0654', 'JOB-016', 'CAN-0605', '2026-10-13', 'Expired', ''],
+  ['OFF-025', 'APP-0586', 'JOB-015', 'CAN-0544', '2026-10-22', 'Expired', ''],
+];
+
+// Application, job, applied in 2026, stage, status: every application for the
+// open jobs that is still active, and every one made from 30 November on.
+const RECENT_APPLICATIONS = table(`
+  675,17,11-02,Applied,Rejected;676,17,11-13,Applied,Rejected;677,17,11-02,Applied,Rejected;678,17,11-26,Screen,Active;679,17,11-12,Applied,Withdrawn;
+  680,17,11-04,Applied,Rejected;681,17,11-14,Applied,Rejected;682,17,11-06,Assessment,Rejected;683,17,11-28,Assessment,Active;684,17,11-12,Applied,Rejected;
+  685,17,11-11,Applied,Rejected;686,17,11-20,Applied,Rejected;687,17,11-17,Applied,Rejected;688,17,11-23,Screen,Withdrawn;689,17,11-30,Applied,Rejected;
+  690,17,11-30,Applied,Rejected;691,17,11-15,Applied,Rejected;692,17,11-17,Applied,Rejected;693,17,11-09,Applied,Rejected;694,17,11-22,Applied,Rejected;
+  695,17,11-17,Screen,Rejected;696,17,11-04,Screen,Rejected;697,17,11-16,Applied,Rejected;698,17,11-15,Applied,Withdrawn;699,17,11-26,Applied,Rejected;
+  700,17,11-18,Applied,Rejected;701,17,11-12,Applied,Rejected;702,17,11-03,Applied,Rejected;703,17,11-15,Screen,Withdrawn;704,17,11-15,Applied,Withdrawn;
+  705,17,11-28,Screen,Active;706,17,11-27,Applied,Rejected;707,17,11-16,Applied,Rejected;708,17,11-06,Panel,Rejected;709,17,11-03,Assessment,Rejected;
+  710,17,11-15,Applied,Rejected;711,18,11-21,Applied,Rejected;712,18,11-28,Interview,Active;713,18,12-05,Applied,Active;714,18,12-06,Applied,Active;
+  715,18,11-20,Applied,Rejected;716,18,11-18,Applied,Rejected;717,18,11-17,Applied,Rejected;718,18,11-17,Screen,Rejected;719,18,11-27,Applied,Rejected;
+  720,18,12-07,Applied,Active;721,18,11-27,Screen,Active;722,18,12-07,Applied,Active;723,18,11-27,Applied,Rejected;724,18,12-03,Applied,Active;
+  725,18,11-19,Applied,Rejected;726,18,11-28,Applied,Rejected;727,18,11-23,Applied,Rejected;728,18,11-16,Interview,Rejected;729,18,11-29,Applied,Withdrawn;
+  730,18,11-24,Screen,Active;731,18,12-09,Applied,Rejected;732,18,11-17,Applied,Withdrawn;733,18,11-25,Screen,Active;734,18,11-26,Interview,Active;
+  735,18,12-05,Applied,Rejected;736,18,11-19,Applied,Rejected;737,18,11-29,Screen,Active;738,18,11-23,Applied,Withdrawn;739,18,12-07,Interview,Active;
+  740,18,11-21,Applied,Rejected;741,18,12-04,Applied,Rejected;742,18,12-01,Applied,Active;743,18,11-28,Applied,Rejected;744,18,12-10,Applied,Active;
+  745,18,11-24,Applied,Rejected;746,18,11-28,Applied,Rejected;747,18,11-25,Applied,Rejected;748,18,11-29,Screen,Active;749,18,12-10,Applied,Rejected;
+  750,18,11-25,Applied,Rejected;751,19,11-02,Assessment,Rejected;767,19,11-17,Applied,Withdrawn;769,19,11-13,Interview,Active;771,19,11-15,Panel,Active;
+  772,19,11-13,Interview,Active;783,20,12-07,Applied,Active;784,20,12-05,Assessment,Active;785,20,12-05,Applied,Active;786,20,12-07,Screen,Active;
+  787,20,12-03,Applied,Active;788,20,12-07,Applied,Active;789,20,12-10,Applied,Active;790,20,12-09,Applied,Active;791,20,12-08,Applied,Rejected;
+  792,20,12-10,Applied,Rejected;793,20,12-08,Applied,Rejected;794,20,12-07,Applied,Active;795,20,12-03,Applied,Active;796,20,12-09,Applied,Rejected;
+  797,20,12-07,Applied,Active;798,20,12-07,Applied,Rejected;799,20,12-05,Applied,Active
+`);
+
+/** The Applications tab, cut to the rows above and the 25 that got an offer, whose applied dates are left out. */
+export const SAMPLE_APPLICATIONS: string[][] = [
+  ['Application ID', 'Job ID', 'Applied Date', 'Current Stage', 'Status'],
+  ...SAMPLE_OFFERS.slice(1).map(([, application, job, , , status]) => [application!, job!, '', status === 'Accepted' ? 'Hired' : 'Offer', status === 'Accepted' ? 'Hired' : 'Rejected']),
+  ...RECENT_APPLICATIONS.map(([id, job, applied, stage, status]) => [`APP-${id!.padStart(4, '0')}`, `JOB-${job!.padStart(3, '0')}`, `2026-${applied}`, stage!, status!]),
+];
+
+/** A tab as the sheet reader gives it: one object per row, keyed by header. */
+export function rowsOf(tab: string[][]): Record<string, string>[] {
+  const [headers, ...body] = tab;
+  return body.map((r) => Object.fromEntries(headers!.map((h, i) => [h, r[i] ?? ''])));
+}
+
+/** Imports the hiring tabs into an organisation, as a user would. Returns the data source of each. */
+export async function seedHiringSample(prisma: PrismaClient, organisationId: string, readAt?: Date): Promise<Record<HiringKind, string>> {
+  const ids = {} as Record<HiringKind, string>;
+  for (const [kind, tab] of [['jobs', SAMPLE_JOBS], ['applications', SAMPLE_APPLICATIONS], ['offers', SAMPLE_OFFERS]] as const) {
+    const source = await prisma.dataSource.create({ data: { organisationId, name: kind, kind: 'GOOGLE_SHEETS', status: 'ACTIVE', lastSyncedAt: readAt } });
+    ids[kind] = source.id;
+    const result = await importHiringRows(prisma, { organisationId, dataSourceId: source.id, target: { kind, columns: suggestHiringColumns(kind, tab[0]!) }, rows: rowsOf(tab) });
+    if (result.errors.length) throw new Error(`The sample ${kind} did not import: ${result.errors[0]!.error}`);
+  }
+  return ids;
 }

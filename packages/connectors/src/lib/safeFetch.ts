@@ -103,16 +103,22 @@ export interface SafeGetOptions {
 const TIMEOUT_MS = 30_000;
 export const MAX_RESPONSE_BYTES = 20 * 1024 * 1024;
 
+/** One GET to a public https address, as text. See `safeGetBytes`. */
+export async function safeGet(url: URL, headers: Record<string, string>, options: SafeGetOptions = {}): Promise<SafeResponse> {
+  const res = await safeGetBytes(url, headers, options);
+  return { ...res, body: res.body.toString('utf8') };
+}
+
 /**
  * One GET to a public https address. Redirects are not followed, the answer is
  * cut off past `maxBytes`, and the whole request has a deadline.
  */
-export function safeGet(url: URL, headers: Record<string, string>, options: SafeGetOptions = {}): Promise<SafeResponse> {
+export async function safeGetBytes(url: URL, headers: Record<string, string>, options: SafeGetOptions = {}): Promise<Omit<SafeResponse, 'body'> & { body: Buffer }> {
   const target = checkPublicUrl(url.toString());
   const timeoutMs = options.timeoutMs ?? TIMEOUT_MS;
   const maxBytes = options.maxBytes ?? MAX_RESPONSE_BYTES;
 
-  return new Promise<SafeResponse>((resolve, reject) => {
+  return new Promise((resolve, reject) => {
     const req = https.request(
       target,
       {
@@ -137,7 +143,7 @@ export function safeGet(url: URL, headers: Record<string, string>, options: Safe
           clearTimeout(timer);
           const flat: Record<string, string | undefined> = {};
           for (const [key, value] of Object.entries(res.headers)) flat[key] = Array.isArray(value) ? value.join(', ') : value;
-          resolve({ status: res.statusCode ?? 0, headers: flat, body: Buffer.concat(chunks).toString('utf8') });
+          resolve({ status: res.statusCode ?? 0, headers: flat, body: Buffer.concat(chunks) });
         });
         res.on('error', (err) => {
           clearTimeout(timer);

@@ -3,6 +3,7 @@
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import type { ReportScheduleView } from '@koora/agent';
+import { WEEKDAYS } from '@koora/agent/organisationOptions';
 import { call, FIELD, message, PRIMARY, Recipients, SECONDARY } from './shared';
 
 const ordinal = (n: number) => `${n}${n % 10 === 1 && n !== 11 ? 'st' : n % 10 === 2 && n !== 12 ? 'nd' : n % 10 === 3 && n !== 13 ? 'rd' : 'th'}`;
@@ -37,8 +38,8 @@ export function PrepareButton({ reportKey, period }: { reportKey: string; period
   );
 }
 
-/** When a report is prepared, who it goes to, and whether someone approves it first. */
-export function ReportSchedulePanel({ reportKey, cadence, initial }: { reportKey: string; cadence: 'month' | 'quarter'; initial: ReportScheduleView }) {
+/** When a report is prepared, who it goes to, and whether someone approves it first. `weekStart` is the day the organisation's weeks start on. */
+export function ReportSchedulePanel({ reportKey, cadence, weekStart, initial }: { reportKey: string; cadence: 'week' | 'month' | 'quarter'; weekStart: number; initial: ReportScheduleView }) {
   const [saved, setSaved] = useState(initial);
   const [form, setForm] = useState(initial);
   const [open, setOpen] = useState(false);
@@ -47,8 +48,10 @@ export function ReportSchedulePanel({ reportKey, cadence, initial }: { reportKey
   const [zones, setZones] = useState<string[]>([]);
   useEffect(() => setZones(typeof Intl.supportedValuesOf === 'function' ? Intl.supportedValuesOf('timeZone') : []), []);
 
+  const day = (v: ReportScheduleView) =>
+    cadence === 'week' ? `Every ${WEEKDAYS[v.day - 1]}` : cadence === 'month' ? `On the ${ordinal(v.day)} of each month` : `On the ${ordinal(v.day)} of the month after each quarter ends`;
   const when = (v: ReportScheduleView) =>
-    `${cadence === 'month' ? `On the ${ordinal(v.day)} of each month` : `On the ${ordinal(v.day)} of the month after each quarter ends`} at ${String(v.hour).padStart(2, '0')}:00, ${v.timezone.replace(/_/g, ' ')}`;
+    `${day(v)} at ${String(v.hour).padStart(2, '0')}:00, ${v.timezone.replace(/_/g, ' ')}`;
 
   async function save(next: ReportScheduleView) {
     setBusy(true);
@@ -89,9 +92,11 @@ export function ReportSchedulePanel({ reportKey, cadence, initial }: { reportKey
         <form className="mt-5 space-y-5 border-t border-neutral-800 pt-5" onSubmit={(e) => { e.preventDefault(); void save({ ...form, enabled: true }); }}>
           <div className="flex flex-wrap gap-4">
             <label className="text-xs font-medium text-neutral-300">
-              {cadence === 'month' ? 'Day of the month' : 'Day of the month after the quarter'}
+              {cadence === 'week' ? 'Day of the week' : cadence === 'month' ? 'Day of the month' : 'Day of the month after the quarter'}
               <select value={form.day} onChange={(e) => setForm({ ...form, day: Number(e.target.value) })} className={`${FIELD} mt-2 block h-[38px]`}>
-                {Array.from({ length: 28 }, (_, i) => <option key={i} value={i + 1}>{ordinal(i + 1)}</option>)}
+                {cadence === 'week'
+                  ? WEEKDAYS.map((d, i) => <option key={d} value={i + 1}>{d}</option>)
+                  : Array.from({ length: 28 }, (_, i) => <option key={i} value={i + 1}>{ordinal(i + 1)}</option>)}
               </select>
             </label>
             <label className="text-xs font-medium text-neutral-300">
@@ -107,6 +112,9 @@ export function ReportSchedulePanel({ reportKey, cadence, initial }: { reportKey
               </select>
             </label>
           </div>
+          {cadence === 'week' && (
+            <p className="text-xs text-neutral-500">It covers the last full week, {WEEKDAYS[weekStart - 1]} to {WEEKDAYS[(weekStart + 5) % 7]}. Koora reads your sources on the hour, so leave them time to finish.</p>
+          )}
           <Recipients value={form.recipients} members={form.members} onChange={(recipients) => setForm({ ...form, recipients })} />
           <fieldset className="space-y-2">
             <legend className="text-xs font-medium text-neutral-300">Before it goes out</legend>

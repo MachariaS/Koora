@@ -1,8 +1,9 @@
 import type { Job } from 'bullmq';
 import { createHash } from 'node:crypto';
 import { prisma, recordAudit } from '@koora/db';
-import { currentRecipients, getReportRun, undelivered, type ReportRecipient, type ReportRunView } from '@koora/agent';
+import { currentRecipients, getReportRun, undelivered, type ReportAgency, type ReportRecipient, type ReportRunView } from '@koora/agent';
 import { renderReportPdf, reportFileName } from '@koora/agent/report-pdf';
+import { fetchLogo } from '@koora/connectors';
 import { appUrl, escapeHtml, sendEmail, type EmailMessage, type EmailResult } from '../lib/email.js';
 
 export interface ReportSendJobData {
@@ -12,16 +13,21 @@ export interface ReportSendJobData {
 
 type Send = (message: EmailMessage) => Promise<EmailResult>;
 
-/** The email around the PDF. Only Koora users get a link: no one else can open it. */
-export function renderReportEmail(organisationName: string, run: ReportRunView, kind: ReportRecipient['kind']): Omit<EmailMessage, 'to'> {
+/** The email around the PDF. Only Koora users get a link: no one else can open it. An agency's name and logo go on top (F4.2). */
+export function renderReportEmail(organisationName: string, run: ReportRunView, kind: ReportRecipient['kind'], agency: ReportAgency | null = null): Omit<EmailMessage, 'to'> {
   const summary = run.commentary.summary.trim();
   const link = kind === 'member' ? appUrl(`/reports/runs/${run.id}`) : null;
-  const why = kind === 'member' ? 'You get this because someone in your organisation added you to this report in Koora.' : `${organisationName} sends you this report with Koora. To stop getting it, ask them to remove you.`;
+  const why = kind === 'member' ? 'You get this because someone in your organisation added you to this report in Koora.' : `${agency?.name ?? organisationName} sends you this report with Koora. To stop getting it, ask them to remove you.`;
   return {
     subject: `${organisationName}: ${run.title}, ${run.periodLabel}`.replace(/\s+/g, ' '),
-    text: [`${organisationName}`, `${run.title}, ${run.periodLabel}`, '', ...(summary ? [summary, ''] : []), 'The full report is attached as a PDF.', ...(link ? [`Open it in Koora: ${link}`] : []), '', why].join('\n'),
+    text: [...(agency ? [`Prepared by ${agency.name}`] : []), `${organisationName}`, `${run.title}, ${run.periodLabel}`, '', ...(summary ? [summary, ''] : []), 'The full report is attached as a PDF.', ...(link ? [`Open it in Koora: ${link}`] : []), '', why].join('\n'),
     html:
       `<div style="font-family:system-ui,sans-serif;max-width:560px">` +
+      (agency
+        ? `<div style="border-bottom:1px solid #eee;padding-bottom:12px;margin-bottom:16px">` +
+          (agency.logoUrl ? `<img src="${escapeHtml(agency.logoUrl)}" alt="${escapeHtml(agency.name)}" style="max-height:40px;max-width:200px;display:block;margin-bottom:6px">` : '') +
+          `<span style="color:#666;font-size:12px">Prepared by ${escapeHtml(agency.name)}</span></div>`
+        : '') +
       `<p style="color:#666;margin:0">${escapeHtml(organisationName)}</p>` +
       `<h2 style="margin:8px 0 16px">${escapeHtml(`${run.title}, ${run.periodLabel}`)}</h2>` +
       (summary ? `<p style="line-height:1.5">${escapeHtml(summary).replace(/\n+/g, '<br><br>')}</p>` : '') +
@@ -39,7 +45,12 @@ const count = (n: number) => `${n} ${n === 1 ? 'person' : 'people'}`;
  * other addresses. Each delivery is saved as it happens, so a retry only goes
  * to those who did not get it. Throws when some are left, for the queue to retry.
  */
-export async function reportSendProcessor(job: Pick<Job<ReportSendJobData>, 'data'>, send: Send = (m) => sendEmail(m), pauseMs = 600): Promise<{ delivered: number; left: number }> {
+export async function reportSendProcessor(
+  job: Pick<Job<ReportSendJobData>, 'data'>,
+  send: Send = (m) => sendEmail(m),
+  pauseMs = 600,
+  getLogo: (url: string) => Promise<Uint8Array | null> = fetchLogo,
+): Promise<{ delivered: number; left: number }> {
   const { organisationId, runId } = job.data;
   // Claiming clears the last status. A draft (reopened since) is not sent.
   const claimed = await prisma.reportRun.updateMany({ where: { id: runId, organisationId, status: { in: ['APPROVED', 'SENT'] } }, data: { lastStatus: null } });
@@ -63,14 +74,16 @@ export async function reportSendProcessor(job: Pick<Job<ReportSendJobData>, 'dat
       return { delivered: 0, left: 0 };
     }
     const organisation = await prisma.organisation.findUniqueOrThrow({ where: { id: organisationId }, select: { name: true } });
-    const attachments = [{ filename: reportFileName(run), content: await renderReportPdf(organisation.name, run, report) }];
+    const agency = report.agency ?? null;
+    const logo = agency?.logoUrl ? await getLogo(agency.logoUrl) : null;
+    const attachments = [{ filename: reportFileName(run), content: await renderReportPdf(organisation.name, run, report, logo) }];
     for (const [i, recipient] of recipients.entries()) {
       // The email provider allows two messages a second.
       if (i > 0 && pauseMs) await wait(pauseMs);
       const key = createHash('sha256').update(`${runId}:${run.revision}:${recipient.email}`).digest('hex');
       let outcome: EmailResult;
       try {
-        outcome = await send({ to: [recipient.email], ...renderReportEmail(organisation.name, run, recipient.kind), attachments, idempotencyKey: key });
+        outcome = await send({ to: [recipient.email], ...renderReportEmail(organisation.name, run, recipient.kind, agency), attachments, idempotencyKey: key });
       } catch (err) {
         outcome = { sent: false, reason: err instanceof Error ? err.message : String(err) };
       }

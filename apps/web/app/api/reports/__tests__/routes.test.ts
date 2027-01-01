@@ -1,7 +1,7 @@
 import { NextRequest } from 'next/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { db, agent, pdf, audit, add, VersionError } = vi.hoisted(() => {
+const { db, agent, pdf, audit, add, fetchLogo, VersionError } = vi.hoisted(() => {
   class VersionError extends Error {
     constructor(message: string, readonly status = 400) {
       super(message);
@@ -16,15 +16,17 @@ const { db, agent, pdf, audit, add, VersionError } = vi.hoisted(() => {
     pdf: { renderReportPdf: vi.fn(), reportFileName: vi.fn() },
     audit: vi.fn(),
     add: vi.fn(),
+    fetchLogo: vi.fn(),
     VersionError,
   };
 });
 
 vi.mock('@clerk/nextjs/server', () => ({ auth: async () => ({ userId: 'clerk_1' }) }));
 vi.mock('@koora/db', () => ({ prisma: db }));
-vi.mock('@koora/agent', () => ({ ...agent, VersionError }));
+vi.mock('@koora/agent', () => ({ ...agent, VersionError, REPORT_SECTIONS: ['trend', 'departments', 'mix', 'stages', 'roles'] }));
+vi.mock('@koora/connectors', () => ({ fetchLogo }));
 vi.mock('@koora/agent/report-pdf', () => pdf);
-vi.mock('@koora/analytics', () => ({ isReportKey: (k: string) => k === 'monthly-workforce' }));
+vi.mock('@koora/analytics', () => ({ isReportKey: (k: string) => k === 'monthly-workforce' || k === 'weekly-hiring', REPORT_KEYS: ['weekly-hiring', 'monthly-workforce'] }));
 vi.mock('@/lib/audit', () => ({ audit }));
 vi.mock('@/lib/queues', async () => (await import('@/lib/testing/queueMock')).queueMock(() => ({ add })));
 
@@ -102,6 +104,26 @@ describe('report routes', () => {
     expect(res.status).toBe(200);
     expect(res.headers.get('content-type')).toBe('application/pdf');
     expect(audit).toHaveBeenCalledTimes(1);
+  });
+
+  it('prepares and edits the weekly report, whose periods are days', async () => {
+    expect((await create(req({ reportKey: 'weekly-hiring', period: '2026-12-07' }))).status).toBe(201);
+    expect(agent.createReportDraft).toHaveBeenCalledWith('org1', 'weekly-hiring', '2026-12-07');
+    expect((await PATCH(req({ revision: 2, notes: { stages: 'Steady' }, hiddenSections: ['roles'] }), at)).status).toBe(200);
+    expect(agent.updateReportDraft).toHaveBeenCalledWith('org1', 'r1', 2, { notes: { stages: 'Steady' }, hiddenSections: ['roles'] });
+    expect((await PATCH(req({ revision: 2, notes: { salaries: 'x' } }), at)).status).toBe(422);
+  });
+
+  it('fetches an agency’s logo for the PDF, and nothing when there is none', async () => {
+    await download(req(), at);
+    expect(fetchLogo).not.toHaveBeenCalled();
+    const logo = new Uint8Array([2]);
+    fetchLogo.mockResolvedValue(logo);
+    const report = { agency: { name: 'Bright', logoUrl: 'https://bright.example/l.png' } };
+    agent.getReportRun.mockResolvedValue({ run: run(), report });
+    expect((await download(req(), at)).status).toBe(200);
+    expect(fetchLogo).toHaveBeenCalledWith('https://bright.example/l.png');
+    expect(pdf.renderReportPdf).toHaveBeenLastCalledWith('Acme', run(), report, logo);
   });
 
   it('checks what it is sent', async () => {

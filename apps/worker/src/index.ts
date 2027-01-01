@@ -13,6 +13,7 @@ import { fileRetentionProcessor } from './jobs/fileRetention.js';
 import { auditRetentionProcessor } from './jobs/auditRetention.js';
 import { reportSchedulesProcessor } from './jobs/reportSchedules.js';
 import { reportSendProcessor } from './jobs/reportSend.js';
+import { hiringSnapshotsProcessor } from './jobs/hiringSnapshots.js';
 import { createDeadLetterQueue, handleJobFailure } from './lib/deadLetter.js';
 
 const redisUrl = process.env.REDIS_URL ?? 'redis://localhost:6379';
@@ -52,6 +53,8 @@ const worker = new Worker(
         return agentTasksProcessor(job);
       case 'scheduled-syncs':
         return scheduledSyncsProcessor(job, importQueue);
+      case 'hiring-snapshots':
+        return hiringSnapshotsProcessor(job);
       case 'report-schedules':
         return reportSchedulesProcessor(job, importQueue);
       case 'report-send':
@@ -101,6 +104,9 @@ async function bootstrap() {
 
   // Scheduled connector syncs (F2.7) — every hour on the hour.
   await importQueue.add('scheduled-syncs', {}, { repeat: { pattern: '0 * * * *' }, jobId: 'hourly-scheduled-syncs' });
+
+  // Hiring counts (F7) — between the syncs and the reports that compare them.
+  await importQueue.add('hiring-snapshots', {}, { repeat: { pattern: '12 * * * *' }, jobId: 'hourly-hiring-snapshots' });
 
   // Scheduled reports (D4) — after the hourly syncs have had time to run.
   await importQueue.add('report-schedules', {}, { repeat: { pattern: '15 * * * *' }, jobId: 'hourly-report-schedules' });

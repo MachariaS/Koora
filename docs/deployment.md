@@ -376,11 +376,13 @@ has a waiting invite, so the sign-up link itself is not secret.
 
 Scheduled reports: the worker looks for due reports at 15 minutes past every hour
 (`report-schedules`) and sends approved ones with `report-send`, one email per person with the PDF
-attached. Each delivery is saved, so a retry only goes to those who were missed. Without the email
+attached. Three minutes before that, `hiring-snapshots` keeps a count of each organisation's open roles
+and candidates by stage when they have changed, for the weekly hiring report to compare with. Each delivery is saved, so a retry only goes to those who were missed. Without the email
 settings a report stays approved and its page says it was not sent.
 
 ## Things to know
 
+- **Weekly hiring report (F7)** needs migration `20270101160000_weekly_hiring_report`, which adds `Organisation.weekStart` (1 = Monday, the default) and the `HiringSnapshot` table, and no settings. Deploy the worker first: the migration runs in its release step, and the web app reads the new column. The worker adds the hourly job `hiring-snapshots` by itself. Counts older than 400 days are deleted. When a report of an agency's client is made into a PDF, the worker or the web app fetches the logo from the agency's own address, within 6 seconds and 1 MB, through the same checks as the REST connector; if that fails the PDF shows the agency's name.
 - **AI models:** Groq retires models at short notice, and every AI feature then fails with a 404 in the logs (`model … does not exist`). Set `GROQ_MODEL` (default `openai/gpt-oss-120b`) and `GROQ_FAST_MODEL` (default `openai/gpt-oss-20b`) on web and worker to switch. Groq's free plan allows 8,000 tokens a minute and 100 requests a day per model, which is too small for the Agent: one request sends more than that. The Agent needs a paid Groq plan.
 - **Hiring imports (K3, K7)** need migration `20261227090000_hiring_imports`. It adds `EXPIRED` to offer statuses, `openings` to jobs (default 1), the source and external ID on applications and offers, with a unique index on each pair, and makes the candidate name optional. Existing rows have no source, so the indexes cannot clash. Deploy the worker first: the migration runs in its release step, and an older worker would import a hiring tab as people. No settings or jobs. The next Greenhouse sync claims the applications it stored before, adds offers, and reads applications for closed jobs too.
 - **Push API (D1.3)** needs migration `20261222090000_push_api_source`, which adds the `PUSH_API` source kind, and no settings or jobs. Deploy the worker first so the migration runs before the web app can create such a source. Rows arrive at `/api/public/push/<source id>` with `Authorization: Bearer <key>`; a push is at most 4 MB (the Vercel body limit) and 50,000 rows, and pushes to one source must be at least 10 seconds apart. Each push is stored as a file like an upload, and the one before it is deleted.

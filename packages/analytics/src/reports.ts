@@ -1,14 +1,17 @@
 import { prisma } from '@koora/db';
+import { buildHiringReport } from './hiringReport';
+import { shiftPeriod, type ReportCadence, type ReportPeriod } from './reportPeriods';
 
 // ── Reports ──────────────────────────────────────────────────────────────────
-// Two fixed-layout reports for one calendar period: a monthly workforce report
-// and a quarterly board pack. Every figure is computed from one read of the
-// organisation's records, with the same rules as the built-in cards, so the
-// sections of a report always agree with each other. Counts only, no names.
+// Fixed-layout reports for one calendar period: a weekly hiring report, a
+// monthly workforce report and a quarterly board pack. Every figure is computed
+// with the same rules as the built-in cards, so the sections of a report always
+// agree with each other. Counts and job titles only, never people's names.
 
-export const REPORT_KEYS = ['monthly-workforce', 'quarterly-board'] as const;
+export * from './reportPeriods';
+
+export const REPORT_KEYS = ['weekly-hiring', 'monthly-workforce', 'quarterly-board'] as const;
 export type ReportKey = (typeof REPORT_KEYS)[number];
-export type ReportCadence = 'month' | 'quarter';
 
 export interface ReportDefinition {
   key: ReportKey;
@@ -20,6 +23,13 @@ export interface ReportDefinition {
 }
 
 export const REPORTS: Record<ReportKey, ReportDefinition> = {
+  'weekly-hiring': {
+    key: 'weekly-hiring',
+    title: 'Weekly hiring report',
+    description: 'Open roles, new applications, candidates at each stage, offers and roles filled for one week, next to the week before.',
+    cadence: 'week',
+    trendLength: 0,
+  },
   'monthly-workforce': {
     key: 'monthly-workforce',
     title: 'Monthly workforce report',
@@ -40,74 +50,26 @@ export function isReportKey(value: string): value is ReportKey {
   return (REPORT_KEYS as readonly string[]).includes(value);
 }
 
-// ── Periods ──────────────────────────────────────────────────────────────────
-
-export interface ReportPeriod {
-  /** "2026-11" or "2026-Q4". */
-  key: string;
-  label: string;
-  from: Date;
-  /** The last moment of the period, even when it has not ended. */
-  to: Date;
-}
-
-function periodAt(cadence: ReportCadence, year: number, index: number): ReportPeriod {
-  const size = cadence === 'month' ? 1 : 3;
-  const from = new Date(year, index * size, 1);
-  const to = new Date(year, index * size + size, 0, 23, 59, 59, 999);
-  const y = from.getFullYear();
-  if (cadence === 'month') {
-    return {
-      key: `${y}-${String(from.getMonth() + 1).padStart(2, '0')}`,
-      label: from.toLocaleDateString('en-US', { month: 'long', year: 'numeric' }),
-      from,
-      to,
-    };
-  }
-  const q = from.getMonth() / 3 + 1;
-  return { key: `${y}-Q${q}`, label: `Q${q} ${y}`, from, to };
-}
-
-function indexOf(cadence: ReportCadence, date: Date): number {
-  return cadence === 'month' ? date.getMonth() : Math.floor(date.getMonth() / 3);
-}
-
-/** The period `offset` away from this one, e.g. -1 for the one before. Pure. */
-export function shiftPeriod(cadence: ReportCadence, period: ReportPeriod, offset: number): ReportPeriod {
-  return periodAt(cadence, period.from.getFullYear(), indexOf(cadence, period.from) + offset);
-}
-
-/** Reads a period key. Null when it is malformed or has not started. Pure. */
-export function parseReportPeriod(cadence: ReportCadence, key: string, now: Date = new Date()): ReportPeriod | null {
-  const match = (cadence === 'month' ? /^(\d{4})-(0[1-9]|1[0-2])$/ : /^(\d{4})-Q([1-4])$/).exec(key);
-  if (!match) return null;
-  const year = Number(match[1]);
-  if (year < 1970) return null;
-  const period = periodAt(cadence, year, Number(match[2]) - 1);
-  return period.from <= now ? period : null;
-}
-
-/** The current period and those before it, newest first. Pure. */
-export function listReportPeriods(cadence: ReportCadence, count: number, now: Date = new Date()): ReportPeriod[] {
-  const current = periodAt(cadence, now.getFullYear(), indexOf(cadence, now));
-  return Array.from({ length: count }, (_, i) => shiftPeriod(cadence, current, -i));
-}
-
-/** The last period that has ended. Pure. */
-export function latestCompletePeriod(cadence: ReportCadence, now: Date = new Date()): ReportPeriod {
-  return listReportPeriods(cadence, 2, now)[1]!;
+/** Whether the organisation has the records a report is built from. */
+export async function hasReportData(organisationId: string, key: ReportKey): Promise<boolean> {
+  const where = { organisationId };
+  return (key === 'weekly-hiring' ? await prisma.pipelineRole.count({ where }) : await prisma.employee.count({ where })) > 0;
 }
 
 // ── Report data ──────────────────────────────────────────────────────────────
 
 export interface ReportFigure {
-  key: 'headcount' | 'hires' | 'leavers' | 'attrition' | 'attrition12m' | 'rolesFilled' | 'timeToFill' | 'offerAcceptance';
+  key:
+    | 'headcount' | 'hires' | 'leavers' | 'attrition' | 'attrition12m' | 'rolesFilled' | 'timeToFill' | 'offerAcceptance'
+    | 'openRoles' | 'newApplications' | 'activeCandidates' | 'rolesWithoutCandidates' | 'offersMade' | 'offersAccepted';
   label: string;
   format: 'number' | 'percent' | 'days';
   /** Null when there is nothing to measure, e.g. no offers in the period. */
   value: number | null;
   previous: number | null;
-  /** How it is calculated, in one sentence. */
+  /** It describes a moment, such as open roles, and is compared with a week earlier rather than with a period. */
+  moment?: boolean;
+  /** How it is calculated, in a sentence or two. */
   formula: string;
 }
 
@@ -120,8 +82,7 @@ export interface ReportDepartment {
   attrition: number | null;
 }
 
-export interface ReportData {
-  key: ReportKey;
+interface ReportBase {
   title: string;
   cadence: ReportCadence;
   period: ReportPeriod;
@@ -129,9 +90,14 @@ export interface ReportData {
   /** True while the period is still running; figures are then up to `asOf`. */
   inProgress: boolean;
   asOf: Date;
+  figures: ReportFigure[];
+  notes: string[];
+}
+
+export interface WorkforceReport extends ReportBase {
+  key: Exclude<ReportKey, 'weekly-hiring'>;
   opening: number;
   closing: number;
-  figures: ReportFigure[];
   trend: Array<{ label: string; headcount: number; hires: number; leavers: number }>;
   departments: ReportDepartment[];
   /** Headcount at the end of the period, largest first. */
@@ -139,8 +105,35 @@ export interface ReportData {
   openRoles: number;
   /** People the open roles hire, a role hiring one unless it says more (K3). Missing in reports saved before it. */
   openPositions?: number;
-  notes: string[];
 }
+
+/** An open role in the weekly hiring report. */
+export interface ReportRole {
+  title: string;
+  department: string | null;
+  positions: number;
+  daysOpen: number | null;
+  /** Null, like `active`, when the organisation has no applications to count. */
+  newApplications: number | null;
+  active: number | null;
+}
+
+export interface HiringReport extends ReportBase {
+  key: 'weekly-hiring';
+  hiring: {
+    /** When open roles and candidates were counted, by the clock where the report is read, like the period. */
+    countedAt: Date;
+    /** The moment a week earlier they are compared with. Null when Koora had not kept them by then. */
+    comparedAt: Date | null;
+    openPositions: number | null;
+    /** From first to last, with any stage that had candidates a week earlier. */
+    stages: Array<{ stage: string; count: number; previous: number | null }> | null;
+    /** Those without candidates first. Null for a past week: only its totals are kept. */
+    roles: ReportRole[] | null;
+  };
+}
+
+export type ReportData = WorkforceReport | HiringReport;
 
 interface Person {
   startDate: Date | null;
@@ -185,13 +178,20 @@ function countBy(people: Person[], key: 'department' | 'location' | 'employmentT
     .sort((a, b) => Number(a.label === EMPTY_LABEL) - Number(b.label === EMPTY_LABEL) || b.count - a.count || a.label.localeCompare(b.label));
 }
 
-/** Builds one report for one organisation. */
-export async function buildReport(
-  organisationId: string,
-  key: ReportKey,
-  period: ReportPeriod,
-  now: Date = new Date(),
-): Promise<ReportData> {
+/**
+ * Builds one report for one organisation. `now` is the clock where the report
+ * is read, which says whether the period has ended; `at` is the moment itself.
+ */
+export function buildReport(organisationId: string, key: 'weekly-hiring', period: ReportPeriod, now?: Date, at?: Date): Promise<HiringReport>;
+export function buildReport(organisationId: string, key: WorkforceReport['key'], period: ReportPeriod, now?: Date, at?: Date): Promise<WorkforceReport>;
+export function buildReport(organisationId: string, key: ReportKey, period: ReportPeriod, now?: Date, at?: Date): Promise<ReportData>;
+export async function buildReport(organisationId: string, key: ReportKey, period: ReportPeriod, now: Date = new Date(), at: Date = new Date()): Promise<ReportData> {
+  const { title, cadence } = REPORTS[key];
+  if (key === 'weekly-hiring') return buildHiringReport(organisationId, { key, title, cadence }, period, now, at);
+  return buildWorkforceReport(organisationId, key, period, now);
+}
+
+async function buildWorkforceReport(organisationId: string, key: WorkforceReport['key'], period: ReportPeriod, now: Date): Promise<WorkforceReport> {
   const { title, cadence, trendLength } = REPORTS[key];
   const previous = shiftPeriod(cadence, period, -1);
   const end = (p: ReportPeriod): Date => (p.to > now ? now : p.to);

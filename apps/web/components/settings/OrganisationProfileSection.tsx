@@ -10,6 +10,7 @@ import {
   MONTHS,
   SIZE_BANDS,
   SYSTEM_OPTIONS,
+  WEEKDAYS,
 } from '@koora/agent/organisationOptions';
 
 interface Contact {
@@ -32,6 +33,7 @@ interface Profile {
   timezone: string;
   currency: string;
   fiscalYearStart: number;
+  weekStart: number;
   dateFormat: keyof typeof DATE_FORMATS;
   systemsUsed: { hr?: string | null; ats?: string | null; payroll?: string | null };
   goals: string[];
@@ -81,7 +83,7 @@ function sectionData(section: Section, p: Profile): unknown {
       return { primary: c(p.contacts?.primary), billing: c(p.contacts?.billing) };
     }
     case 'preferences':
-      return { timezone: p.timezone, currency: p.currency, fiscalYearStart: p.fiscalYearStart, dateFormat: p.dateFormat };
+      return { timezone: p.timezone, currency: p.currency, fiscalYearStart: p.fiscalYearStart, weekStart: p.weekStart, dateFormat: p.dateFormat };
     case 'context':
       return {
         systemsUsed: { hr: p.systemsUsed.hr || null, ats: p.systemsUsed.ats || null, payroll: p.systemsUsed.payroll || null },
@@ -342,6 +344,16 @@ export function OrganisationProfileSection({ tab, onError }: { tab: 'profile' | 
                 </select>
               </label>
               <label className={LABEL}>
+                <span>Week starts on</span>
+                <select className={INPUT} disabled={readOnly} value={draft.weekStart} onChange={(e) => set('weekStart', Number(e.target.value))}>
+                  {WEEKDAYS.map((d, i) => (
+                    <option key={d} value={i + 1}>
+                      {d}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className={LABEL}>
                 <span>Date format</span>
                 <select
                   className={INPUT}
@@ -357,7 +369,7 @@ export function OrganisationProfileSection({ tab, onError }: { tab: 'profile' | 
                 </select>
               </label>
             </div>
-            <p className="text-xs text-neutral-500">Dashboards still show dates in UTC; these settings are kept for reports and exports as they arrive.</p>
+            <p className="text-xs text-neutral-500">Dates across Koora use this format and time zone. The weekly hiring report covers seven days from the day your week starts.</p>
             {footer('preferences')}
           </section>
 

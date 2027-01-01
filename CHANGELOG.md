@@ -7,6 +7,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ## [Unreleased]
 
 ### Added
+- A weekly hiring report (F7): open roles, new applications, candidates at each stage, offers made and
+  accepted, roles filled, and the open roles without an active candidate, each next to the week before.
+  It is read, scheduled, approved, emailed and saved as a PDF like the other reports. Each organisation
+  chooses the day its weeks start, on the report or in Settings under Preferences. Job titles are in it;
+  candidates never are. Koora now keeps a count of open roles and candidates whenever they change, so
+  those can be compared from a week after this release; until then the report says so.
+- Reports of a client carry the managing agency's logo and name, on the page, in the email and in the
+  PDF (F7). A PDF can hold a PNG or JPG logo; with any other kind it shows the name alone. The email
+  asking for a review names the client, and a link to another client's report offers to switch to it.
 - A setup checklist on the dashboard for Owners and Admins (F6): connect your data, check the columns,
   see your numbers, invite someone. Each step links to the right page and ticks itself off, also while
   the dashboard is open. It names what is wrong: an import that failed, rows that did not come in, or
@@ -445,6 +454,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Roadmap (`docs/roadmap.md`) and Koora brand assets.
 
 ### Changed
+- Reports follow the organisation's time zone (F7): a new week, month or quarter starts when it starts
+  there, and a report says what day it is there. Before, they followed the server's clock.
 - Connecting Greenhouse or BambooHR starts bringing the data in at once (F6). Before, nothing came in
   until someone found “Sync now”. After connecting, or checking the columns of a spreadsheet tab, Data
   Sources says that the data is being read and links to the dashboard.

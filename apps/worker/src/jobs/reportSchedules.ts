@@ -20,12 +20,14 @@ async function askForReview(organisationId: string, setBy: string | null, run: R
   if (reviewers.length === 0) return false;
   const link = appUrl(`/reports/runs/${run.id}`);
   const title = `${run.title}, ${run.periodLabel}`;
+  // Someone at an agency gets these for several clients, so each says whose it is.
+  const { name } = await prisma.organisation.findUniqueOrThrow({ where: { id: organisationId }, select: { name: true } });
   const people = `${run.recipients.length} ${run.recipients.length === 1 ? 'person' : 'people'}`;
   const outcome = await send({
     to: reviewers.map((r) => r.email),
-    subject: `Ready for review: ${title}`,
-    text: `${title} is ready. Nothing is sent until you approve it; it will then go to ${people}.\n\nReview it: ${link}`,
-    html: `<div style="font-family:system-ui,sans-serif;max-width:560px"><h2>${escapeHtml(title)} is ready</h2><p>Nothing is sent until you approve it; it will then go to ${people}.</p><p><a href="${escapeHtml(link)}">Review it</a></p></div>`,
+    subject: `Ready for review (${name}): ${title}`.replace(/\s+/g, ' '),
+    text: `${name}\n${title} is ready. Nothing is sent until you approve it; it will then go to ${people}.\n\nReview it: ${link}`,
+    html: `<div style="font-family:system-ui,sans-serif;max-width:560px"><p style="color:#666;margin:0">${escapeHtml(name)}</p><h2 style="margin:8px 0 16px">${escapeHtml(title)} is ready</h2><p>Nothing is sent until you approve it; it will then go to ${people}.</p><p><a href="${escapeHtml(link)}">Review it</a></p></div>`,
   });
   return outcome.sent;
 }

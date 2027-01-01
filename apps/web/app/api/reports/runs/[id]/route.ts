@@ -1,20 +1,20 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
-import { deleteReportDraft, updateReportDraft } from '@koora/agent';
+import { deleteReportDraft, REPORT_SECTIONS, updateReportDraft } from '@koora/agent';
 import { parseBody } from '@/lib/validation';
 import { requireManager, versionErrorResponse } from '@/lib/agent/session';
 import { audit } from '@/lib/audit';
 
 type Context = { params: Promise<{ id: string }> };
 
-const note = z.string().trim().max(1000);
+const section = z.enum(REPORT_SECTIONS);
 const patchSchema = z
   .object({
     /** The revision on screen, so a change made by someone else is not overwritten. */
     revision: z.number().int().min(1),
     summary: z.string().trim().max(2000).optional(),
-    notes: z.object({ trend: note, departments: note, mix: note }).partial().strict().optional(),
-    hiddenSections: z.array(z.enum(['trend', 'departments', 'mix'])).max(3).optional(),
+    notes: z.record(section, z.string().trim().max(1000)).optional(),
+    hiddenSections: z.array(section).max(REPORT_SECTIONS.length).optional(),
     recipients: z.array(z.string().trim().toLowerCase().email('Enter a valid email address.')).max(20, 'A report can go to at most 20 people.').optional(),
   })
   .strict();

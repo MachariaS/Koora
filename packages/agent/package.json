@@ -32,6 +32,8 @@
     "./layout": "./src/layout.ts",
     "./redactor": "./src/redactor.ts",
     "./autonomy": "./src/autonomy.ts",
-    "./report-pdf": "./src/reportPdf.ts"
+    "./report-pdf": "./src/reportPdf.ts",
+    "./testing-pdf": "./src/testingPdf.ts",
+    "./organisationOptions": "./src/organisationOptions.ts"
   }
 }

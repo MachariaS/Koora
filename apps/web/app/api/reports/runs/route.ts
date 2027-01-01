@@ -1,12 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
+import { REPORT_KEYS } from '@koora/analytics';
 import { createReportDraft } from '@koora/agent';
 import { parseBody } from '@/lib/validation';
 import { requireManager, versionErrorResponse } from '@/lib/agent/session';
 import { audit } from '@/lib/audit';
 
 const bodySchema = z.object({
-  reportKey: z.enum(['monthly-workforce', 'quarterly-board']),
+  reportKey: z.enum(REPORT_KEYS),
   period: z.string().max(10),
 });
 

@@ -28,8 +28,19 @@ export function useTestDatabase(): void {
   process.env.DATABASE_URL = 'postgresql://set-test-database-url.invalid/none';
 }
 
+/**
+ * Stops a helper that would write to any other database: a script run without
+ * the setup file above gets the address in .env, which is someone's real one.
+ */
+function onlyTestDatabase(): void {
+  if (!process.env.TEST_DATABASE_URL || process.env.DATABASE_URL !== process.env.TEST_DATABASE_URL) {
+    throw new Error('The test helpers only work on the test database. Call useTestDatabase() before the Prisma client is created.');
+  }
+}
+
 /** Creates an organisation with a unique slug. Every fixture hangs off it. */
 export async function createTestOrg(prisma: PrismaClient, name = 'Test Org') {
+  onlyTestDatabase();
   return prisma.organisation.create({
     data: { name, slug: `test-${randomUUID()}` },
   });
@@ -43,6 +54,7 @@ export async function createTestUser(
   prisma: PrismaClient,
   data: { organisationId: string; role?: Role; email?: string; clerkId?: string; name?: string | null },
 ) {
+  onlyTestDatabase();
   const tag = randomUUID();
   const role = data.role ?? 'MEMBER';
   return prisma.user.create({
@@ -59,6 +71,7 @@ export async function createTestUser(
 
 /** Deletes an organisation and everything created under it. */
 export async function deleteTestOrg(prisma: PrismaClient, organisationId: string): Promise<void> {
+  onlyTestDatabase();
   // Prisma reads "organisationId: undefined" as no filter at all, which would empty these tables for everyone.
   if (!organisationId) throw new Error('deleteTestOrg needs the ID of an organisation.');
   await prisma.offer.deleteMany({ where: { organisationId } });

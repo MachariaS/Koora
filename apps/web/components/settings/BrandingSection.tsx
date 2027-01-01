@@ -11,7 +11,7 @@ interface Branding {
 
 /**
  * Agency branding (F4.2): the logo an organisation puts on the weekly digest
- * of the client organisations it manages, and which clients those are.
+ * and reports of the client organisations it manages, and which clients those are.
  * Owners and Admins can change it; undo puts the previous logo back.
  */
 export function BrandingSection({
@@ -72,14 +72,14 @@ export function BrandingSection({
         <h2 className="text-lg font-semibold text-white">Agency branding</h2>
         <p className="text-sm text-neutral-400">
           {data.clients.length > 0
-            ? `${data.name} manages ${data.clients.join(', ')}. Their weekly digest carries this logo and your name.`
-            : 'Organisations you create as clients from the organisation menu carry this logo and your name on their weekly digest.'}
+            ? `${data.name} manages ${data.clients.join(', ')}. Their weekly digest and reports carry this logo and your name.`
+            : 'Organisations you create as clients from the organisation menu carry this logo and your name on their weekly digest and reports.'}
           {data.managedBy ? ` ${data.name} is managed by ${data.managedBy}.` : ''}
         </p>
       </div>
       <div className="space-y-3 rounded-xl border border-neutral-800 bg-neutral-900/50 p-4">
         <label htmlFor="brand-logo" className="block text-xs text-neutral-400">
-          Logo address (https://…, PNG or SVG works best in email)
+          Logo address (https://…, a PNG or JPG; a PDF cannot hold other kinds and shows your name instead)
         </label>
         <div className="flex flex-wrap items-center gap-2">
           <input

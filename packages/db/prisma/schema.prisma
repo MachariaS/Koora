@@ -161,6 +161,8 @@ model Organisation {
   currency              String     @default("KES")
   /// Month the fiscal year starts, 1 = January.
   fiscalYearStart       Int        @default(1)
+  /// Day the week starts on, for weekly reports (F7): 1 = Monday … 7 = Sunday.
+  weekStart             Int        @default(1)
   dateFormat            DateFormat @default(DMY)
   /// HR, ATS and payroll systems named at sign-up: { hr?, ats?, payroll? }.
   systemsUsed           Json?
@@ -180,6 +182,7 @@ model Organisation {
 
   reportSchedules ReportSchedule[]
   reportRuns      ReportRun[]
+  hiringSnapshots HiringSnapshot[]
 }
 
 enum SizeBand {
@@ -1196,6 +1199,7 @@ model ReportSchedule {
   reportKey       String
   enabled         Boolean   @default(true)
   /// Days into the new period, 1–28: 3 is the 3rd of the month (or of the quarter's first month).
+  /// For a weekly report, the day of the week it goes out: 1 = Monday … 7 = Sunday.
   day             Int       @default(3)
   /// Hour of day in `timezone`, 0–23.
   hour            Int       @default(8)
@@ -1221,12 +1225,12 @@ model ReportRun {
   id              String          @id @default(cuid())
   organisationId  String
   reportKey       String
-  /// "2026-11" or "2026-Q4".
+  /// "2026-11", "2026-Q4", or the day a week starts: "2026-12-21".
   periodKey       String
   status          ReportRunStatus @default(DRAFT)
-  /// The frozen ReportData: totals only, never names.
+  /// The frozen ReportData: totals and job titles, never people's names.
   data            Json
-  /// { summary, notes: { trend, departments, mix }, source: "ai" | "rules" }
+  /// { summary, notes: a text for each section of the report, source: "ai" | "rules" }
   commentary      Json
   /// Section keys left out of the report.
   hiddenSections  String[]        @default([])
@@ -1247,6 +1251,22 @@ model ReportRun {
 
   @@index([organisationId, status, createdAt])
   @@index([organisationId, reportKey, periodKey])
+}
+
+/// The hiring pipeline at one moment (F7): open roles, and active candidates by
+/// stage. An application holds only its current stage, so the worker looks every
+/// hour and adds a row when these have changed. That lets a weekly report compare
+/// this week with last. Counts only, never people.
+model HiringSnapshot {
+  id             String   @id @default(cuid())
+  organisationId String
+  takenAt        DateTime @default(now())
+  /// A HiringState (@koora/analytics).
+  state          Json
+
+  organisation Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+
+  @@index([organisationId, takenAt])
 }
 
 // ── DatasetLink (D1.4) ────────────────────────────────────────────────────────

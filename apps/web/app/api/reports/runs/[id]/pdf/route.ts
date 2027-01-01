@@ -15,7 +15,10 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
     return NextResponse.json({ error: 'That report no longer exists.' }, { status: 404 });
   }
   const organisation = await prisma.organisation.findUnique({ where: { id: user.organisationId }, select: { name: true } });
-  const pdf = await renderReportPdf(organisation?.name ?? '', found.run, found.report);
+  const logoUrl = found.report.agency?.logoUrl;
+  // The connectors are slow to load, and only an agency's clients need them here.
+  const logo = logoUrl ? await (await import('@koora/connectors')).fetchLogo(logoUrl) : null;
+  const pdf = await renderReportPdf(organisation?.name ?? '', found.run, found.report, logo);
   await audit(user, 'report.export_pdf', { type: 'report', id: found.run.id, label: `${found.run.title}, ${found.run.periodLabel}` }, undefined, { dedupeMinutes: 10 });
   return new NextResponse(Buffer.from(pdf), {
     headers: {

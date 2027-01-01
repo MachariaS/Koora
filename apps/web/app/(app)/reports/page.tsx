@@ -3,7 +3,7 @@ import { auth } from '@clerk/nextjs/server';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { prisma } from '@koora/db';
-import { listReportRuns, type ReportRunView } from '@koora/agent';
+import { listReportRuns, wallClock, type ReportRunView } from '@koora/agent';
 import { REPORT_KEYS, REPORTS, latestCompletePeriod } from '@koora/analytics';
 import { getDatePrefs } from '@/lib/datePrefs';
 import { formatDate, type DatePrefs } from '@/lib/dates';
@@ -43,17 +43,19 @@ export default async function ReportsPage() {
   const unsent = manager ? await listReportRuns(user.organisationId, { unsent: true }) : [];
   const sent = await listReportRuns(user.organisationId, { unsent: false });
   const datePrefs = await getDatePrefs(user.organisationId);
+  const now = wallClock(datePrefs.timeZone, new Date());
+  const organisation = await prisma.organisation.findUnique({ where: { id: user.organisationId }, select: { weekStart: true } });
   return (
     <main className="space-y-6">
       <header>
         <p className="text-xs font-medium uppercase tracking-[0.14em] text-teal-400/80">People analytics</p>
         <h1 className="mt-1 text-2xl font-semibold tracking-tight text-white">Reports</h1>
         <p className="mt-1 max-w-2xl text-sm text-neutral-400">
-          Ready-made reports for a month or a quarter, built from your data when you open them. Save one as a PDF, or have it prepared and emailed each period.
+          Ready-made reports for a week, a month or a quarter, built from your data when you open them. Save one as a PDF, or have it prepared and emailed each period.
         </p>
       </header>
       {unsent.length > 0 && <Runs datePrefs={datePrefs} title="Waiting to be sent" runs={unsent} />}
-      <ul className="grid gap-4 md:grid-cols-2">
+      <ul className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
         {REPORT_KEYS.map((key) => {
           const report = REPORTS[key];
           return (
@@ -64,7 +66,7 @@ export default async function ReportsPage() {
               >
                 <h2 className="text-base font-semibold text-white">{report.title}</h2>
                 <p className="mt-1 flex-1 text-sm leading-relaxed text-neutral-400">{report.description}</p>
-                <p className="mt-4 text-xs font-medium text-teal-400">Open {latestCompletePeriod(report.cadence).label} →</p>
+                <p className="mt-4 text-xs font-medium text-teal-400">Open {latestCompletePeriod(report.cadence, now, organisation?.weekStart).label} →</p>
               </Link>
             </li>
           );

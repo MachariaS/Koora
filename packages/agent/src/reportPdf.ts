@@ -2,7 +2,7 @@
 // same run always gives the same document. No browser needed: the worker is too
 // small to run one.
 
-import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage, type RGB } from 'pdf-lib';
+import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFImage, type PDFPage, type RGB } from 'pdf-lib';
 import type { ReportFigure } from '@koora/analytics';
 import { typeLabel } from './reportCommentary';
 import type { FrozenReport, ReportRunView } from './reports';
@@ -30,7 +30,19 @@ export function reportFileName(run: Pick<ReportRunView, 'reportKey' | 'periodKey
   return `${run.reportKey}-${run.periodKey}.pdf`;
 }
 
-export async function renderReportPdf(organisationName: string, run: ReportRunView, report: FrozenReport): Promise<Uint8Array> {
+/** A PDF holds PNG and JPG pictures only. Null for anything else, or a file that is damaged. */
+async function embedLogo(doc: PDFDocument, bytes: Uint8Array): Promise<PDFImage | null> {
+  try {
+    return bytes[0] === 0x89 ? await doc.embedPng(bytes) : await doc.embedJpg(bytes);
+  } catch {
+    return null;
+  }
+}
+
+/** `logo` is the picture at the agency's logo address, when the report was prepared by one and it could be read. */
+export async function renderReportPdf(organisationName: string, run: ReportRunView, report: FrozenReport, logo?: Uint8Array | null): Promise<Uint8Array> {
+  const workforce = report.key === 'weekly-hiring' ? null : report;
+  const hiring = report.key === 'weekly-hiring' ? report.hiring : null;
   const doc = await PDFDocument.create();
   const regular = await doc.embedFont(StandardFonts.Helvetica);
   const bold = await doc.embedFont(StandardFonts.HelveticaBold);
@@ -89,9 +101,45 @@ export async function renderReportPdf(organisationName: string, run: ReportRunVi
     put(text, M, y, 12, bold);
     y -= 4;
   };
+  /** Draws a table's header, here and on every new page, and returns what adds a row. The `right` columns line up on the right, `spacing` apart. */
+  const table = (left: Array<{ name: string; x: number; width: number }>, right: string[], spacing: number) => {
+    const edge = (i: number) => M + INNER - (right.length - 1 - i) * spacing;
+    const header = () => {
+      y -= 18;
+      for (const c of left) put(c.name, M + c.x, y, 8, bold, MUTED);
+      right.forEach((name, i) => putRight(name, edge(i), y, 8, bold, MUTED));
+      y -= 5;
+      page.drawLine({ start: { x: M, y }, end: { x: M + INNER, y }, thickness: 0.75, color: LINE });
+    };
+    header();
+    return (cells: string[], font = regular) => {
+      if (y - 15 < M + 20) {
+        addPage();
+        header();
+      }
+      y -= 14;
+      left.forEach((c, i) => put(fit(cells[i]!, c.width, 9, font), M + c.x, y, 9, font));
+      cells.slice(left.length).forEach((c, i) => putRight(c, edge(i), y, 9, font));
+    };
+  };
 
-  // ── First page: title, summary, figures ──
+  // ── First page: who prepared it, title, summary, figures ──
   addPage();
+  const { agency } = report;
+  if (agency) {
+    const image = logo ? await embedLogo(doc, logo) : null;
+    const scale = image ? Math.min(1, 160 / image.width, 36 / image.height) : 0;
+    const by = `Prepared by ${agency.name}`;
+    if (image) {
+      y -= image.height * scale;
+      page.drawImage(image, { x: M, y, width: image.width * scale, height: image.height * scale });
+      putRight(fit(by, INNER - 180, 9), M + INNER, y + (image.height * scale) / 2 - 3, 9, regular, MUTED);
+    } else {
+      y -= 9;
+      put(fit(by, INNER, 9), M, y, 9, regular, MUTED);
+    }
+    y -= 14;
+  }
   y -= 10;
   put(fit(organisationName.toUpperCase(), INNER, 9, bold), M, y, 9, bold, TEAL);
   y -= 26;
@@ -99,21 +147,29 @@ export async function renderReportPdf(organisationName: string, run: ReportRunVi
   y -= 18;
   put(`${report.period.label}  |  Figures as of ${date(report.builtAt)}`, M, y, 10, regular, MUTED);
   y -= 10;
-  if (report.inProgress) paragraph(`${report.period.label} had not ended when this was prepared, so compare it with the full ${report.previousLabel} with care.`, 9, AMBER);
+  if (report.inProgress) paragraph(`${report.period.label} had not ended when this was prepared, so compare it with the full ${hiring ? 'week before' : report.previousLabel} with care.`, 9, AMBER);
   if (run.commentary.summary.trim()) {
     heading('Summary', 20);
     paragraph(run.commentary.summary);
   }
 
   heading('Key figures', 70);
-  const cards = [
-    ...report.figures.map((f) => ({ name: f.label, value: show(f.value, f.format), note: f.previous === null ? `No figure for ${report.previousLabel}` : `${show(f.previous, f.format)} in ${report.previousLabel}` })),
-    {
+  const before = (f: ReportFigure) => {
+    if (!hiring) return f.previous === null ? `No figure for ${report.previousLabel}` : `${show(f.previous, f.format)} in ${report.previousLabel}`;
+    const then = f.moment ? 'a week earlier' : 'the week before';
+    return f.previous === null ? `No figure for ${then}` : `${show(f.previous, f.format)} ${then}`;
+  };
+  const cards: Array<{ name: string; value: string; note: string; unit?: string }> = report.figures.map((f) => ({ name: f.label, value: show(f.value, f.format), note: before(f) }));
+  if (workforce) {
+    const { openRoles, openPositions } = workforce;
+    cards.push({
       name: 'Open roles',
-      value: number(report.openRoles),
-      note: `${report.openPositions !== undefined && report.openPositions !== report.openRoles ? `${number(report.openPositions)} positions · ` : ''}On ${date(report.builtAt)}`,
-    },
-  ];
+      value: number(openRoles),
+      note: `${openPositions !== undefined && openPositions !== openRoles ? `${number(openPositions)} positions · ` : ''}On ${date(report.builtAt)}`,
+    });
+  } else if (hiring && hiring.openPositions !== null && hiring.openPositions !== report.figures[0]!.value) {
+    cards[0]!.unit = `${number(hiring.openPositions)} positions`;
+  }
   const gap = 10;
   const cardW = (INNER - gap * 3) / 4;
   for (let i = 0; i < cards.length; i += 4) {
@@ -124,18 +180,51 @@ export async function renderReportPdf(organisationName: string, run: ReportRunVi
       page.drawRectangle({ x, y, width: cardW, height: 58, borderColor: LINE, borderWidth: 1 });
       put(fit(c.name, cardW - 16, 8), x + 8, y + 43, 8, regular, MUTED);
       put(c.value, x + 8, y + 23, 15, bold);
+      if (c.unit) put(c.unit, x + 14 + bold.widthOfTextAtSize(safe(c.value), 15), y + 23, 8, regular, MUTED);
       put(fit(c.note, cardW - 16, 7), x + 8, y + 9, 7, regular, MUTED);
     });
   }
 
   const note = (section: keyof ReportRunView['commentary']['notes']) => {
     const text = run.commentary.notes[section];
-    if (text.trim()) paragraph(text);
+    if (text?.trim()) paragraph(text);
   };
   const shown = (section: ReportRunView['hiddenSections'][number]) => !run.hiddenSections.includes(section);
 
+  // ── Candidates by stage ──
+  const or = (n: number | null) => (n === null ? '-' : number(n));
+  if (hiring?.stages && shown('stages')) {
+    heading('Candidates by stage', 90);
+    note('stages');
+    const most = Math.max(1, ...hiring.stages.map((s) => s.count));
+    const row = table([{ name: 'Stage', x: 0, width: 170 }], hiring.comparedAt ? ['Active', 'A week earlier'] : ['Active'], 80);
+    for (const s of hiring.stages) {
+      row([s.stage, number(s.count), ...(hiring.comparedAt ? [or(s.previous)] : [])]);
+      if (s.count) page.drawRectangle({ x: M + 180, y: y + 0.5, width: (170 * s.count) / most, height: 6, color: TEAL });
+    }
+    y -= 4;
+    paragraph(`Active applications for open roles on ${date(hiring.countedAt)}${hiring.comparedAt ? `, and on ${date(hiring.comparedAt)}` : ''}.`, 8, MUTED);
+  }
+
+  // ── Open roles ──
+  if (hiring && shown('roles') && hiring.roles?.length !== 0) {
+    heading('Open roles', 90);
+    note('roles');
+    if (hiring.roles) {
+      const row = table([{ name: 'Role', x: 0, width: 178 }, { name: 'Department', x: 188, width: 115 }], ['Positions', 'Days open', 'New', 'Active'], 48);
+      for (const r of hiring.roles) row([r.title, r.department ?? '', number(r.positions), or(r.daysOpen), or(r.newApplications), or(r.active)], r.active === 0 ? bold : regular);
+      y -= 4;
+      const open = report.figures[0]!.value ?? 0;
+      paragraph(
+        `${open > hiring.roles.length ? `The first ${hiring.roles.length} of ${number(open)} open roles. ` : ''}New: applications that came in during the week. Active: candidates in the pipeline. Roles with no active candidates come first, in bold.`,
+        8,
+        MUTED,
+      );
+    } else paragraph('Koora keeps only the totals of past weeks, so the roles that were open are not listed.', 9, MUTED);
+  }
+
   // ── Trend ──
-  if (shown('trend') && report.trend.length) {
+  if (workforce && shown('trend') && workforce.trend.length) {
     const bars = (title: string, series: Array<{ name: string; color: RGB; values: number[] }>) => {
       const height = 96;
       room(height + 44);
@@ -153,10 +242,10 @@ export async function renderReportPdf(organisationName: string, run: ReportRunVi
       }
       y -= height + 14;
       const max = Math.max(1, ...series.flatMap((s) => s.values));
-      const slot = INNER / report.trend.length;
+      const slot = INNER / workforce.trend.length;
       const barW = Math.min(22, (slot - 8) / series.length - 2);
       page.drawLine({ start: { x: M, y }, end: { x: M + INNER, y }, thickness: 0.75, color: LINE });
-      report.trend.forEach((t, i) => {
+      workforce.trend.forEach((t, i) => {
         const left = M + i * slot + (slot - series.length * (barW + 2) + 2) / 2;
         series.forEach((s, j) => {
           const value = s.values[i]!;
@@ -172,45 +261,27 @@ export async function renderReportPdf(organisationName: string, run: ReportRunVi
     };
     heading('Trend', 150);
     note('trend');
-    bars('Headcount at the end of each period', [{ name: 'Headcount', color: TEAL, values: report.trend.map((t) => t.headcount) }]);
+    bars('Headcount at the end of each period', [{ name: 'Headcount', color: TEAL, values: workforce.trend.map((t) => t.headcount) }]);
     bars('Hires and leavers', [
-      { name: 'Hires', color: TEAL, values: report.trend.map((t) => t.hires) },
-      { name: 'Leavers', color: AMBER, values: report.trend.map((t) => t.leavers) },
+      { name: 'Hires', color: TEAL, values: workforce.trend.map((t) => t.hires) },
+      { name: 'Leavers', color: AMBER, values: workforce.trend.map((t) => t.leavers) },
     ]);
   }
 
   // ── Departments ──
-  if (shown('departments') && report.departments.length) {
+  if (workforce && shown('departments') && workforce.departments.length) {
     heading('By department', 70);
     note('departments');
-    const columns = ['Opening', 'Hires', 'Leavers', 'Closing', 'Attrition'];
-    const right = (i: number) => M + INNER - (columns.length - 1 - i) * 62;
-    const header = () => {
-      y -= 18;
-      put('Department', M, y, 8, bold, MUTED);
-      columns.forEach((c, i) => putRight(c, right(i), y, 8, bold, MUTED));
-      y -= 5;
-      page.drawLine({ start: { x: M, y }, end: { x: M + INNER, y }, thickness: 0.75, color: LINE });
-    };
-    header();
-    const row = (cells: string[], font = regular) => {
-      if (y - 15 < M + 20) {
-        addPage();
-        header();
-      }
-      y -= 14;
-      put(fit(cells[0]!, 180, 9, font), M, y, 9, font);
-      cells.slice(1).forEach((c, i) => putRight(c, right(i), y, 9, font));
-    };
-    const sum = (key: 'hires' | 'leavers') => number(report.departments.reduce((n, d) => n + d[key], 0));
-    for (const d of report.departments) row([d.department, number(d.opening), number(d.hires), number(d.leavers), number(d.closing), show(d.attrition, 'percent')]);
-    row(['Total', number(report.opening), sum('hires'), sum('leavers'), number(report.closing), ''], bold);
+    const row = table([{ name: 'Department', x: 0, width: 180 }], ['Opening', 'Hires', 'Leavers', 'Closing', 'Attrition'], 62);
+    const sum = (key: 'hires' | 'leavers') => number(workforce.departments.reduce((n, d) => n + d[key], 0));
+    for (const d of workforce.departments) row([d.department, number(d.opening), number(d.hires), number(d.leavers), number(d.closing), show(d.attrition, 'percent')]);
+    row(['Total', number(workforce.opening), sum('hires'), sum('leavers'), number(workforce.closing), ''], bold);
     y -= 4;
     paragraph('By the department each person was in when this was prepared. Moves between departments are not recorded.', 8, MUTED);
   }
 
   // ── Mix ──
-  if (shown('mix')) {
+  if (workforce && shown('mix')) {
     const mix = (title: string, rows: Array<{ label: string; count: number }>) => {
       if (!rows.length) return;
       room(50);
@@ -219,7 +290,7 @@ export async function renderReportPdf(organisationName: string, run: ReportRunVi
       for (const r of rows) {
         room(15);
         y -= 14;
-        const share = report.closing ? r.count / report.closing : 0;
+        const share = workforce.closing ? r.count / workforce.closing : 0;
         put(fit(r.label, 170, 9), M, y, 9);
         page.drawRectangle({ x: M + 180, y: y + 0.5, width: 220, height: 6, color: LINE });
         if (share > 0) page.drawRectangle({ x: M + 180, y: y + 0.5, width: 220 * Math.min(1, share), height: 6, color: TEAL });
@@ -229,8 +300,8 @@ export async function renderReportPdf(organisationName: string, run: ReportRunVi
     };
     heading('Who works here', 80);
     note('mix');
-    mix('Location', report.mix.location);
-    mix('Employment type', report.mix.employmentType.map((r) => ({ ...r, label: typeLabel(r.label) })));
+    mix('Location', workforce.mix.location);
+    mix('Employment type', workforce.mix.employmentType.map((r) => ({ ...r, label: typeLabel(r.label) })));
   }
 
   // ── Method: always there, so every number can be checked ──
@@ -244,7 +315,7 @@ export async function renderReportPdf(organisationName: string, run: ReportRunVi
     p.drawText(text, { x: M + INNER - regular.widthOfTextAtSize(text, 7.5), y: 28, size: 7.5, font: regular, color: MUTED });
   });
   doc.setTitle(safe(`${report.title}, ${report.period.label}`));
-  doc.setAuthor(safe(organisationName));
+  doc.setAuthor(safe(agency?.name ?? organisationName));
   doc.setCreator('Koora');
   doc.setProducer('Koora');
   doc.setCreationDate(report.builtAt);

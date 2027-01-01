@@ -79,6 +79,7 @@ export const preferencesSchema = z
     timezone: z.string().max(64).refine(isTimeZone, 'Choose a time zone from the list.'),
     currency: z.string().regex(/^[A-Z]{3}$/, 'Currencies are three-letter codes, like KES.'),
     fiscalYearStart: z.number().int().min(1).max(12),
+    weekStart: z.number().int().min(1).max(7),
     dateFormat: z.enum(['DMY', 'MDY', 'YMD']),
   })
   .strict();
@@ -207,6 +208,8 @@ export interface OrganisationProfile {
   timezone: string;
   currency: string;
   fiscalYearStart: number;
+  /** 1 for Monday to 7 for Sunday. */
+  weekStart: number;
   dateFormat: DateFormat;
   systemsUsed: { hr?: string | null; ats?: string | null; payroll?: string | null };
   goals: string[];
@@ -226,6 +229,7 @@ const PROFILE_SELECT = {
   timezone: true,
   currency: true,
   fiscalYearStart: true,
+  weekStart: true,
   dateFormat: true,
   systemsUsed: true,
   goals: true,
@@ -256,7 +260,8 @@ export async function getOrganisationProfile(organisationId: string): Promise<Or
 export const profileUpdateSchema = z.discriminatedUnion('section', [
   z.object({ section: z.literal('profile'), data: profileSchema }).strict(),
   z.object({ section: z.literal('contacts'), data: contactsSchema }).strict(),
-  z.object({ section: z.literal('preferences'), data: preferencesSchema }).strict(),
+  // Any of them: the weekly report's page changes the start of the week alone.
+  z.object({ section: z.literal('preferences'), data: preferencesSchema.partial() }).strict(),
   z.object({ section: z.literal('context'), data: contextSchema }).strict(),
 ]);
 export type ProfileUpdate = z.infer<typeof profileUpdateSchema>;

@@ -1,10 +1,11 @@
-import type { ReactNode } from 'react';
 import type { ReportCommentary, ReportSection } from '@koora/agent';
-import type { ReportData, ReportFigure } from '@koora/analytics';
+import type { ReportData, ReportFigure, WorkforceReport } from '@koora/analytics';
 import { HeadcountTrendChart } from '@/components/analytics/HeadcountTrendChart';
 import { HiresVsAttritionChart } from '@/components/analytics/HiresVsAttritionChart';
 import { filterValueLabel } from '@/lib/widgets/query';
 import { DEFAULT_DATE_PREFS, formatDate, type DatePrefs } from '@/lib/dates';
+import { HiringSections } from './HiringSections';
+import { Figure, Note, Section } from './parts';
 
 const number = (n: number) => n.toLocaleString('en-US');
 
@@ -14,25 +15,19 @@ function show(value: number | null, format: ReportFigure['format']): string {
   return format === 'days' ? `${number(value)} ${value === 1 ? 'day' : 'days'}` : number(value);
 }
 
-/** "Up 3 from 42 in October 2026". Plain words, no colour: more leavers is not good news. */
-export function changeText(figure: Pick<ReportFigure, 'value' | 'previous' | 'format'>, previousLabel: string): string {
-  const { value, previous, format } = figure;
-  if (previous === null) return `Nothing to compare in ${previousLabel}`;
-  if (value === null) return `${show(previous, format)} in ${previousLabel}`;
+/**
+ * "Up 3 from 42 in October 2026", or "Down 1 from 7 a week earlier" for a figure
+ * that describes a moment. Plain words, no colour: more leavers is not good news.
+ */
+export function changeText(figure: Pick<ReportFigure, 'value' | 'previous' | 'format' | 'moment'>, previousLabel: string): string {
+  const { value, previous, format, moment } = figure;
+  const then = moment ? 'a week earlier' : `in ${previousLabel}`;
+  if (previous === null) return moment ? 'Nothing kept from a week earlier' : `Nothing to compare ${then}`;
+  if (value === null) return `${show(previous, format)} ${then}`;
   const diff = Math.round((value - previous) * 10) / 10;
-  if (diff === 0) return `Same as ${previousLabel}`;
+  if (diff === 0) return `Same as ${moment ? then : previousLabel}`;
   const by = format === 'percent' ? `${number(Math.abs(diff))} points` : number(Math.abs(diff));
-  return `${diff > 0 ? 'Up' : 'Down'} ${by} from ${show(previous, format)} in ${previousLabel}`;
-}
-
-function Section({ title, note, children }: { title: string; note?: string; children: ReactNode }) {
-  return (
-    <section className="break-inside-avoid rounded-2xl border border-neutral-800/80 bg-neutral-900/70 p-5">
-      <h2 className="text-sm font-semibold text-neutral-100">{title}</h2>
-      {note && <p className="mt-0.5 text-xs text-neutral-500">{note}</p>}
-      <div className="mt-4">{children}</div>
-    </section>
-  );
+  return `${diff > 0 ? 'Up' : 'Down'} ${by} from ${show(previous, format)} ${then}`;
 }
 
 function Mix({ title, rows, total }: { title: string; rows: Array<{ label: string; count: number }>; total: number }) {
@@ -72,50 +67,11 @@ function Mix({ title, rows, total }: { title: string; rows: Array<{ label: strin
 
 const CELL = 'px-3 py-2 text-right tabular-nums';
 
-function Note({ text }: { text: string | undefined }) {
-  return text?.trim() ? <p className="whitespace-pre-line px-1 text-sm leading-relaxed text-neutral-300">{text}</p> : null;
-}
-
-/**
- * One built report: figures, trend, departments, mix and how each number is
- * worked out. A prepared report (D4) adds its commentary, leaves out hidden
- * sections, and says when its figures were frozen.
- */
-export function ReportView({ report, commentary, hidden = [], frozenAt, datePrefs = DEFAULT_DATE_PREFS }: { report: ReportData; commentary?: ReportCommentary; hidden?: ReportSection[]; frozenAt?: Date; datePrefs?: DatePrefs }) {
+/** The body of a monthly or quarterly report: trend, departments and mix. */
+function WorkforceSections({ report, commentary, hidden, frozen }: { report: WorkforceReport; commentary?: ReportCommentary; hidden: ReportSection[]; frozen: boolean }) {
   const periods = report.cadence === 'month' ? 'months' : 'quarters';
-  const openedOn = formatDate(report.asOf, datePrefs, 'long');
   return (
-    <div className="space-y-4">
-      {report.inProgress && (
-        <p role="status" className="rounded-xl border border-amber-500/25 bg-amber-500/10 px-4 py-2 text-sm text-amber-200">
-          {report.period.label} has not ended. These figures run to {openedOn}, so compare them with the full {report.previousLabel} with care.
-        </p>
-      )}
-
-      {commentary?.summary.trim() && (
-        <Section title="Summary"><p className="whitespace-pre-line text-sm leading-relaxed text-neutral-200">{commentary.summary}</p></Section>
-      )}
-
-      <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
-        {report.figures.map((f) => (
-          <div key={f.key} className="break-inside-avoid rounded-2xl border border-neutral-800/80 bg-neutral-900/70 p-5">
-            <p className="text-xs font-medium text-neutral-400">{f.label}</p>
-            <p className="mt-2 text-2xl font-semibold tracking-tight text-white">{show(f.value, f.format)}</p>
-            <p className="mt-1 text-xs text-neutral-500">{changeText(f, report.previousLabel)}</p>
-          </div>
-        ))}
-        <div className="break-inside-avoid rounded-2xl border border-neutral-800/80 bg-neutral-900/70 p-5">
-          <p className="text-xs font-medium text-neutral-400">{frozenAt ? 'Open roles' : 'Open roles today'}</p>
-          <p className="mt-2 text-2xl font-semibold tracking-tight text-white">
-            {number(report.openRoles)}
-            {report.openPositions !== undefined && report.openPositions !== report.openRoles && (
-              <span className="ml-2 text-sm font-normal text-neutral-400">{number(report.openPositions)} positions</span>
-            )}
-          </p>
-          <p className="mt-1 text-xs text-neutral-500">{frozenAt ? `On ${formatDate(frozenAt, datePrefs, 'long')}` : 'As of now, not the end of the period'}</p>
-        </div>
-      </div>
-
+    <>
       {!hidden.includes('trend') && (
         <>
           <Note text={commentary?.notes.trend} />
@@ -133,7 +89,7 @@ export function ReportView({ report, commentary, hidden = [], frozenAt, datePref
       {!hidden.includes('departments') && (
         <>
           <Note text={commentary?.notes.departments} />
-          <Section title="By department" note={`By the department each person ${frozenAt ? 'was in when this was prepared' : 'is in now'}. Moves between departments are not recorded.`}>
+          <Section title="By department" note={`By the department each person ${frozen ? 'was in when this was prepared' : 'is in now'}. Moves between departments are not recorded.`}>
             {report.departments.length === 0 ? (
               <p className="text-sm text-neutral-500">No one was employed in this period.</p>
             ) : (
@@ -182,6 +138,58 @@ export function ReportView({ report, commentary, hidden = [], frozenAt, datePref
             <Mix title="Employment type" rows={report.mix.employmentType} total={report.closing} />
           </div>
         </>
+      )}
+    </>
+  );
+}
+
+/**
+ * One built report: figures, its own sections, and how each number is worked
+ * out. A prepared report (D4) adds its commentary, leaves out hidden sections,
+ * and says when its figures were frozen.
+ */
+export function ReportView({ report, commentary, hidden = [], frozenAt, datePrefs = DEFAULT_DATE_PREFS }: { report: ReportData; commentary?: ReportCommentary; hidden?: ReportSection[]; frozenAt?: Date; datePrefs?: DatePrefs }) {
+  // A report's own dates already follow the organisation's clock, written in
+  // the server's time zone, so they are read back in that one.
+  const day = (d: Date) => formatDate(d, { ...datePrefs, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }, 'long');
+  const before = report.key === 'weekly-hiring' ? 'the week before' : report.previousLabel;
+  const positions = (roles: number | null, all: number | null | undefined) => (all != null && all !== roles ? `${number(all)} positions` : undefined);
+  return (
+    <div className="space-y-4">
+      {report.inProgress && (
+        <p role="status" className="rounded-xl border border-amber-500/25 bg-amber-500/10 px-4 py-2 text-sm text-amber-200">
+          {report.period.label} has not ended. These figures run to {day(report.asOf)}, so compare them with the full {before.replace(/^the /, '')} with care.
+        </p>
+      )}
+
+      {commentary?.summary.trim() && (
+        <Section title="Summary"><p className="whitespace-pre-line text-sm leading-relaxed text-neutral-200">{commentary.summary}</p></Section>
+      )}
+
+      <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
+        {report.figures.map((f) => (
+          <Figure
+            key={f.key}
+            label={f.label}
+            value={show(f.value, f.format)}
+            unit={report.key === 'weekly-hiring' && f.key === 'openRoles' ? positions(f.value, report.hiring.openPositions) : undefined}
+            change={changeText(f, before)}
+          />
+        ))}
+        {report.key !== 'weekly-hiring' && (
+          <Figure
+            label={frozenAt ? 'Open roles' : 'Open roles today'}
+            value={number(report.openRoles)}
+            unit={positions(report.openRoles, report.openPositions)}
+            change={frozenAt ? `On ${formatDate(frozenAt, datePrefs, 'long')}` : 'As of now, not the end of the period'}
+          />
+        )}
+      </div>
+
+      {report.key === 'weekly-hiring' ? (
+        <HiringSections report={report} commentary={commentary} hidden={hidden} day={day} />
+      ) : (
+        <WorkforceSections report={report} commentary={commentary} hidden={hidden} frozen={Boolean(frozenAt)} />
       )}
 
       <Section title="How these numbers are worked out">

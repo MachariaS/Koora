@@ -14,6 +14,9 @@ export const DATE_FORMATS: Record<'DMY' | 'MDY' | 'YMD', string> = {
   YMD: 'YYYY-MM-DD',
 };
 
+/** The day a week starts on is kept as 1 for Monday to 7 for Sunday. */
+export const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'] as const;
+
 export const GOALS = {
   HIRING: 'Hiring',
   ATTRITION: 'Attrition',

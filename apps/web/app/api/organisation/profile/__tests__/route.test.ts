@@ -87,6 +87,13 @@ describe('PATCH /api/organisation/profile (O2)', () => {
     expect(auditMock).not.toHaveBeenCalled();
   });
 
+  it('saves the start of the week on its own, as the weekly report does', async () => {
+    agent.updateOrganisationProfile.mockResolvedValue({ before: profile, after: profile, changed: ['weekStart'] });
+    expect((await PATCH(patch({ section: 'preferences', data: { weekStart: 7 } }))).status).toBe(200);
+    expect(agent.updateOrganisationProfile).toHaveBeenCalledWith(expect.objectContaining({ organisationId: 'org1' }), { section: 'preferences', data: { weekStart: 7 } });
+    for (const weekStart of [0, 8, 1.5, 'Monday']) expect((await PATCH(patch({ section: 'preferences', data: { weekStart } }))).status).toBe(422);
+  });
+
   it('refuses a malformed body before touching anything', async () => {
     expect((await PATCH(patch({ section: 'billing', data: {} }))).status).toBe(422);
     expect((await PATCH(patch({ section: 'profile', data: { organisationId: 'org2' } }))).status).toBe(422);

@@ -436,6 +436,8 @@ export * from './flow';
 export * from './spread';
 export * from './filters';
 export * from './reports';
+export { inPipelineOrder, recordHiringState, REPORT_ROLE_LIMIT } from './hiringReport';
+export type { HiringState, StageCount } from './hiringReport';
 export * from './insights';
 export * from './sources';
 export * from './quality';

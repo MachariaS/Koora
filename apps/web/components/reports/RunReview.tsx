@@ -5,7 +5,7 @@ import { useState, useTransition } from 'react';
 import type { ReportRunView, ReportSection } from '@koora/agent';
 import { call, FIELD, message, PRIMARY, Recipients, SECONDARY, type Member } from './shared';
 
-const SECTIONS: Record<ReportSection, string> = { trend: 'Trend', departments: 'By department', mix: 'Location and employment type' };
+const SECTIONS: Record<ReportSection, string> = { trend: 'Trend', departments: 'By department', mix: 'Location and employment type', stages: 'Candidates by stage', roles: 'Open roles' };
 const people = (n: number) => `${n} ${n === 1 ? 'person' : 'people'}`;
 
 /** Review a draft: edit its words, hide sections, choose who gets it, then approve and send. */
@@ -19,10 +19,12 @@ export function RunReview({ run, members }: { run: ReportRunView; members: Membe
   const [busy, setBusy] = useState<string | null>(null);
   const [asking, setAsking] = useState<'send' | 'refresh' | 'delete' | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Each report has sections of its own, and a note for each of them.
+  const sections = (Object.keys(SECTIONS) as ReportSection[]).filter((s) => run.commentary.notes[s] !== undefined);
 
   const dirty =
     summary !== run.commentary.summary ||
-    (Object.keys(SECTIONS) as ReportSection[]).some((s) => notes[s] !== run.commentary.notes[s] || hidden.includes(s) !== run.hiddenSections.includes(s)) ||
+    sections.some((s) => notes[s] !== run.commentary.notes[s] || hidden.includes(s) !== run.hiddenSections.includes(s)) ||
     recipients.join() !== run.recipients.map((r) => r.email).join();
   const outside = recipients.filter((r) => !members.some((m) => m.email.toLowerCase() === r)).length;
 
@@ -57,7 +59,7 @@ export function RunReview({ run, members }: { run: ReportRunView; members: Membe
         Summary
         <textarea value={summary} maxLength={2000} rows={4} onChange={(e) => setSummary(e.target.value)} className={`${FIELD} mt-2 block w-full py-2 leading-relaxed`} />
       </label>
-      {(Object.keys(SECTIONS) as ReportSection[]).map((s) => (
+      {sections.map((s) => (
         <div key={s}>
           <div className="flex items-center justify-between gap-3">
             <label htmlFor={`note-${s}`} className="text-xs font-medium text-neutral-300">{SECTIONS[s]}</label>
