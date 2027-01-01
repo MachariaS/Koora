@@ -101,14 +101,15 @@ export function CustomCardWidget({ title, data, loading = false, cardId, layoutI
     );
   }
 
-  if (!data || data.error) {
+  if (!data || data.error || data.tooFew) {
+    const hidden = data?.tooFew && data.filterNotes?.map((n) => n.detail).join(' ');
     return (
       <div className="flex h-full flex-col">
         <div className="flex items-start justify-between gap-2">
           <p className="text-sm font-medium text-neutral-400">{title}</p>
           {onShowSource && <SourceButton onClick={onShowSource} />}
         </div>
-        <p className="mt-3 text-sm text-neutral-500">{data?.error ?? 'No data available.'}</p>
+        <p className="mt-3 text-sm text-neutral-500">{data?.error ?? (hidden || 'No data available.')}</p>
       </div>
     );
   }
@@ -174,9 +175,10 @@ export function CustomCardWidget({ title, data, loading = false, cardId, layoutI
           <FilterBadges notes={allNotes} />
         </div>
       )}
-      {visual.showTotal && (
+      {visual.showTotal && !(data.value === null && points.length > 0) && (
         <p className="mt-3 text-4xl font-bold tracking-tight text-white">{data.formattedValue}</p>
       )}
+      {data.noData && <p className="mt-1.5 text-xs text-neutral-500">No data in this period</p>}
 
       {visual.showTotal && comparison && (
         <div className="mt-1.5 flex items-center gap-1.5 text-xs">
@@ -203,7 +205,7 @@ export function CustomCardWidget({ title, data, loading = false, cardId, layoutI
         </div>
       )}
 
-      {visual.chart === 'gauge' && target && data.value !== null && (
+      {visual.chart === 'gauge' && target && data.value !== null && !data.noData && (
         <GaugeChart value={data.value} target={target} format={data.valueFormat} color={colors[0]!} />
       )}
       {visual.split && visual.chart === 'heatmap' && (

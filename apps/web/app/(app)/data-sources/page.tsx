@@ -6,6 +6,7 @@ import { MappingModal, type MappingSaved } from '@/components/data-sources/Mappi
 import { SheetTabsModal, type SheetTabsChosen, type TableKind } from '@/components/data-sources/SheetTabsModal';
 import { RestApiModal } from '@/components/data-sources/RestApiModal';
 import { ConnectSystem } from '@/components/data-sources/ConnectSystem';
+import { ReadyCards } from '@/components/cards/ReadyCards';
 import { PushApiModal } from '@/components/data-sources/PushApiModal';
 import type { SheetImport } from '@/lib/sheetSources';
 import { readSpreadsheetLinks } from '@/lib/spreadsheetLinks';
@@ -1265,6 +1266,8 @@ export default function DataSourcesPage() {
           );
         })}
       </section>
+
+      <ReadyCards />
 
       {/* Available connectors */}
       <section className="space-y-4">

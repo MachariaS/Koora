@@ -14,6 +14,7 @@ import {
   executeMetric,
   metricConfigSchema,
   metricFilterSchema,
+  whyHidden,
   type MetricConfig,
   type MetricFieldRegistry,
   type MetricResult,
@@ -199,7 +200,9 @@ function cardNumbers(config: WidgetConfig, result: MetricResult): CardNumbers {
   const metric = config.metricConfig!;
   const warnings: string[] = [];
   const filtered = metric.filters.length > 0 || Boolean(metric.denominator?.filters.length);
-  if (filtered && !result.value && !result.breakdown?.some((b) => b.value)) {
+  const hidden = whyHidden(result);
+  if (hidden) warnings.push(hidden);
+  else if (filtered && !result.value && !result.breakdown?.some((b) => b.value)) {
     warnings.push('No records match. Check the spelling and capitals of each filter value with find_values, or the period.');
   }
   if (!config.ignoreFilters && metric.dateField && metric.dateWindow && metric.dateWindow !== 'all_time') {
@@ -299,7 +302,8 @@ export function buildTools(ctx: AgentContext): LoopTool[] {
             groupable: f.groupable,
             ...(f.dimension ? { sharedDimension: f.dimension } : {}),
             filterable: f.filterable,
-            ...(f.related ? { fromLinkedDataset: f.related.dataset } : f.calc ? { calculated: true } : f.attribute ? { custom: true } : f.enumValues ? { values: f.enumValues } : {}),
+            ...(f.latest ? { use: 'Filter by Yes for the latest only; without it every past record counts too.' } : {}),
+            ...(f.related ? { fromLinkedDataset: f.related.dataset } : f.calc ? { calculated: true, ...(f.enumValues ? { values: f.enumValues } : {}) } : f.attribute ? { custom: true } : f.enumValues ? { values: f.enumValues } : {}),
           })),
     ),
 
@@ -362,11 +366,13 @@ export function buildTools(ctx: AgentContext): LoopTool[] {
         const result = await executeMetric(organisationId, config);
         if (result.error) throw new Error(result.error);
         return {
-          value: result.value,
+          value: result.noData ? null : result.value,
           formattedValue: result.formattedValue,
           ...(result.breakdown ? { breakdown: result.breakdown.slice(0, 12) } : {}),
           ...(result.split ? { secondBreakdown: result.split.cells.slice(0, 60), ...(result.split.cells.length > 60 ? { secondBreakdownCells: result.split.cells.length } : {}) } : {}),
           ...(result.comparison ? { comparison: result.comparison } : {}),
+          // What the number covers and which groups are hidden (F5), so it is never given as 0 or as everyone.
+          ...(result.filterNotes ? { notes: result.filterNotes.map((n) => n.detail) } : {}),
         };
       },
     ),

@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
+import { ReadyCards } from '@/components/cards/ReadyCards';
 import type { TabState, WorkbookTabView } from '@/lib/workbooks';
 
 const KINDS = [
@@ -146,6 +147,8 @@ export function WorkbookReview({ workbookId, initial, canImport }: Props) {
           {message}
         </p>
       )}
+
+      {canImport && !busy && done > 0 && <ReadyCards only={tabs.flatMap((t) => t.datasetId ?? [])} />}
 
       <ul className="space-y-2">
         {tabs.map((tab) => {

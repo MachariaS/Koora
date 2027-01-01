@@ -42,7 +42,12 @@ export default async function ImportStatusPage({
     notFound();
   }
 
-  const meta = (importRun.metadata ?? {}) as { fileName?: string; cleanup?: Partial<CleanupSummary>; linkProblems?: string[] };
+  const meta = (importRun.metadata ?? {}) as {
+    fileName?: string;
+    cleanup?: Partial<CleanupSummary>;
+    linkProblems?: string[];
+    datasetTarget?: { datasetId: string };
+  };
 
   return (
     <main className="space-y-8">
@@ -57,6 +62,7 @@ export default async function ImportStatusPage({
       <ImportStatusClient
         importRunId={importRunId}
         isManager={user.role === 'OWNER' || user.role === 'ADMIN'}
+        datasetId={meta.datasetTarget?.datasetId ?? null}
         initial={{
           status: importRun.status,
           rowsTotal: importRun.rowsTotal,

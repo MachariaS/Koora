@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { FailedImportActions } from './FailedImportActions';
+import { ReadyCards } from '@/components/cards/ReadyCards';
 import { describeCleanup, type CleanupSummary } from '@koora/db/src/cleanup';
 import { useDates } from '@/components/DatePrefsProvider';
 
@@ -23,6 +24,8 @@ interface ImportRunSnapshot {
 interface Props {
   importRunId: string;
   isManager: boolean;
+  /** The dataset its rows went into, when they are not people or hiring. */
+  datasetId: string | null;
   initial: ImportRunSnapshot;
 }
 
@@ -55,7 +58,7 @@ function StatusBadge({ status }: { status: string }) {
   );
 }
 
-export function ImportStatusClient({ importRunId, isManager, initial }: Props) {
+export function ImportStatusClient({ importRunId, isManager, datasetId, initial }: Props) {
   const dates = useDates();
   const [data, setData] = useState<ImportRunSnapshot>(initial);
 
@@ -204,6 +207,8 @@ export function ImportStatusClient({ importRunId, isManager, initial }: Props) {
       {data.status === 'FAILED' && (
         <FailedImportActions importRunId={importRunId} isManager={isManager} problem={data.restartProblem ?? null} />
       )}
+
+      {data.status === 'COMPLETE' && datasetId && isManager && <ReadyCards only={[datasetId]} />}
 
       {/* CTA */}
       {data.status === 'COMPLETE' && (

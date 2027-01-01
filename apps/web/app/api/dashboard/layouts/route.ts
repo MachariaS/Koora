@@ -5,6 +5,8 @@ import { viewerForbidden } from '@/lib/agent/session';
 import { z } from 'zod';
 import { prisma } from '@koora/db';
 import { layoutConfigSchema, parseBody } from '@/lib/validation';
+import { createJourney } from '@/lib/cardSets';
+import { JOURNEY_TEMPLATE } from '@/lib/widgets/templates';
 import { audit } from '@/lib/audit';
 
 export async function GET() {
@@ -49,13 +51,23 @@ export async function POST(request: NextRequest) {
 
   const parsed = await parseBody(
     request,
-    z.object({
-      name: z.string().trim().min(1, 'name is required.'),
-      layoutConfig: layoutConfigSchema,
-    }),
+    z
+      .object({
+        name: z.string().trim().min(1, 'name is required.'),
+        layoutConfig: layoutConfigSchema.optional(),
+        /** A dashboard built here, from what the organisation has (F5). */
+        template: z.literal(JOURNEY_TEMPLATE).optional(),
+      })
+      .refine((b) => Boolean(b.layoutConfig) !== Boolean(b.template), 'Send a layout or a template.'),
   );
   if ('error' in parsed) return parsed.error;
   const body = parsed.data;
+
+  if (body.template) {
+    const made = await createJourney({ id: user.id, organisationId: user.organisationId, role: user.role }, body.name);
+    if (!made) return NextResponse.json({ error: 'There is nothing in Koora for this dashboard to show yet. Import your people first.' }, { status: 422 });
+    return NextResponse.json({ layout: made.dashboard, leftOut: made.leftOut });
+  }
 
   const layout = await prisma.dashboardLayout.create({
     data: {

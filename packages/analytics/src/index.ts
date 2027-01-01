@@ -442,6 +442,8 @@ export * from './quality';
 export * from './dimensions';
 export * from './calculated';
 export * from './links';
+export { purposeHints } from './purposes';
+export * from './purposeSetup';
 export * from './relationships';
 export * from './records';
 export { ExpressionError, FORMULA_FUNCTIONS, MAX_FORMULA_LENGTH } from './expressions';

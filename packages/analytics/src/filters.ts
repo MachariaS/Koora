@@ -53,9 +53,11 @@ export function isCustomFieldKey(key: string): boolean {
  */
 export function filterKeyFor(key: string, fields: MetricFieldRegistry): FilterKey | null {
   const field = fields[key];
-  // A calculated or linked field is not on the record itself, so a whole dashboard cannot be filtered by it.
-  if (!field || field.calc || field.related || !field.groupable || !field.filterable || field.grain) return null;
+  if (!field || field.calc || !field.groupable || !field.filterable || field.grain) return null;
   if (field.type !== 'string' && field.type !== 'enum') return null;
+  // A linked field is not on the record itself, so a whole dashboard cannot be filtered by it, unless it
+  // stands for a shared one. A rating names people too: filtered to one, every other card would be about them (F5).
+  if ((field.related && !field.dimension) || field.personal) return null;
   if (field.dimension === 'department') return DEPARTMENT_FILTER;
   if (field.dimension === 'location') return 'employee.location';
   if (field.dimension) return null;
@@ -79,19 +81,20 @@ export function filterFieldOptions(fields: MetricFieldRegistry, access: MetricAc
 /** How a record type reaches a filter's field: its own field, or through the role or application it belongs to. */
 interface Reach {
   path: string[];
+  key: string;
   field: MetricField;
 }
 
 function reach(key: string, model: MetricModel, fields: MetricFieldRegistry, access: MetricAccess): Reach | null {
   const field = fields[key];
   if (!field) return null;
-  if (field.model === model) return { path: [], field };
-  if (field.model === 'pipelineRole' && model === 'application') return { path: ['pipelineRole'], field };
-  if (field.model === 'pipelineRole' && model === 'offer') return { path: ['application', 'pipelineRole'], field };
-  if (field.model === 'application' && model === 'offer') return { path: ['application'], field };
+  if (field.model === model) return { path: [], key, field };
+  if (field.model === 'pipelineRole' && model === 'application') return { path: ['pipelineRole'], key, field };
+  if (field.model === 'pipelineRole' && model === 'offer') return { path: ['application', 'pipelineRole'], key, field };
+  if (field.model === 'application' && model === 'offer') return { path: ['application'], key, field };
   if (field.dimension) {
     const own = dimensionFieldFor(model, field.dimension, fields);
-    if (own && (access.restricted || !fields[own]!.restricted)) return { path: [], field: fields[own]! };
+    if (own && (access.restricted || !fields[own]!.restricted)) return { path: [], key: own, field: fields[own]! };
   }
   return null;
 }
@@ -140,6 +143,8 @@ export interface FilterScope {
   clauses(model: CoreModel): Array<Record<string, unknown>>;
   /** For dataset rows, whose values are checked in memory. */
   keepRow(model: MetricModel): ((row: Row) => boolean) | undefined;
+  /** The fields keepRow reads, so that linked ones can be put on the row first. */
+  reads(model: MetricModel): string[];
 }
 
 interface Spellings {
@@ -211,6 +216,11 @@ export function buildFilterScope(
         out.push(r ? nest(r.path, valueClause(r.field, filter.values, spell(r.field.dimension))) : { id: { in: [] } });
       }
       return out;
+    },
+    reads(model) {
+      if (!isDatasetModel(model)) return [];
+      const department = departments?.length ? dimensionFieldFor(model, 'department', fields) : null;
+      return [...(department ? [department] : []), ...filters.flatMap((f) => reach(f.field, model, fields, { restricted: true })?.key ?? [])];
     },
     keepRow(model) {
       if (!isDatasetModel(model)) return undefined;

@@ -6,9 +6,11 @@
 import { periodLabel } from '@koora/db';
 import {
   MEMBER_ACCESS,
+  MIN_GROUP_SIZE,
   applyDashboardFilters,
   dimensionFieldFor,
   executeMetric,
+  fieldsUsedBy,
   filterKeyFor,
   resolveMetricWindow,
   validateMetricConfig,
@@ -93,6 +95,8 @@ export function pointFields(config: MetricConfig, fields: MetricFieldRegistry, r
         key !== rowKey &&
         f.groupable &&
         !f.restricted &&
+        // Nor is a rating: "the people rated 1" is what is being protected (F5).
+        !f.personal &&
         !f.grain &&
         (f.type === 'string' || f.type === 'enum') &&
         f.dimension !== 'employee' &&
@@ -150,9 +154,16 @@ export async function explainPoint(
   if (at < 0) return fail(`"${label}" is not on this card any more. Refresh the dashboard and try again.`);
 
   const { aggregation } = config;
-  const basis: PointExplanation['basis'] =
-    aggregation === 'count' || aggregation === 'sum' ? 'parts' : aggregation === 'average' || aggregation === 'rate' ? 'weighted' : 'own';
-  const notes: string[] = [];
+  // With small groups left out, the ones shown no longer add up to the whole (F5).
+  const personal = fieldsUsedBy(config).some((key) => fields[key]?.personal);
+  const basis: PointExplanation['basis'] = personal
+    ? 'own'
+    : aggregation === 'count' || aggregation === 'sum'
+      ? 'parts'
+      : aggregation === 'average' || aggregation === 'rate'
+        ? 'weighted'
+        : 'own';
+  const notes: string[] = personal ? [`Groups of fewer than ${MIN_GROUP_SIZE} people are not shown.`] : [];
   let currentPeriod: string;
   let previousPeriod: string;
   let previousValue: number | null;
@@ -230,7 +241,7 @@ export async function explainPoint(
     const past = await run(earlier, undefined, others);
     if (past.error) return fail(past.error);
     previousValue = past.breakdown?.find((b) => b.label === label)?.value ?? (basis === 'parts' ? 0 : null);
-    if (previousValue === null) return fail(`${label} has no records from ${previousPeriod}, so there is nothing to compare it with.`);
+    if (previousValue === null) return fail(`${label} has no records${personal ? ', or too few people to show,' : ''} from ${previousPeriod}, so there is nothing to compare it with.`);
     sides = async (field) => {
       const [current, previous] = await Promise.all([run(config, field), run(earlier, field, others)]);
       return current.error || previous.error ? null : [cellsOf(current, label), cellsOf(previous, label)];

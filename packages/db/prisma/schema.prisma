@@ -838,6 +838,10 @@ model Dataset {
   timeColumn     String?
   /// day, week, month, quarter or year
   grain          String?
+  /// What it holds, once a person has said so (F5): performance, pay, leave, or other when it is none of them.
+  purpose        String?
+  /// Which column is the person, rating, pay and so on, by FieldDefinition key, with the few choices that go with them.
+  roles          Json?
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
 

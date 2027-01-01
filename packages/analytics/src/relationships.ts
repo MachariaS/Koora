@@ -118,7 +118,9 @@ export async function checkDatasetLink(organisationId: string, aKey: string, bKe
       422,
     );
   }
-  const check = bSide.repeated.size ? measureLink(b, a, bRows, aRows, fields) : measureLink(a, b, aRows, bRows, fields);
+  // When each record matches one record, the dataset takes its fields from the employee, not the other way round.
+  const swap = bSide.repeated.size > 0 || (a.model === 'employee' && !aSide.repeated.size);
+  const check = swap ? measureLink(b, a, bRows, aRows, fields) : measureLink(a, b, aRows, bRows, fields);
   if (!check.matched) throw new DatasetLinkError(`No value of ${a.label} is the same as a value of ${b.label}, so nothing would match.`, 422);
   return check;
 }

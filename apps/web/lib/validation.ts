@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
+import { DATASET_PURPOSES, OTHER_PURPOSE } from '@koora/db/src/purpose';
 import { targetSchema } from '@koora/agent/target';
 import { visualSpecSchema } from '@koora/agent/visual';
 import { filterValuesSchema } from '@/lib/widgets/query';
@@ -145,6 +146,36 @@ const joinKey = z.string().min(1).max(200);
 /** Two fields to match. Which side is which is worked out from the data. */
 export const datasetLinkSchema = z.object({ a: joinKey, b: joinKey }).strict();
 export const datasetLinkRestoreSchema = z.object({ restore: z.literal(true) }).strict();
+
+const roleColumn = z.string().min(1).max(60).optional();
+const choiceValue = z.string().min(1).max(200);
+const cardSetDataset = z.string().min(1).max(40);
+/** What a dataset holds and which column is which (F5), or that it is none of the kinds Koora has cards for. */
+export const cardSetSchema = z.discriminatedUnion('purpose', [
+  z.object({ datasetId: cardSetDataset, purpose: z.literal(OTHER_PURPOSE) }).strict(),
+  z
+    .object({
+      datasetId: cardSetDataset,
+      purpose: z.enum(DATASET_PURPOSES),
+      roles: z
+        .object({
+          columns: z
+            .object({
+              person: roleColumn, rating: roleColumn, period: roleColumn, date: roleColumn, amount: roleColumn,
+              currency: roleColumn, frequency: roleColumn, days: roleColumn, type: roleColumn, status: roleColumn,
+            })
+            .strict(),
+          low: z.number().finite().min(0, 'A low rating starts at 0 or above.').optional(),
+          currency: choiceValue.optional(),
+          frequency: choiceValue.optional(),
+          taken: z.array(choiceValue).max(30).optional(),
+        })
+        .strict(),
+      /** Make the dashboard too, rather than only saving the columns. */
+      dashboard: z.boolean(),
+    })
+    .strict(),
+]);
 
 /** A question about which records have a problem (D3.4). */
 export const dataQuestionSchema = z.object({ question: z.string().trim().min(3, 'Ask a question first.').max(300) }).strict();

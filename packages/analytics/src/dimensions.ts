@@ -1,5 +1,5 @@
 import { prisma, DIMENSIONS, DIMENSION_LABELS, dimensionAcceptsType, dimensionValueKey, type Dimension } from '@koora/db';
-import { METRIC_FIELDS, dimensionFieldFor, getCustomMetricFields, modelLabelFor, type MetricFieldRegistry } from './metrics';
+import { METRIC_FIELDS, dimensionFieldFor, getCustomMetricFields, modelLabelFor, type MetricFieldRegistry, type MetricModel } from './metrics';
 
 // ── Shared dimensions (F3.3) ─────────────────────────────────────────────────
 // An organisation says which column of each dataset is its department,
@@ -38,6 +38,12 @@ function ref(fieldKey: string, fields: MetricFieldRegistry): DimensionFieldRef {
   return { fieldKey, label: f.label, dataset: modelLabelFor(f.model, fields) };
 }
 
+/** The field that already carries a dimension. One taken from each person's own record (F5) gives way to a column of the dataset. */
+function carrierOf(model: MetricModel, dimension: Dimension, fields: MetricFieldRegistry): string | null {
+  const key = dimensionFieldFor(model, dimension, fields);
+  return key && !fields[key]!.related ? key : null;
+}
+
 /** Whether a field could carry a dimension, ignoring what is already linked. */
 function linkable(fieldKey: string, dimension: Dimension, fields: MetricFieldRegistry): boolean {
   const f = fields[fieldKey];
@@ -64,7 +70,7 @@ export async function getDimensionSettings(organisationId: string): Promise<Dime
       .filter((l) => l.dimension === key && fields[l.fieldKey]?.dimension === key)
       .map((l) => ({ id: l.id, ...ref(l.fieldKey, fields) })),
     eligible: Object.keys(custom)
-      .filter((k) => !linkedKeys.has(k) && linkable(k, key, fields) && !dimensionFieldFor(fields[k]!.model, key, fields))
+      .filter((k) => !linkedKeys.has(k) && linkable(k, key, fields) && !carrierOf(fields[k]!.model, key, fields))
       .map((k) => ref(k, fields)),
     aliases: aliases.filter((a) => a.dimension === key).map((a) => ({ id: a.id, alias: a.alias, canonical: a.canonical })),
   }));
@@ -84,7 +90,7 @@ export async function linkDimensionField(organisationId: string, dimension: Dime
   }
   const existing = await prisma.dimensionLink.findUnique({ where: { organisationId_fieldKey: { organisationId, fieldKey } } });
   if (existing) throw new DimensionError(`${field.label} is already linked to a shared dimension.`, 409);
-  const other = dimensionFieldFor(field.model, dimension, fields);
+  const other = carrierOf(field.model, dimension, fields);
   if (other) {
     throw new DimensionError(
       `${modelLabelFor(field.model, fields)} already has a ${DIMENSION_LABELS[dimension].toLowerCase()} field: ${fields[other]!.label}.`,

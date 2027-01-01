@@ -60,6 +60,8 @@ export interface WorkbookTabView {
   rows: number | null;
   rowsImported: number | null;
   rowsFailed: number;
+  /** The dataset its rows are in, once imported as other data. */
+  datasetId: string | null;
   /** What has to be settled before it can be imported. */
   decision: string | null;
   /** Worth knowing, but nothing to settle. */
@@ -178,6 +180,7 @@ export function describeWorkbook(runs: WorkbookRun[], held: InKoora): WorkbookTa
       rows: run.rowsTotal ?? run.metadata.totalRows ?? null,
       rowsImported: state === 'done' ? run.rowsProcessed : null,
       rowsFailed: state === 'done' ? (run.rowsFailed ?? 0) : 0,
+      datasetId: (state === 'done' && run.metadata.datasetTarget?.datasetId) || null,
       decision: state === 'ready' ? decisionFor(run, runs, held) : null,
       notes: state === 'ready' ? notesFor(run, runs, held) : (run.metadata.linkProblems ?? []),
       error: state === 'failed' || state === 'unread' || (state === 'done' && run.rowsFailed) ? firstError(run.errorLog) : null,

@@ -6,7 +6,7 @@
 import type OpenAI from 'openai';
 import type { ChatCompletionMessageParam } from 'openai/resources/chat/completions';
 import { buildTools } from '@koora/agent';
-import { getMetricFields, type MetricFieldRegistry } from '@koora/analytics';
+import { getMetricFields, purposeHints, type MetricFieldRegistry } from '@koora/analytics';
 import { runToolLoop, type ProviderName, type Redactor, type ToolCallRecord } from '@platform/ai';
 import type { FilterValues } from '@/lib/widgets/query';
 
@@ -47,6 +47,7 @@ function describeView(view: FilterValues | undefined): string {
  * go last.
  */
 export function buildAskSystemPrompt(fields: MetricFieldRegistry, today: Date, view?: FilterValues): string {
+  const hints = purposeHints(fields);
   return `You are Ask Koora, the assistant in Koora, a people analytics platform. You answer HR leaders' questions about their own organisation's data.
 
 Rules:
@@ -64,7 +65,7 @@ Rules:
 
 Fields:
 ${describeFieldsCompactly(fields)}
-
+${hints ? `\n${hints}\n- Ratings and pay of small groups are hidden. When a result has notes, say what is hidden; never call a hidden number zero or missing.\n` : ''}
 Today is ${today.toISOString().slice(0, 10)}. ${describeView(view)}`;
 }
 

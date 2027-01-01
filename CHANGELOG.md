@@ -7,6 +7,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ## [Unreleased]
 
 ### Added
+- Ready-made dashboards for performance reviews, pay and leave (F5). Koora recognises each kind of
+  dataset from its columns. After an import, or from Data Sources, an Owner or Admin checks which column
+  is which and Koora makes the dashboard: average rating, its spread and the share of low ratings;
+  average pay by department and level, and how pay changed; days of leave by type, department and month.
+  Cards that need a column or link that is missing are left out and named. The people are matched with
+  the employee list on the way. “From hire to performance” is a new dashboard template that follows
+  people from applying to how they are rated, using whatever has been imported.
+- Ratings and pay are protected everywhere, for the AI too. Averages are hidden for groups of under 5
+  people, and so is a second group when it would give a hidden one away. Different currencies are never
+  added up or averaged together. Pay columns are closed to Members from the moment they are imported.
+  A card says which review period it shows and how many people it covers.
 - Set up a whole workbook in one go (F4). Choosing two or more tabs of a spreadsheet, or tables of an
   Airtable base, opens one review screen: what Koora thinks each holds, its rows, and anything that
   needs a decision. Import all brings in people, then jobs, applications and offers, then everything
@@ -48,6 +59,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Open roles show how many positions they hire for, on the dashboard and in reports.
 
 ### Fixed
+- An average or rate with no records behind it shows “—” and “No data in this period” instead of 0, and
+  is no longer compared with another period as if it were 0. Ask Koora is told the same.
+- Charts of a sum by day, week, month or year include the periods with nothing in them.
 - Koora on a phone is finished (F2): dashboards are for viewing only below 640 px, the imports page and
   long emails in Settings no longer scroll the page sideways, and the chosen settings tab is always in
   view. Cards' positions are saved only while someone is editing, so a phone can never change them.

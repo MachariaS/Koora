@@ -12,6 +12,7 @@ import {
   getHeadcount,
   getMetricFields,
   ANOMALY_THRESHOLD_PCT,
+  whyHidden,
   type DashboardFilters,
   type MetricConfig,
   type MetricFieldRegistry,
@@ -122,7 +123,7 @@ async function buildExplainSystemPrompt(
   const lines: string[] = [
     `Metric: "${title}"`,
     `Definition: ${describeMetricConfig(config, fields)}`,
-    `Current value: ${result.formattedValue} (raw: ${result.value})`,
+    result.noData ? 'Current value: none, because no record in this period has one to measure' : `Current value: ${result.formattedValue} (raw: ${result.value})`,
   ];
 
   // Say what the dashboard filters did, so the explanation is about the number on screen.
@@ -156,6 +157,8 @@ async function buildExplainSystemPrompt(
         .join('; ')}`,
     );
   }
+
+  for (const note of result.filterNotes ?? []) lines.push(`Note: ${note.detail}`);
 
   if (deptBreakdown?.length) {
     lines.push(`Breakdown by department: ${deptBreakdown.map((b) => `${b.label}: ${b.value}`).join(', ')}`);
@@ -244,7 +247,8 @@ async function handleExplain(
   if (body.point) return handleExplainPoint(organisationId, title, config, body.point, fields, dashboard);
 
   const result = await executeMetric(organisationId, config, fields, undefined, dashboard);
-  if (result.error) return NextResponse.json({ error: result.error }, { status: 400 });
+  const problem = result.error ?? whyHidden(result);
+  if (problem) return NextResponse.json({ error: problem }, { status: 400 });
 
   const deptBreakdown = await getDeptBreakdown(organisationId, config, fields, dashboard);
   const [systemPrompt, redactor] = await Promise.all([

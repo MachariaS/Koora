@@ -4,8 +4,9 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { filtersToQuery } from '@/lib/widgets/query';
-import { DASHBOARD_TEMPLATES } from '@/lib/widgets/templates';
+import { DASHBOARD_TEMPLATES, JOURNEY_TEMPLATE } from '@/lib/widgets/templates';
 import type { FilterValues } from '@/components/analytics/FilterBar';
+import { LeftOutList, type LeftOutCard } from '@/components/cards/LeftOutList';
 
 export interface SidebarLayout {
   id: string;
@@ -26,8 +27,11 @@ export function DashboardSidebar({ layouts, currentLayoutId, filters, readOnly =
   const router = useRouter();
   const [creating, setCreating] = useState(false);
   const [newName, setNewName] = useState('');
-  const [template, setTemplate] = useState<keyof typeof DASHBOARD_TEMPLATES>('blank');
+  const [template, setTemplate] = useState<string>('blank');
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  /** What a dashboard just made had to leave out, and why. */
+  const [leftOut, setLeftOut] = useState<LeftOutCard[]>([]);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState('');
 
@@ -40,19 +44,26 @@ export function DashboardSidebar({ layouts, currentLayoutId, filters, readOnly =
   async function handleCreate() {
     if (!newName.trim() || busy) return;
     setBusy(true);
+    setError(null);
+    setLeftOut([]);
     try {
-      const def = DASHBOARD_TEMPLATES[template];
+      const from = template === JOURNEY_TEMPLATE ? { template } : { layoutConfig: DASHBOARD_TEMPLATES[template]!.build() };
       const res = await fetch('/api/dashboard/layouts', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: newName.trim(), layoutConfig: def.build() }),
+        body: JSON.stringify({ name: newName.trim(), ...from }),
       });
-      if (res.ok) {
-        const data = (await res.json()) as { layout: { id: string } };
-        setCreating(false);
-        setNewName('');
-        router.push(hrefFor(data.layout.id));
+      const data = (await res.json().catch(() => ({}))) as { layout?: { id: string }; leftOut?: LeftOutCard[]; error?: string };
+      if (!res.ok || !data.layout) {
+        setError(data.error ?? 'The dashboard could not be made. Try again.');
+        return;
       }
+      setCreating(false);
+      setNewName('');
+      setLeftOut(data.leftOut ?? []);
+      router.push(hrefFor(data.layout.id));
+    } catch {
+      setError('Koora could not be reached. Check your connection and try again.');
     } finally {
       setBusy(false);
     }
@@ -162,10 +173,19 @@ export function DashboardSidebar({ layouts, currentLayoutId, filters, readOnly =
             {Object.entries(DASHBOARD_TEMPLATES).map(([key, t]) => (
               <option key={key} value={key}>{t.label}</option>
             ))}
+            <option value={JOURNEY_TEMPLATE}>From hire to performance</option>
           </select>
+          {template === JOURNEY_TEMPLATE && (
+            <p className="text-xs text-neutral-500">Hiring, retention, ratings and leave on one page, using whichever of these you have imported.</p>
+          )}
+          {error && (
+            <p role="alert" className="text-xs text-red-300">
+              {error}
+            </p>
+          )}
           <div className="flex gap-2">
             <button
-              onClick={() => setCreating(false)}
+              onClick={() => { setCreating(false); setError(null); }}
               className="flex-1 rounded border border-neutral-700 py-1 text-xs text-neutral-400 hover:text-neutral-200"
             >
               Cancel
@@ -189,6 +209,16 @@ export function DashboardSidebar({ layouts, currentLayoutId, filters, readOnly =
           </svg>
           New dashboard
         </button>
+      )}
+
+      {leftOut.length > 0 && (
+        <div role="status" className="space-y-2 rounded-lg border border-neutral-800 bg-neutral-900 p-3 text-xs text-neutral-400">
+          <p className="font-medium text-neutral-200">Left out for now</p>
+          <LeftOutList cards={leftOut} />
+          <button onClick={() => setLeftOut([])} className="text-teal-400 hover:text-teal-300">
+            Got it
+          </button>
+        </div>
       )}
     </aside>
   );

@@ -93,6 +93,8 @@ const routes: Record<string, { allowed: Role[]; call: () => Promise<Call> }> = {
   'branding PATCH': { allowed: ['OWNER', 'ADMIN'], call: async () => { const m = await import('../organisation/branding/route'); return () => m.PATCH(req({})); } },
   'profile PATCH': { allowed: ['OWNER', 'ADMIN'], call: async () => { const m = await import('../organisation/profile/route'); return () => m.PATCH(req({ section: 'preferences', data: { timezone: 'Africa/Nairobi', currency: 'KES', fiscalYearStart: 1, dateFormat: 'DMY' } })); } },
   'digest PUT': { allowed: ['OWNER', 'ADMIN'], call: async () => { const m = await import('../settings/digest/route'); return () => m.PUT(req({})); } },
+  'card sets GET': { allowed: ['OWNER', 'ADMIN'], call: async () => { const m = await import('../card-sets/route'); return () => m.GET(new NextRequest('http://localhost/api/card-sets')); } },
+  'card sets POST': { allowed: ['OWNER', 'ADMIN'], call: async () => { const m = await import('../card-sets/route'); return () => m.POST(req({ datasetId: 'd1', purpose: 'other' })); } },
   'team fields GET': { allowed: ['OWNER', 'ADMIN'], call: async () => { const m = await import('../team/fields/route'); return () => m.GET(); } },
   'team invite POST': { allowed: ['OWNER', 'ADMIN'], call: async () => { const m = await import('../team/route'); return () => m.POST(req({ email: 'new@acme.co', role: 'VIEWER' })); } },
   'member role PATCH': { allowed: ['OWNER', 'ADMIN'], call: async () => { const m = await import('../team/members/[id]/route'); return () => m.PATCH(req({ role: 'VIEWER' }), params); } },

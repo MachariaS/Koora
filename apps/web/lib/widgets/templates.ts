@@ -7,6 +7,9 @@ export interface DashboardTemplate {
   build: () => LayoutConfig;
 }
 
+/** Built on the server, because what it shows depends on what the organisation has imported (F5). */
+export const JOURNEY_TEMPLATE = 'hire-to-performance';
+
 export const DASHBOARD_TEMPLATES: Record<string, DashboardTemplate> = {
   blank: {
     label: 'Blank',

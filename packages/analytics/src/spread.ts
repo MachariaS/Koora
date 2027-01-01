@@ -9,7 +9,7 @@ import type { MetricConfig, MetricField } from './metrics';
 export const SPREAD_KINDS = ['histogram', 'box', 'scatter'] as const;
 export type SpreadKind = (typeof SPREAD_KINDS)[number];
 
-type FieldLike = Pick<MetricField, 'label' | 'format' | 'restricted'> & { calc?: { reads: string[] } };
+type FieldLike = Pick<MetricField, 'label' | 'format' | 'restricted' | 'personal'> & { calc?: { reads: string[] } };
 
 /**
  * Pay, whether or not anybody marked the field restricted: a chart of single
@@ -18,6 +18,7 @@ type FieldLike = Pick<MetricField, 'label' | 'format' | 'restricted'> & { calc?:
 export function isPayField(field: FieldLike, fields: Record<string, FieldLike>): boolean {
   return (
     Boolean(field.restricted) ||
+    field.personal === 'pay' ||
     field.format === 'currency' ||
     /\b(pay|payroll|salar(y|ies)|wages?|compensation|remuneration|bonus(es)?|earnings|ctc)\b/i.test(field.label) ||
     (field.calc?.reads ?? []).some((key) => fields[key] !== undefined && fields[key] !== field && isPayField(fields[key]!, fields))
@@ -36,7 +37,9 @@ export function spreadsFor(
   if (!measuresValues(config.aggregation)) return [];
   const seen = (key: string) => fields[key] !== undefined && (access.restricted || !isPayField(fields[key]!, fields));
   if (!seen(config.field)) return [];
-  return ['histogram', 'box', ...(config.compareWith && seen(config.compareWith) ? (['scatter'] as const) : [])];
+  // A scatter has a dot for each person, and the number beside a rating can say whose it is.
+  const dots = config.compareWith && seen(config.compareWith) && (access.restricted || ![config.field, config.compareWith].some((key) => fields[key]!.personal));
+  return ['histogram', 'box', ...(dots ? (['scatter'] as const) : [])];
 }
 
 export interface SpreadBin {

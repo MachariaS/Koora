@@ -24,6 +24,8 @@ export function useTestDatabase(): void {
   if (process.env.CI) {
     throw new Error('TEST_DATABASE_URL must be set in CI so the database tests run.');
   }
+  // Without this, Prisma reads the address in .env, and a suite that forgot to skip would change a real database.
+  process.env.DATABASE_URL = 'postgresql://set-test-database-url.invalid/none';
 }
 
 /** Creates an organisation with a unique slug. Every fixture hangs off it. */
@@ -57,6 +59,8 @@ export async function createTestUser(
 
 /** Deletes an organisation and everything created under it. */
 export async function deleteTestOrg(prisma: PrismaClient, organisationId: string): Promise<void> {
+  // Prisma reads "organisationId: undefined" as no filter at all, which would empty these tables for everyone.
+  if (!organisationId) throw new Error('deleteTestOrg needs the ID of an organisation.');
   await prisma.offer.deleteMany({ where: { organisationId } });
   await prisma.application.deleteMany({ where: { pipelineRole: { organisationId } } });
   await prisma.pipelineRole.deleteMany({ where: { organisationId } });

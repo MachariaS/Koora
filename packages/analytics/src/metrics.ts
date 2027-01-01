@@ -2,6 +2,7 @@ import { z } from 'zod';
 import {
   prisma,
   DIMENSIONS,
+  comparePeriods,
   dimensionAcceptsType,
   dimensionValueKey,
   isDatasetGrain,
@@ -12,7 +13,7 @@ import {
 } from '@koora/db';
 import { DATASET_GRAINS } from '@koora/db/src/datasets';
 import { ExpressionError, compileExpression, type CompiledExpression, type ExprType } from './expressions';
-import { attachRelated, relatedFields, type DatasetLinkLike, type RelatedField } from './links';
+import { attachRelated, joinValue, relatedFields, type DatasetLinkLike, type JoinField, type RelatedField } from './links';
 import {
   filterKeyFor,
   fitFieldFilters,
@@ -21,7 +22,10 @@ import {
   type FieldFilter,
   type FilterScope,
 } from './filters';
-import { boxes, histogram, measuresValues, scatter, spreadsFor, type Spread, type SpreadKind } from './spread';
+import { MIN_GROUP_SIZE } from './flow';
+import { markPurposes, purposeFields, purposesOf } from './purposes';
+import { cellId, hideSmall } from './smallGroups';
+import { boxes, histogram, isPayField, measuresValues, scatter, spreadsFor, type Spread, type SpreadKind } from './spread';
 
 // ── Field registry ───────────────────────────────────────────────────────────
 // Whitelist of fields that the custom-card metric engine is allowed to query.
@@ -54,7 +58,16 @@ export interface MetricField {
   /** Key inside the record's `attributes` JSON, for a custom field (F3.1). */
   attribute?: string;
   /** For a calculated field (D1.5): the fields its formula reads, and how to work it out for a record. */
-  calc?: { formula: string; reads: string[]; run: (row: Row) => unknown };
+  calc?: {
+    formula: string;
+    reads: string[];
+    run: (row: Row) => unknown;
+    /**
+     * For a field that depends on the other records (F5): puts each record's answer on it before `run` reads it.
+     * Returns what it found, for the badge of a card that keeps only its "Yes" records.
+     */
+    prepare?: (rows: Row[]) => { badge?: string; detail: string } | null;
+  };
   /** For a field that comes from a linked dataset (D1.4). */
   related?: RelatedField;
   /** Visible only to Owner and Admin once roles ship (F3.6). */
@@ -67,6 +80,16 @@ export interface MetricField {
   dimension?: Dimension;
   /** Counts people employed on a date (started, not yet left), like the built-in headcount. */
   headcount?: boolean;
+  /** Says how one person is rated or paid (F5), so a figure that reads it is shown only for MIN_GROUP_SIZE people or more. */
+  personal?: 'rating' | 'pay';
+  /** For pay: the fields that say its currency and how often it is paid. Amounts that differ in either are never combined. */
+  unit?: string[];
+  /** Its values name periods, such as review cycles, so a breakdown runs oldest first. */
+  periods?: boolean;
+  /** "Yes" on each person's latest record, or the latest period's, whatever the dashboard's dates. */
+  latest?: boolean;
+  /** On a dataset's row count: the field that says who each row is about, and what its rows are called. */
+  about?: { person: string; rows?: string };
 }
 
 /** A registry of fields: the built-in METRIC_FIELDS plus an organisation's custom fields. */
@@ -202,6 +225,9 @@ export interface DatasetLike {
   name: string;
   timeColumn: string | null;
   grain: string | null;
+  /** What a person said it holds (F5), and which column is which. */
+  purpose?: string | null;
+  roles?: unknown;
 }
 
 /**
@@ -261,6 +287,8 @@ export function calculatedMetricField(
   const type: FieldValueType = compiled.type === 'number' || compiled.type === 'date' ? compiled.type : 'string';
   const read = compiled.reads.map((key) => fields[key]!);
   const modelLabel = read.find((f) => f.modelLabel)?.modelLabel;
+  // A formula that reads the currency itself is taken to convert it.
+  const unit = [...new Set(read.flatMap((f) => f.unit ?? []))].filter((key) => !compiled.reads.includes(key));
   return {
     ...(modelLabel ? { modelLabel } : {}),
     label,
@@ -279,6 +307,8 @@ export function calculatedMetricField(
     groupable: type === 'string',
     filterable: true,
     ...(read.some((f) => f.restricted) ? { restricted: true } : {}),
+    ...(read.some((f) => f.personal) ? { personal: read.some((f) => f.personal === 'pay') ? ('pay' as const) : ('rating' as const) } : {}),
+    ...(unit.length ? { unit } : {}),
   };
 }
 
@@ -328,6 +358,8 @@ export function fieldsFromDefinitions(
       ...(d.restricted ? { restricted: true } : {}),
     };
   }
+  const abouts = purposesOf(byKey.values(), defs);
+  markPurposes(out, abouts, defs);
   // Shared dimensions (F3.3): one field per dataset and dimension, never on a
   // dataset whose built-in field already carries it.
   for (const link of links) {
@@ -347,7 +379,8 @@ export function fieldsFromDefinitions(
       if (!(err instanceof ExpressionError)) throw err;
     }
   }
-  return { ...out, ...relatedFields(datasetLinks, { ...METRIC_FIELDS, ...out }) };
+  const all = { ...out, ...relatedFields(datasetLinks, { ...METRIC_FIELDS, ...out }) };
+  return { ...all, ...purposeFields(abouts, all, datasetLinks) };
 }
 
 async function loadCustomFields(organisationId: string): Promise<MetricFieldRegistry> {
@@ -358,7 +391,7 @@ async function loadCustomFields(organisationId: string): Promise<MetricFieldRegi
     }),
     prisma.dataset.findMany({
       where: { organisationId },
-      select: { key: true, name: true, timeColumn: true, grain: true },
+      select: { key: true, name: true, timeColumn: true, grain: true, purpose: true, roles: true },
       orderBy: { name: 'asc' },
     }),
     prisma.dimensionLink.findMany({
@@ -491,6 +524,8 @@ export interface MetricSplit {
   total: number | null;
   /** Records with no value in the first breakdown's field, which no row can show. */
   withoutRow?: number;
+  /** Some pairs are left out because they cover too few people (F5). */
+  hidden?: true;
   /** The cells add up to their subtotals, so they can be stacked. */
   additive?: true;
   /** What clicking a column filters by (see filterKeyFor). */
@@ -512,7 +547,7 @@ export interface MetricResult {
   additive?: true;
   /** Set when the total is on the same scale as each breakdown value, as an average or a rate is. */
   sameScale?: true;
-  /** Set when an average, minimum, maximum or rate had no records to measure, so its 0 means nothing. */
+  /** Set when an average, minimum, maximum or rate had no records to measure. Its value is 0, which means nothing, so it is written "—". */
   noData?: true;
   /** Set when the metric has a second breakdown. Its rows are the breakdown's. */
   split?: MetricSplit;
@@ -530,8 +565,12 @@ export interface MetricResult {
     changePercent: number;
     direction: 'up' | 'down' | 'flat';
   };
-  /** How the dashboard's filters were handled, when they were not simply applied. */
+  /** What a reader should know beside the number: how the dashboard's filters were handled, what it covers, and what is hidden. */
   filterNotes?: FilterNote[];
+  /** Groups left out of the breakdown because they cover too few people (F5). */
+  hiddenGroups?: string[];
+  /** The whole figure covers too few people, so nothing is shown. A note says so. */
+  tooFew?: true;
   error?: string;
 }
 
@@ -539,6 +578,8 @@ export interface MetricResult {
 export interface FilterNote {
   badge: string;
   detail: string;
+  /** Says what the number covers, rather than something to watch for. */
+  info?: true;
 }
 
 function errorResult(message: string): MetricResult {
@@ -811,6 +852,8 @@ async function computeComparison(
       [dateField.column]: { gte: new Date(range.start.getTime() - durationMs), lt: range.start },
     };
     previousValue = await computeScalarValue(delegate, field, config, previousWhere, fields);
+    // Nothing measured before is not the same as 0 before.
+    if (previousValue === 0 && NEEDS_RECORDS.includes(config.aggregation) && (await hasNoData(delegate, config, field.column, previousWhere))) return undefined;
   }
 
   const changePercent =
@@ -895,13 +938,12 @@ async function runMetricQuery(
   }
 
   const value = await computeScalarValue(delegate, field, config, where, fields);
-  const formattedValue = formatValue(field, value, aggregation);
-  const comparison = await computeComparison(delegate, field, config, where, value, fields);
   const noData = value === 0 && NEEDS_RECORDS.includes(aggregation) && (await hasNoData(delegate, config, column, where));
+  const comparison = noData ? undefined : await computeComparison(delegate, field, config, where, value, fields);
 
   return {
     value,
-    formattedValue,
+    formattedValue: noData ? '—' : formatValue(field, value, aggregation),
     valueFormat: valueFormatOf(field, aggregation),
     ...(noData ? { noData: true as const } : {}),
     ...(breakdown ? { breakdown } : {}),
@@ -1005,6 +1047,9 @@ export function validateMetricConfig(
     }
     if (config.aggregation === 'ratio' && fields[config.denominator!.field]!.model !== field.model) {
       return errorResult('A ratio across two datasets can have only one breakdown.');
+    }
+    if (config.aggregation === 'ratio' && fieldsUsedBy(config).some((k) => fields[k]?.personal)) {
+      return errorResult('A ratio that reads ratings or pay can have only one breakdown.');
     }
   }
   // Without a date to group, a date level means nothing.
@@ -1137,6 +1182,7 @@ export function accessForRole(role: string | null | undefined): MetricAccess {
 }
 
 export const PAY_SPREAD_ERROR = 'This chart shows how pay is spread. Only Owners and Admins can see it.';
+export const RATING_SCATTER_ERROR = 'This chart has a dot for each person’s rating. Only Owners and Admins can see it.';
 
 export const RESTRICTED_FIELD_ERROR = 'This metric uses a restricted field. Only Owners and Admins can see it.';
 
@@ -1189,7 +1235,7 @@ export async function executeMetric(
   const canSpread = spreadsFor(checked.config, registry, access);
   // A chart the metric cannot be drawn as falls back to another; pay is refused outright.
   if (spread && measuresValues(checked.config.aggregation) && !canSpread.includes(spread) && spreadsFor(checked.config, registry, FULL_ACCESS).includes(spread)) {
-    return errorResult(PAY_SPREAD_ERROR);
+    return errorResult([checked.config.field, checked.config.compareWith ?? ''].some((k) => registry![k] && isPayField(registry![k]!, registry!)) ? PAY_SPREAD_ERROR : RATING_SCATTER_ERROR);
   }
   const canonical = checked.config.dimension ? await loadCanonicaliser(organisationId, checked.config.dimension) : undefined;
   const applied = applyDashboardFilters(checked.config, registry, dashboard, access);
@@ -1208,16 +1254,18 @@ export async function executeMetric(
   if (result.breakdown) {
     const { aggregation } = applied.config;
     if (aggregation === 'count' || aggregation === 'sum') {
-      if (result.breakdown.every((b) => b.value >= 0)) result.additive = true;
+      // With a group hidden, what is left is not the whole.
+      if (!result.hiddenGroups && result.breakdown.every((b) => b.value >= 0)) result.additive = true;
     } else if (aggregation !== 'distinct_count') result.sameScale = true;
   }
   if (result.split) {
     const { aggregation, splitBy } = applied.config;
     const filterKey = filterKeyFor(splitBy!, registry);
     if (filterKey) result.split.filterKey = filterKey;
-    if ((aggregation === 'count' || aggregation === 'sum') && result.split.cells.every((c) => c.value >= 0)) result.split.additive = true;
+    if ((aggregation === 'count' || aggregation === 'sum') && !result.split.hidden && result.split.cells.every((c) => c.value >= 0)) result.split.additive = true;
   }
-  return applied.notes.length ? { ...result, filterNotes: applied.notes } : result;
+  const notes = [...(result.filterNotes ?? []), ...applied.notes];
+  return notes.length ? { ...result, filterNotes: notes } : result;
 }
 
 // ── Dashboard filters ────────────────────────────────────────────────────────
@@ -1266,7 +1314,8 @@ export function applyDashboardFilters(
       next = { ...config, dateWindow: 'custom', dateFrom: dashboard.from.toISOString(), dateTo: dashboard.to.toISOString() };
       const own = config.dateWindow ? WINDOW_NAMES[config.dateWindow] : undefined;
       if (own) notes.push({ badge: 'Dashboard dates', detail: `Shows the dashboard's dates instead of the card's own period (${own}).` });
-    } else {
+    } else if (!config.filters.some((f) => fields[f.field]?.latest)) {
+      // A card that shows the latest period says so itself.
       notes.push({ badge: 'Dates not applied', detail: fields[config.field]?.headcount ? 'The dashboard dates do not apply: headcount is always as of today.' : 'The dashboard dates do not apply: this card has no date field.' });
     }
   }
@@ -1337,6 +1386,7 @@ function runSimple(
   ];
   const scope = { ...scopeWhere(organisationId, field.model), ...(extra.length ? { AND: extra } : {}) };
   const keepRow = filters?.keepRow(field.model);
+  const reads = filters?.reads(field.model);
   if (config.dimension) {
     // Grouped in memory, so differently spelled values fall into one group.
     const dimension = config.dimension;
@@ -1344,6 +1394,7 @@ function runSimple(
     return runAttributeMetric(delegate, field, { ...config, dimension: undefined, groupBy }, scope, fields, {
       organisationId,
       keepRow,
+      reads,
       spread,
       shared: { canonical, ...(dimension === 'month' ? { grain: 'month' as const } : {}) },
     });
@@ -1351,7 +1402,7 @@ function runSimple(
   // Dataset rows keep every value in JSON, so they always take the in-memory path.
   // So do periods and second breakdowns, whose subtotals need the records themselves.
   if (spread || isDatasetModel(field.model) || config.splitBy || config.dateLevel || fieldsUsedBy(config).some((k) => readFromRow(fields[k]))) {
-    return runAttributeMetric(delegate, field, config, scope, fields, { organisationId, keepRow, spread });
+    return runAttributeMetric(delegate, field, config, scope, fields, { organisationId, keepRow, reads, spread });
   }
   return runMetricQuery(delegate, field, config, buildWhere(scope, config, fields), fields);
 }
@@ -1461,18 +1512,21 @@ async function runRatio(
     v === null ? '—' : config.percent ? `${round2(v)}%` : round2(v).toLocaleString();
 
   const value = divide(num.value, den.value);
+  const hiddenGroups = [...new Set([...(num.hiddenGroups ?? []), ...(den.hiddenGroups ?? [])])];
 
   let breakdown: MetricResult['breakdown'];
   if (config.groupBy || config.dimension) {
     // Across datasets, values are matched in their normalised form.
     const match = config.dimension ? dimensionValueKey : (label: string) => label;
     const tops = new Map((num.breakdown ?? []).map((b) => [match(b.label), b.value]));
+    // A group hidden on one side is hidden in the ratio: as a 0 it would be wrong.
+    const hidden = new Set(hiddenGroups.map(match));
     breakdown = (den.breakdown ?? [])
       .flatMap((b) => {
-        const v = divide(tops.get(match(b.label)) ?? 0, b.value);
+        const v = hidden.has(match(b.label)) ? null : divide(tops.get(match(b.label)) ?? 0, b.value);
         return v === null ? [] : [{ label: b.label, value: v }];
       })
-      .sort(den.breakdownKind === 'time' ? (a, b) => a.label.localeCompare(b.label) : (a, b) => b.value - a.value);
+      .sort(den.breakdownKind === 'time' ? (a, b) => comparePeriods(a.label, b.label) : (a, b) => b.value - a.value);
   }
 
   let split: MetricSplit | undefined;
@@ -1532,10 +1586,15 @@ async function runRatio(
     }
   }
 
+  // Both sides can say the same thing, such as which groups are hidden.
+  const notes = [...new Map([...(num.filterNotes ?? []), ...(den.filterNotes ?? [])].map((n) => [n.badge, n])).values()];
   return {
     value,
     formattedValue: format(value),
     valueFormat: config.percent ? 'percent' : 'number',
+    ...(notes.length ? { filterNotes: notes } : {}),
+    ...(num.tooFew || den.tooFew ? { tooFew: true as const } : {}),
+    ...(hiddenGroups.length ? { hiddenGroups } : {}),
     ...(breakdown ? { breakdown } : {}),
     ...(breakdown && den.breakdownKind ? { breakdownKind: den.breakdownKind } : {}),
     ...(breakdown && den.periods ? { periods: den.periods } : {}),
@@ -1656,8 +1715,57 @@ export const SPLIT_CELL_LIMIT = 5_000;
 function sortColumns<T extends { label: string; value: number }>(columns: T[], isTime: boolean): T[] {
   return [...columns].sort((a, b) => {
     if ((a.label === EMPTY_SPLIT_LABEL) !== (b.label === EMPTY_SPLIT_LABEL)) return a.label === EMPTY_SPLIT_LABEL ? 1 : -1;
-    return isTime ? a.label.localeCompare(b.label) : b.value - a.value || a.label.localeCompare(b.label);
+    return isTime ? comparePeriods(a.label, b.label) : b.value - a.value || a.label.localeCompare(b.label);
   });
+}
+
+// ── Ratings and pay (F5) ─────────────────────────────────────────────────────
+
+/** Why these amounts cannot be combined, or null when they are all in one currency and paid equally often. */
+function mixedUnits(rows: Row[], units: string[], fields: MetricFieldRegistry): string | null {
+  for (const key of units) {
+    const found = [...new Set(rows.map((r) => String(readValue(r, fields[key]!) ?? EMPTY_SPLIT_LABEL)))].sort();
+    if (found.length < 2) continue;
+    const named = found.length > 6 ? `${found.slice(0, 5).join(', ')} and ${found.length - 5} more` : `${found.slice(0, -1).join(', ')} and ${found.at(-1)}`;
+    return `This would mix pay in ${named}. Koora never adds up or averages these together: filter by ${fields[key]!.label} first, or break down by it alone.`;
+  }
+  return null;
+}
+
+/** What a figure about ratings or pay rests on, beside the number. */
+function basisNote(rows: Row[], people: number, config: MetricConfig, fields: MetricFieldRegistry, units: string[], found: Map<string, { badge?: string; detail: string }>): FilterNote {
+  const called = fields[`${fields[config.field]!.model}.count`]?.about?.rows;
+  const latest = config.filters.flatMap((f) => (f.operator === 'equals' && f.value === 'Yes' ? (found.get(f.field) ?? []) : []))[0];
+  const unit = units.map((key) => String(readValue(rows[0]!, fields[key]!) ?? EMPTY_SPLIT_LABEL));
+  const covers = `${people.toLocaleString('en-GB')} people`;
+  const counted = called ? `${rows.length.toLocaleString('en-GB')} ${called}` : covers;
+  return {
+    badge: [...unit, ...(latest?.badge ? [latest.badge] : []), counted].join(' · '),
+    detail: [`Worked out from ${called ? `${counted} of ${covers}` : counted}${unit.length ? ` (${unit.join(', ')})` : ''}.`, ...(latest ? [latest.detail] : [])].join(' '),
+    info: true,
+  };
+}
+
+/** Why a result shows nothing, when that is because it covers too few people (F5). Null otherwise. */
+export function whyHidden(result: MetricResult): string | null {
+  return result.tooFew ? (result.filterNotes ?? []).filter((n) => !n.info).map((n) => n.detail).join(' ') : null;
+}
+
+/** "ratings", "pay", or both, for the fields a figure reads. */
+export function personalNames(fields: MetricField[]): string {
+  const kinds = new Set(fields.map((f) => f.personal));
+  return [...(kinds.has('rating') ? ['ratings'] : []), ...(kinds.has('pay') ? ['pay'] : [])].join(' and ');
+}
+
+const tooFewPeople = (what: string) => `Koora shows ${what} only for ${MIN_GROUP_SIZE} people or more, because a smaller figure could show one person's.`;
+
+function hiddenNote(what: string, groups: string[], cells: number): FilterNote {
+  const named = groups.length > 12 ? `${groups.slice(0, 11).join(', ')} and ${groups.length - 11} more` : groups.length > 1 ? `${groups.slice(0, -1).join(', ')} and ${groups.at(-1)}` : groups[0];
+  const n = groups.length || cells;
+  return {
+    badge: `${n} ${groups.length ? (n === 1 ? 'group' : 'groups') : n === 1 ? 'figure' : 'figures'} hidden`,
+    detail: `${tooFewPeople(what)} ${groups.length ? `Left out because they are smaller, or would give a smaller one away: ${named}.` : `${n} of this table's figures ${n === 1 ? 'is' : 'are'} left out.`}`,
+  };
 }
 
 /** Every period from the first to the last, so a month with no records shows as zero instead of vanishing. */
@@ -1710,14 +1818,18 @@ async function runAttributeMetric(
   fields: MetricFieldRegistry,
   opts: {
     shared?: { canonical: (value: string) => string; grain?: DatasetGrain };
-    /** An extra check on each row, for filters the database cannot apply. */
+    /** An extra check on each row, for filters the database cannot apply, and the fields it reads. */
     keepRow?: (row: Row) => boolean;
+    reads?: string[];
     organisationId: string;
     spread?: SpreadKind;
   },
 ): Promise<MetricResult> {
   const { shared, keepRow } = opts;
-  const used = fieldsUsedBy(config).flatMap((k) => [k, ...(fields[k]!.calc?.reads ?? [])]).map((k) => fields[k]!);
+  const named = [...new Set(fieldsUsedBy(config))];
+  const used = [...named, ...(opts.reads ?? [])]
+    .flatMap((k) => [k, ...(fields[k]!.calc?.reads ?? []), ...(fields[k]!.unit ?? [])])
+    .map((k) => fields[k]!);
   const select: Record<string, true> = { id: true, attributes: true };
   for (const f of used) {
     const column = f.column ?? f.related?.own.column;
@@ -1733,8 +1845,21 @@ async function runAttributeMetric(
   }
   const problem = await attachRelated(opts.organisationId, loaded, used, fields);
   if (problem) return errorResult(problem);
+  // Every record is here, before any filter, so each person's latest one is the latest they have.
+  const found = new Map(named.flatMap((k) => {
+    const said = fields[k]!.calc?.prepare?.(loaded);
+    return said ? [[k, said] as const] : [];
+  }));
+  // Filters on a rating or on pay come last: who a figure covers is counted without them, or
+  // "rated 1, in Finance" would say who was.
+  const personal = named.filter((k) => fields[k]!.personal);
+  const what = personalNames(personal.map((k) => fields[k]!));
+  const passes = (r: Row, filters: MetricFilter[]) => filters.every((f) => matchesFilter(r, f, fields));
   const customFilters = config.filters.filter((f) => readFromRow(fields[f.field]));
-  const base = loaded.filter((r) => (!keepRow || keepRow(r)) && customFilters.every((f) => matchesFilter(r, f, fields)));
+  const personalFilters = customFilters.filter((f) => fields[f.field]!.personal);
+  const plainFilters = customFilters.filter((f) => !fields[f.field]!.personal);
+  const open = loaded.filter((r) => (!keepRow || keepRow(r)) && passes(r, plainFilters));
+  const base = personalFilters.length ? open.filter((r) => passes(r, personalFilters)) : open;
 
   const dateField = config.dateField ? fields[config.dateField] : undefined;
   const range = dateField ? getPeriodRange(config) : null;
@@ -1743,43 +1868,102 @@ async function runAttributeMetric(
       const t = comparable(readValue(r, dateField!), 'date') as number | null;
       return t !== null && t >= start.getTime() && (endInclusive ? t <= end.getTime() : t < end.getTime());
     });
-  const current = range ? within(base, range.start, range.end) : base;
-
-  const value = measure(current, field, config, fields);
-  let spread: Spread | undefined;
+  const dated = (rows: Row[]) => (range ? within(rows, range.start, range.end) : rows);
+  const current = dated(base);
 
   // A date level chosen for the card beats the dataset's own period.
   const grainOf = (f: MetricField): DatasetGrain | undefined => (f.type === 'date' ? (config.dateLevel ?? f.grain) : undefined);
-  const groupGrain = config.groupBy ? (shared?.grain ?? grainOf(fields[config.groupBy]!)) : undefined;
+  const groupField = config.groupBy ? fields[config.groupBy]! : undefined;
+  const groupGrain = groupField && (shared?.grain ?? grainOf(groupField));
+  const byPeriod = Boolean(groupGrain || groupField?.periods);
+  const splitField = config.splitBy ? fields[config.splitBy]! : undefined;
+  const splitGrain = splitField && grainOf(splitField);
 
+  /** The group a record is in, keyed by the value, or for a shared dimension by its normalised form. */
+  const groupOf = (r: Row): { key: string; label: string } | null => {
+    const g = readValue(r, groupField!);
+    if (g == null || g === '') return null;
+    let label = g instanceof Date ? periodLabel(g, groupGrain ?? 'day') : String(g);
+    if (shared) label = shared.canonical(label);
+    const key = shared ? dimensionValueKey(label) : label;
+    return key ? { key, label } : null;
+  };
+  const columnOf = (r: Row): string => {
+    const v = readValue(r, splitField!);
+    return v == null || v === '' ? EMPTY_SPLIT_LABEL : v instanceof Date ? periodLabel(v, splitGrain ?? 'day') : String(v);
+  };
+
+  // Ratings and pay (F5): everyone the figure is about, whether or not a filter on the rating or pay keeps them.
+  const about = fields[`${field.model}.count`]?.about;
+  const linked = used.find((f) => f.personal && f.related)?.related?.own;
+  const whose = (about ? fields[about.person] : linked) as JoinField | undefined;
+  // Rows that name nobody, or a reader who may not see who they name, count as one person: too few rather than too many.
+  const who = (r: Row): string => (!about && !linked ? String(r.id) : ((whose && joinValue(r, whose)) ?? ''));
+  const peopleIn = (rows: Row[]) => new Set(rows.map(who)).size;
+  const rated = (rows: Row[]) => rows.filter((r) => personal.every((k) => readValue(r, fields[k]!) !== null));
+  const crowd = personal.length ? rated(dated(open)) : [];
+  const inCrowd = new Set(crowd);
+
+  const units = [...new Set(named.flatMap((k) => fields[k]!.unit ?? []))];
+  const mixed = units.length ? mixedUnits(crowd, units, fields) : null;
+  if (mixed) {
+    // Side by side each group can keep its own currency, but nothing may be added up across them.
+    const apart = new Map<string, Row[]>();
+    for (const r of crowd) {
+      const key = groupField && !splitField && !opts.spread ? (groupOf(r)?.key ?? '') : '';
+      (apart.get(key) ?? apart.set(key, []).get(key)!).push(r);
+    }
+    if ([...apart.values()].some((rows) => mixedUnits(rows, units, fields))) return errorResult(mixed);
+  }
+
+  // Counting people by their rating shows how ratings are spread: there the rating is the answer, not a group of its own.
+  const counting = config.aggregation === 'count' || config.aggregation === 'distinct_count';
+  const sized = (f: MetricField | undefined) => f !== undefined && !(counting && f.personal);
+  const hidden = personal.length
+    ? hideSmall(crowd, who, sized(groupField) ? (r) => groupOf(r)?.key ?? null : undefined, sized(splitField) ? columnOf : undefined)
+    : null;
+  if (hidden?.all) {
+    return {
+      value: null,
+      formattedValue: '—',
+      valueFormat: valueFormatOf(field, config.aggregation),
+      ...(opts.spread ? { spread: { kind: opts.spread, count: 0, tooFew: true as const } } : {}),
+      tooFew: true,
+      filterNotes: [{ badge: `Hidden: under ${MIN_GROUP_SIZE} people`, detail: tooFewPeople(what) }],
+    };
+  }
+
+  const value = mixed ? null : measure(current, field, config, fields);
+  const nothingIn = (rows: Row[]) =>
+    NEEDS_RECORDS.includes(config.aggregation) && !rows.some((r) => config.aggregation === 'rate' || typeof readValue(r, field) === 'number');
+  const noData = nothingIn(current);
+  let spread: Spread | undefined;
   let breakdown: MetricResult['breakdown'];
   let split: MetricSplit | undefined;
-  if (config.groupBy) {
-    const groupField = fields[config.groupBy]!;
+  if (groupField) {
     const grain = groupGrain;
-    // Keyed by the value, or for a shared dimension by its normalised form.
     const groups = new Map<string, { label: string; rows: Row[] }>();
     for (const r of current) {
-      const g = readValue(r, groupField);
-      if (g == null || g === '') continue;
-      let label = g instanceof Date ? periodLabel(g, grain ?? 'day') : String(g);
-      if (shared) label = shared.canonical(label);
-      const key = shared ? dimensionValueKey(label) : label;
-      if (!key) continue;
-      const group = groups.get(key);
+      const at = groupOf(r);
+      if (!at) continue;
+      const group = groups.get(at.key);
       if (group) group.rows.push(r);
-      else groups.set(key, { label, rows: [r] });
+      else groups.set(at.key, { label: at.label, rows: [r] });
     }
+    // A group where nobody has a rating or pay has nothing to average, which is not the same as 0.
+    const counted = hidden && new Set(crowd.map((r) => groupOf(r)?.key));
+    const shown = [...groups].filter(([key]) => !hidden?.rows.has(key) && (!counted || counted.has(key))).map(([, group]) => group);
     if (opts.spread === 'box') {
-      const drawn = boxes(new Map([...groups.values()].map((g) => [g.label, numbersOf(g.rows, field)])));
-      if (grain) drawn.boxes.sort((a, b) => a.label.localeCompare(b.label));
+      const drawn = boxes(new Map(shown.map((g) => [g.label, numbersOf(g.rows, field)])));
+      drawn.hiddenGroups += hidden?.rows.size ?? 0;
+      if (byPeriod) drawn.boxes.sort((a, b) => comparePeriods(a.label, b.label));
       spread = { kind: 'box', count: numbersOf(current, field).length, ...drawn, ...(drawn.boxes.length ? {} : { tooFew: true as const }) };
     }
-    breakdown = [...groups.values()]
+    breakdown = shown
       .map(({ label, rows }) => ({ label, value: round2(measure(rows, field, config, fields)) }))
-      .sort(grain ? (a, b) => a.label.localeCompare(b.label) : (a, b) => b.value - a.value);
+      .sort(byPeriod ? (a, b) => comparePeriods(a.label, b.label) : (a, b) => b.value - a.value);
 
-    if (config.dateLevel && grain && config.aggregation === 'count' && breakdown.length > 1) {
+    if (config.dateLevel && grain && (config.aggregation === 'count' || config.aggregation === 'sum') && !personal.length && breakdown.length > 1) {
       const times = [...groups.values()].flatMap((g) => g.rows).map((r) => (readValue(r, groupField) as Date).getTime());
       const [first, last] = times.reduce(([lo, hi], t) => [Math.min(lo, t), Math.max(hi, t)], [Infinity, -Infinity]);
       const counted = new Map(breakdown.map((b) => [b.label, b.value]));
@@ -1788,17 +1972,15 @@ async function runAttributeMetric(
       if (labels.at(-1) === breakdown.at(-1)!.label) breakdown = labels.map((label) => ({ label, value: counted.get(label) ?? 0 }));
     }
 
-    if (config.splitBy) {
-      const splitField = fields[config.splitBy]!;
-      const splitGrain = grainOf(splitField);
+    if (splitField) {
       const columns = new Map<string, Row[]>();
       const cells: MetricSplit['cells'] = [];
-      const inTable = [...groups.values()];
-      for (const { label: row, rows } of inTable) {
+      const inTable = [...groups];
+      const columnsByPeriod = Boolean(splitGrain || splitField.periods);
+      for (const [key, { label: row, rows }] of inTable) {
         const byColumn = new Map<string, Row[]>();
         for (const r of rows) {
-          const v = readValue(r, splitField);
-          const column = v == null || v === '' ? EMPTY_SPLIT_LABEL : v instanceof Date ? periodLabel(v, splitGrain ?? 'day') : String(v);
+          const column = columnOf(r);
           for (const map of [byColumn, columns]) {
             const list = map.get(column);
             if (list) list.push(r);
@@ -1806,6 +1988,8 @@ async function runAttributeMetric(
           }
         }
         for (const [column, list] of byColumn) {
+          if (hidden?.rows.has(key) || hidden?.columns.has(column) || hidden?.cells.has(cellId(key, column))) continue;
+          if (hidden && !list.some((r) => inCrowd.has(r))) continue;
           const n =
             config.aggregation === 'rate'
               ? list.length
@@ -1818,13 +2002,17 @@ async function runAttributeMetric(
           return errorResult(`These two breakdowns make more than ${SPLIT_CELL_LIMIT.toLocaleString()} combinations; choose a field with fewer values.`);
         }
       }
-      const shown = inTable.flatMap((g) => g.rows);
+      const placed = inTable.flatMap(([, g]) => g.rows);
       split = {
-        ...(splitGrain ? { kind: 'time' as const } : {}),
-        columns: sortColumns([...columns].map(([label, rows]) => ({ label, value: round2(measure(rows, field, config, fields)) })), Boolean(splitGrain)),
+        ...(columnsByPeriod ? { kind: 'time' as const } : {}),
+        columns: sortColumns(
+          [...columns].filter(([label]) => !hidden?.columns.has(label)).map(([label, rows]) => ({ label, value: round2(measure(rows, field, config, fields)) })),
+          columnsByPeriod,
+        ),
         cells,
-        total: round2(measure(shown, field, config, fields)),
-        ...(current.length > shown.length ? { withoutRow: current.length - shown.length } : {}),
+        total: round2(measure(placed, field, config, fields)),
+        ...(current.length > placed.length ? { withoutRow: current.length - placed.length } : {}),
+        ...(hidden?.cells.size || hidden?.columns.size ? { hidden: true as const } : {}),
       };
     }
   }
@@ -1843,13 +2031,16 @@ async function runAttributeMetric(
   }
 
   let comparison: MetricResult['comparison'];
-  if (config.comparison) {
+  if (config.comparison && value !== null && !noData) {
     let previousValue: number | null = null;
     if (config.comparison.type === 'target') previousValue = config.comparison.target ?? 0;
     else if (range) {
-      const ms = range.end.getTime() - range.start.getTime();
-      const prev = within(base, new Date(range.start.getTime() - ms), range.start, false);
-      previousValue = measure(prev, field, config, fields);
+      const before = (rows: Row[]) => within(rows, new Date(range.start.getTime() - (range.end.getTime() - range.start.getTime())), range.start, false);
+      const then = personal.length ? rated(before(open)) : [];
+      // The period before can be too few people, or another currency, when this one is not.
+      const alike = !personal.length || ((then.length === 0 || peopleIn(then) >= MIN_GROUP_SIZE) && !mixedUnits([...crowd, ...then], units, fields));
+      const earlier = before(base);
+      if (alike && !nothingIn(earlier)) previousValue = measure(earlier, field, config, fields);
     }
     if (previousValue !== null) {
       const changePercent =
@@ -1863,15 +2054,30 @@ async function runAttributeMetric(
     }
   }
 
+  const hiddenRows = hidden?.rows.size ? crowd.flatMap((r) => groupOf(r) ?? []).filter(({ key }) => hidden.rows.has(key)) : [];
+  const hiddenGroups = [...(hiddenRows.length ? new Map(hiddenRows.map(({ key, label }) => [key, label])).values() : (hidden?.columns ?? []))].sort(comparePeriods);
+  // Averaging a person's whole pay history with everyone's pay today answers neither question.
+  const pastPay =
+    !groupGrain &&
+    crowd.length > peopleIn(crowd) &&
+    fields[`${field.model}.worked.latest`] !== undefined &&
+    [field, config.compareWith ? fields[config.compareWith] : undefined].some((f) => f?.personal === 'pay' && !f.calc?.prepare) &&
+    !config.filters.some((f) => fields[f.field]!.latest);
+  const filterNotes: FilterNote[] = [
+    ...(pastPay ? [{ badge: 'Includes past pay', detail: 'Some people have more than one pay record here, so what they were paid before counts too. Filter by Current pay to use only what each person is paid today.' }] : []),
+    ...(crowd.length ? [basisNote(crowd, peopleIn(crowd), config, fields, mixed ? [] : units, found)] : []),
+    ...(hiddenGroups.length || hidden?.cells.size ? [hiddenNote(what, hiddenGroups, hidden!.cells.size)] : []),
+  ];
+
   return {
     value,
-    formattedValue: formatValue(field, value, config.aggregation),
+    formattedValue: value === null || noData ? '—' : formatValue(field, value, config.aggregation),
     valueFormat: valueFormatOf(field, config.aggregation),
-    ...(NEEDS_RECORDS.includes(config.aggregation) &&
-    !current.some((r) => config.aggregation === 'rate' || typeof readValue(r, field) === 'number')
-      ? { noData: true as const }
-      : {}),
+    ...(filterNotes.length ? { filterNotes } : {}),
+    ...(hiddenGroups.length ? { hiddenGroups } : {}),
+    ...(noData ? { noData: true as const } : {}),
     ...(breakdown ? { breakdown } : {}),
+    ...(breakdown && groupField?.periods && !groupGrain ? { breakdownKind: 'time' as const } : {}),
     ...(breakdown && groupGrain
       ? {
           breakdownKind: 'time' as const,

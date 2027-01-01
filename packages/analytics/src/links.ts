@@ -140,6 +140,9 @@ export function relatedFields(links: DatasetLinkLike[], fields: MetricFieldRegis
         ...(target.enumValues ? { enumValues: target.enumValues } : {}),
         ...(target.format ? { format: target.format } : {}),
         ...(target.restricted || keysRestricted ? { restricted: true } : {}),
+        ...(target.personal ? { personal: target.personal } : {}),
+        ...(target.unit ? { unit: target.unit.map((k) => `${from.model}.rel.${id}.${k}`) } : {}),
+        ...(target.periods ? { periods: true } : {}),
         related,
       };
     }

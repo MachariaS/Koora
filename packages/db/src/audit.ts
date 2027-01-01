@@ -54,6 +54,7 @@ export const AUDIT_ACTIONS = {
   'calculated_field.delete': { label: 'Removed a calculated field', category: 'delete' },
   'dataset_link.update': { label: 'Linked two datasets', category: 'change' },
   'dataset_link.delete': { label: 'Removed a link between datasets', category: 'delete' },
+  'dataset.purpose': { label: 'Set what a dataset holds', category: 'change' },
   'dimension.update': { label: 'Changed shared dimensions', category: 'change' },
   'dimension.delete': { label: 'Removed a dimension link or alias', category: 'delete' },
   'team.invite': { label: 'Invited someone', category: 'team' },

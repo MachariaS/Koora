@@ -20,9 +20,11 @@ import {
   RESTRICTED_FIELD_ERROR,
   restrictedFieldsUsed,
   applyDashboardFilters,
+  personalNames,
   type MetricAccess,
 } from './metrics';
 import { readableFormula } from './calculated';
+import { MIN_GROUP_SIZE } from './flow';
 import { listDatasetLinks } from './relationships';
 
 // ── Metric source description ────────────────────────────────────────────────
@@ -112,12 +114,14 @@ const OPERATOR_LABELS: Record<string, string> = {
   in: 'is one of',
   not_in: 'is none of',
   contains: 'contains',
-  greater_than: 'is after',
-  less_than: 'is before',
+  greater_than: 'is more than',
+  less_than: 'is less than',
   between: 'is between',
   is_null: 'is empty',
   is_not_null: 'is set',
 };
+
+const DATE_OPERATOR_LABELS: Record<string, string> = { ...OPERATOR_LABELS, greater_than: 'is after', less_than: 'is before' };
 
 const AGG_LABELS: Record<string, string> = {
   count: 'Count',
@@ -169,7 +173,7 @@ function humanValue(v: unknown): string {
 export function describeFilter(filter: MetricFilter, fields: MetricFieldRegistry = METRIC_FIELDS): string {
   const field = fields[filter.field];
   const label = field?.label ?? filter.field;
-  const op = OPERATOR_LABELS[filter.operator] ?? filter.operator;
+  const op = (field?.type === 'date' ? DATE_OPERATOR_LABELS : OPERATOR_LABELS)[filter.operator] ?? filter.operator;
   if (filter.operator === 'is_null' || filter.operator === 'is_not_null') return `${label} ${op}`;
   if (filter.operator === 'between' && Array.isArray(filter.value)) {
     return `${label} is between ${humanValue(filter.value[0])} and ${humanValue(filter.value[1])}`;
@@ -277,6 +281,9 @@ export function describeMetricConfig(
   for (const f of new Set(fieldsUsedBy(config).map((k) => fields[k]))) {
     if (f?.calc) notes.push(`"${f.label}" is worked out for each row as: ${readableFormula(f.calc.formula, f.model, fields)}. Rows where it is empty are left out.`);
   }
+  const read = fieldsUsedBy(config).flatMap((k) => fields[k] ?? []);
+  if (read.some((f) => f.personal)) notes.push(`Koora shows ${personalNames(read)} only for ${MIN_GROUP_SIZE} people or more. Smaller groups are hidden, and so is a group that would give a smaller one away.`);
+  if (read.some((f) => f.unit)) notes.push('Pay in different currencies, or paid at different intervals, is never added up or averaged together.');
   const links = new Map(fieldsUsedBy(config).flatMap((k) => (fields[k]?.related ? [[`${fields[k]!.related!.linkId}:${fields[k]!.related!.counts}`, fields[k]!] as const] : [])));
   for (const { model, related } of links.values()) {
     const { own, other, counts } = related!;

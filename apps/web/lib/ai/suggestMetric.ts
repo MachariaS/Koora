@@ -1,4 +1,4 @@
-import { executeMetric, getMetricFields, metricConfigSchema, modelLabelFor, type MetricConfig, type MetricFieldRegistry, type MetricResult } from '@koora/analytics';
+import { executeMetric, getMetricFields, metricConfigSchema, modelLabelFor, purposeHints, type MetricConfig, type MetricFieldRegistry, type MetricResult } from '@koora/analytics';
 import { getAIClient, logPrompt, type ProviderName } from '@platform/ai';
 import type { ChatCompletionMessageParam } from 'openai/resources/chat/completions';
 import { createOrgRedactor } from '@/lib/ai/privacy';
@@ -23,6 +23,8 @@ export function buildSuggestSystemPrompt(fields: MetricFieldRegistry): string {
       return `- ${bits.join('; ')}`;
     })
     .join('\n');
+
+  const hints = purposeHints(fields);
 
   return `You are a metric-configuration assistant for Koora, a people analytics platform.
 
@@ -49,7 +51,7 @@ Respond with ONLY a single JSON object — no markdown, no commentary, no code f
 
 Available fields (key — label (model); notes):
 ${fieldsDescription}
-
+${hints ? `\n${hints}\n` : ''}
 Rules:
 - "field", every "filters[].field", every "rateFilters[].field", "groupBy", "splitBy" and "dateField" must be one of the keys listed above.
 - "filters", "rateFilters", "groupBy", "splitBy" and "dateField" must belong to the SAME model as "field".

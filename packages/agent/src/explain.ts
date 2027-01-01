@@ -14,6 +14,7 @@ import {
   getHeadcount,
   isDatasetModel,
   metricConfigSchema,
+  whyHidden,
   type CoreModel,
   type MetricConfig,
   type MetricResult,
@@ -85,7 +86,8 @@ function windowed(base: MetricConfig, from: Date, to: Date, groupBy?: string): M
 
 async function run(organisationId: string, config: MetricConfig): Promise<MetricResult> {
   const result = await executeMetric(organisationId, config);
-  if (result.error) throw new Error(result.error);
+  const problem = result.error ?? whyHidden(result);
+  if (problem) throw new Error(problem);
   return result;
 }
 
@@ -190,9 +192,15 @@ export async function explainChange(
         return { dimension, label: METRIC_FIELDS[dimension].label, rows };
       }),
     );
-    monthValues = await Promise.all(
-      months.map(async (m) => ({ month: m.label, value: (await run(organisationId, windowed(config, m.start, m.end))).value ?? 0 })),
+    const byMonth = await Promise.all(
+      months.map(async (m) => {
+        const result = await executeMetric(organisationId, windowed(config, m.start, m.end));
+        if (result.error) throw new Error(result.error);
+        // A month with too few people is left out: 0 would be wrong.
+        return result.tooFew ? [] : [{ month: m.label, value: result.value ?? 0 }];
+      }),
     );
+    monthValues = byMonth.flat();
     const top = breakdowns.find((b) => b.rows.some((r) => r.change !== 0)) ?? breakdowns[0];
     const { dateFrom: _f, dateTo: _t, ...rest } = config;
     pinWidget = {
@@ -358,7 +366,8 @@ export function auditLayout(layout: LayoutConfig, facts: AuditFacts): AuditIssue
         continue;
       }
 
-      const empty = result && (result.value === null || result.value === 0) && !(result.breakdown ?? []).some((b) => b.value !== 0);
+      // Too few people to show is not the same as no data: with more people the card fills in by itself.
+      const empty = result && !result.tooFew && (result.value === null || result.value === 0) && !(result.breakdown ?? []).some((b) => b.value !== 0);
       if (empty) {
         issues.push({
           kind: 'empty',

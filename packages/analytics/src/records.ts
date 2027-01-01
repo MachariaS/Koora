@@ -69,7 +69,8 @@ export function recordFields(entity: string, fields: MetricFieldRegistry): Metri
     `${entity}.${column}`,
     { label, model: entity as MetricModel, column, type: 'string', aggregations: [], groupable: false, filterable: true },
   ]);
-  const own = Object.entries(fields).filter(([, f]) => f.model === entity && !f.related && (f.column || f.attribute || f.calc));
+  // A field that depends on the other records (F5) has no answer for one record on its own.
+  const own = Object.entries(fields).filter(([, f]) => f.model === entity && !f.related && !f.calc?.prepare && (f.column || f.attribute || f.calc));
   return { ...Object.fromEntries(extra), ...Object.fromEntries(own) };
 }
 

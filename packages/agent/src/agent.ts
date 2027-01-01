@@ -72,7 +72,7 @@ const TOOL_GUIDANCE: Record<string, string> = {
   remove_widget: '- Only remove widgets when asked, or when they duplicate one another.',
   create_dashboard:
     '- A dashboard about a topic gets 5 to 8 widgets: KPI cards first, then charts, then tables. A board pack is a new dashboard of 6 to 8 custom cards for one period: headcount, hires, exits, attrition, open roles and the main breakdowns, as far as the data goes; say what had no data.',
-  run_metric: '- Use run_metric to check a number before you talk about it.',
+  run_metric: '- Use run_metric to check a number before you talk about it. Its notes say what it covers and what is hidden: pass that on.',
   propose_metric: '- Use propose_metric only when the person asks for a new metric to keep.',
   schedule_report: '- Use schedule_report only when asked to send something by email.',
   explain_change:

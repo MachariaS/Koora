@@ -15,6 +15,7 @@ import {
   prisma,
   recordActivation,
   recordEnumValues,
+  restrictPay,
   type DatasetTarget,
 } from '@koora/db';
 import { readPeriod } from '../lib/datasetSuggestions.js';
@@ -58,6 +59,7 @@ export async function processDatasetImport(params: {
     if (gone) return fail(`This source no longer has a column called "${gone.sourceField}". The rows already in Koora were kept.`);
   }
 
+  const known = await prisma.fieldDefinition.findMany({ where: { organisationId, entity: dataset.key }, select: { key: true } });
   const columns = await ensureFieldDefinitions(prisma, {
     organisationId,
     entity: dataset.key as `ds_${string}`,
@@ -71,6 +73,8 @@ export async function processDatasetImport(params: {
     })),
   });
   if (columns.length === 0) return fail('No columns were chosen for this dataset.');
+  // New pay columns are for Owners and Admins from the start (F5), before any row is saved.
+  await restrictPay(prisma, dataset, new Set(known.map((d) => d.key)));
 
   const values: Array<Record<string, string | number> | undefined> = [];
   const data: Array<{ organisationId: string; datasetId: string; dataSourceId: string; importRunId: string; attributes: Record<string, string | number> }> = [];
@@ -149,7 +153,7 @@ async function makeLinks(organisationId: string, datasetKey: string, target: Dat
       await createDatasetLink(organisationId, target.confirmedByUserId, `${datasetKey}.attr.${link.key}`, link.fieldKey);
     } catch (err) {
       if (!(err instanceof DatasetLinkError)) console.error('[processImport] link failed', err instanceof Error ? err.message : err);
-      problems.push(err instanceof DatasetLinkError ? err.message : 'A link could not be made. You can add it on the data sources page.');
+      problems.push(err instanceof DatasetLinkError ? err.message : 'A link could not be made. You can add it in Settings.');
     }
   }
   return problems;

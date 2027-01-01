@@ -112,7 +112,7 @@ describe.skipIf(!hasTestDatabase)('second breakdown and date levels (D2.1)', () 
 
   it('marks an average or a rate with nothing behind it, but not a real zero', async () => {
     const none = [{ field: 'offer.baseSalary', operator: 'greater_than', value: 99_000_000 }];
-    expect(await run({ field: 'offer.baseSalary', aggregation: 'average', filters: none })).toMatchObject({ value: 0, noData: true });
+    expect(await run({ field: 'offer.baseSalary', aggregation: 'average', filters: none })).toMatchObject({ formattedValue: '—', noData: true });
     expect((await run({ field: 'offer.baseSalary', aggregation: 'average' })).noData).toBeUndefined();
     expect((await run({ field: 'offer.count', aggregation: 'count', filters: none })).noData).toBeUndefined();
     const rate = { field: 'offer.count', aggregation: 'rate', rateFilters: none };
@@ -120,7 +120,7 @@ describe.skipIf(!hasTestDatabase)('second breakdown and date levels (D2.1)', () 
     expect(zero.error).toBeUndefined();
     expect(zero).toMatchObject({ value: 0 });
     expect(zero.noData).toBeUndefined();
-    expect(await run({ ...rate, filters: none })).toMatchObject({ value: 0, noData: true });
+    expect(await run({ ...rate, filters: none })).toMatchObject({ formattedValue: '—', noData: true });
   });
 
   it('can put the periods in the columns', async () => {
