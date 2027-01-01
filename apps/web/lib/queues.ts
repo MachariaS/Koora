@@ -87,6 +87,18 @@ export function addImportJob(name: string, data: Record<string, unknown>, opts: 
   return bounded(getImportQueue().add(name, data, opts), `queueing ${name}`);
 }
 
+/**
+ * Reads a source for the first time, as soon as it is connected. It is saved by
+ * then, so when this cannot be queued "Sync now" starts it instead.
+ */
+export async function startFirstSync(dataSourceId: string): Promise<void> {
+  try {
+    await addImportJob('connector-sync', { dataSourceId });
+  } catch (err) {
+    console.error('[queues] could not start the first sync:', err instanceof Error ? err.message : err);
+  }
+}
+
 export function queueDownResponse(): NextResponse {
   return NextResponse.json({ error: QUEUE_DOWN_MESSAGE }, { status: 503 });
 }

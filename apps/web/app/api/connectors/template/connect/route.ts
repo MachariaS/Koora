@@ -3,7 +3,7 @@ import { encryptCredentials, findTemplate, previewRestApi, RestApiError, type Re
 import { prisma, recordActivation } from '@koora/db';
 import { requireManager } from '@/lib/agent/session';
 import { audit } from '@/lib/audit';
-import { addImportJob, importQueueReady, queueDownResponse } from '@/lib/queues';
+import { importQueueReady, queueDownResponse, startFirstSync } from '@/lib/queues';
 import { parseBody, templateConnectSchema } from '@/lib/validation';
 
 /**
@@ -54,12 +54,7 @@ export async function POST(request: NextRequest) {
     },
     select: { id: true, name: true },
   });
-  try {
-    await addImportJob('connector-sync', { dataSourceId: dataSource.id });
-  } catch (err) {
-    // The source is saved and mapped, so "Sync now" starts it again.
-    console.error('[template/connect] could not queue the sync:', err instanceof Error ? err.message : err);
-  }
+  await startFirstSync(dataSource.id);
 
   await recordActivation(prisma, organisationId, 'SOURCE_CONNECTED');
   await audit(manager, 'source.connect', { type: 'source', id: dataSource.id, label: dataSource.name }, { kind: template.name });

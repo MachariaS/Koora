@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { formatDuration, median, summariseActivation, type OrgActivation } from '../activation';
+import { formatDuration, median, msToFirstDashboard, summariseActivation, type OrgActivation } from '../activation';
 
 const HOUR = 3_600_000;
-const t0 = new Date('2026-12-01T00:00:00Z').getTime();
+const t0 = new Date('2026-12-20T00:00:00Z').getTime();
 const at = (hours: number) => new Date(t0 + hours * HOUR);
 
 function org(id: string, steps: Partial<Record<keyof OrgActivation['reached'], number>>): OrgActivation {
@@ -46,6 +46,30 @@ describe('summariseActivation', () => {
     expect(summary.steps[2]!.conversion).toBeCloseTo(2 / 3);
     expect(summary.steps[1]!.medianMsFromSignUp).toBe(2 * HOUR);
     expect(summary.medianMsToFirstDashboard).toBe(6 * HOUR);
+    expect([summary.timed, summary.withinTarget]).toEqual([2, 0]);
+  });
+
+  it('counts who reached a first dashboard within 10 minutes (F6)', () => {
+    const all = { SIGNED_UP: 0, SOURCE_CONNECTED: 0.05, IMPORT_COMPLETED: 0.1 };
+    const summary = summariseActivation([
+      org('quick', { ...all, DASHBOARD_VIEWED: 8 / 60 }),
+      org('on the dot', { ...all, DASHBOARD_VIEWED: 10 / 60 }),
+      org('slow', { ...all, DASHBOARD_VIEWED: 30 }),
+      org('not yet', all),
+    ]);
+    expect([summary.timed, summary.withinTarget]).toEqual([3, 2]);
+  });
+
+  it('does not time organisations from before dashboard views were recorded', () => {
+    const old: OrgActivation = {
+      organisationId: 'old',
+      name: 'old',
+      reached: { SIGNED_UP: new Date('2026-11-01T00:00:00Z'), SOURCE_CONNECTED: at(0), IMPORT_COMPLETED: at(0), DASHBOARD_VIEWED: at(0) },
+    };
+    expect(msToFirstDashboard(old.reached)).toBeNull();
+    const summary = summariseActivation([old, org('new', { SIGNED_UP: 0, SOURCE_CONNECTED: 1, IMPORT_COMPLETED: 1, DASHBOARD_VIEWED: 2 })]);
+    expect(summary.steps.at(-1)).toMatchObject({ reached: 2, medianMsFromSignUp: 2 * HOUR });
+    expect([summary.medianMsToFirstDashboard, summary.timed]).toEqual([2 * HOUR, 1]);
   });
 
   it('copes with no organisations', () => {

@@ -1,9 +1,10 @@
 import { auth } from '@clerk/nextjs/server';
 import { redirect } from 'next/navigation';
-import { prisma, recordActivation } from '@koora/db';
+import { prisma } from '@koora/db';
 import { getHeadcountByDepartment } from '@koora/analytics';
 import { DashboardShell } from '@/components/dashboard/DashboardShell';
 import { filterFieldsFor } from '@/lib/filterFields';
+import { dashboardSetup, openedDashboard } from '@/lib/setup';
 import { filtersFromQuery } from '@/lib/widgets/query';
 import type { LayoutConfig } from '@/lib/widgets/registry';
 
@@ -126,15 +127,18 @@ export default async function DashboardPage({
     filterFieldsFor(organisationId, user.role),
   ]);
 
-  // Activation counts the first view of a dashboard with data behind it, not the empty state
-  // every new user lands on after sign-up.
-  if (deptBreakdown.length > 0) {
-    await recordActivation(prisma, organisationId, 'DASHBOARD_VIEWED');
-  }
-
   const departments = deptBreakdown.map((d) => d.department);
   const layoutId = savedLayout?.id ?? null;
   const initialLayout = savedLayout ? (savedLayout.layoutConfig as unknown as LayoutConfig) : null;
+
+  // Activation counts the first dashboard with the organisation's own numbers on it, so that comes before the
+  // checklist (F6). The dashboard opens whether or not either of them works.
+  const setup = await openedDashboard(organisationId, initialLayout?.widgets ?? [])
+    .then((open) => dashboardSetup({ id: user.id, organisationId, role: user.role }, open))
+    .catch((err: unknown) => {
+      console.error('[dashboard] could not read the setup checklist:', err instanceof Error ? err.message : err);
+      return null;
+    });
 
   return (
     <main>
@@ -152,6 +156,7 @@ export default async function DashboardPage({
         canShare={user.role === 'OWNER' || user.role === 'ADMIN'}
         canEdit={!viewer}
         copyTargets={copyTargets}
+        setup={setup}
       />
     </main>
   );

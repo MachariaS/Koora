@@ -4,6 +4,7 @@ import {
   ACTIVATION_STEPS,
   formatDuration,
   loadActivation,
+  msToFirstDashboard,
   summariseActivation,
 } from '@/lib/activation';
 import { stuckByStage } from '@koora/agent';
@@ -59,6 +60,11 @@ export default async function ActivationAdminPage() {
           <p className="mt-2 text-3xl font-semibold text-teal-400">
             {formatDuration(summary.medianMsToFirstDashboard)}
           </p>
+          <p className="mt-1 text-sm text-neutral-400">
+            {summary.timed === 0
+              ? 'No organisation that signed up since 13 Dec 2026 has reached one yet.'
+              : `${summary.withinTarget} of ${summary.timed} got there within 10 minutes, the aim.`}
+          </p>
         </div>
       </section>
 
@@ -90,7 +96,8 @@ export default async function ActivationAdminPage() {
         </div>
         <p className="mt-2 text-xs text-neutral-500">
           Each step counts only organisations that also reached every step before it. Dashboard
-          views before 12 Dec 2026 were not recorded.
+          views before 12 Dec 2026 were not recorded, so organisations that signed up before 13 Dec
+          are left out of the time to a first dashboard.
         </p>
       </section>
 
@@ -135,6 +142,7 @@ export default async function ActivationAdminPage() {
                     {s.label}
                   </th>
                 ))}
+                <th className="px-4 py-3 text-right font-medium">Sign-up to first dashboard</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-neutral-800 text-neutral-200">
@@ -150,6 +158,7 @@ export default async function ActivationAdminPage() {
                       {formatDate(o.reached[s.step])}
                     </td>
                   ))}
+                  <td className="whitespace-nowrap px-4 py-3 text-right">{formatDuration(msToFirstDashboard(o.reached))}</td>
                 </tr>
               ))}
             </tbody>

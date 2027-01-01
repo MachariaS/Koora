@@ -7,6 +7,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ## [Unreleased]
 
 ### Added
+- A setup checklist on the dashboard for Owners and Admins (F6): connect your data, check the columns,
+  see your numbers, invite someone. Each step links to the right page and ticks itself off, also while
+  the dashboard is open. It names what is wrong: an import that failed, rows that did not come in, or
+  “3 people have no start date”, with the same counts as the Data quality page. Each person can hide it
+  for an organisation, undo that, or bring it back from the Help page. It goes once every step is done.
+- The admin console shows each organisation's time from sign-up to its first dashboard, and how many
+  got there within 10 minutes. Organisations that signed up before dashboard views were recorded are
+  left out, so they no longer stretch the median.
 - Ready-made dashboards for performance reviews, pay and leave (F5). Koora recognises each kind of
   dataset from its columns. After an import, or from Data Sources, an Owner or Admin checks which column
   is which and Koora makes the dashboard: average rating, its spread and the share of low ratings;
@@ -437,6 +445,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Roadmap (`docs/roadmap.md`) and Koora brand assets.
 
 ### Changed
+- Connecting Greenhouse or BambooHR starts bringing the data in at once (F6). Before, nothing came in
+  until someone found “Sync now”. After connecting, or checking the columns of a spreadsheet tab, Data
+  Sources says that the data is being read and links to the dashboard.
+- “Viewed a dashboard with data” is recorded when a card on the dashboard reads something the
+  organisation has (F6). Before, it needed departments, so an agency that brings in only jobs and
+  applications never reached it, and a page without cards did.
 - The ready-made Active headcount and Attrition metrics for custom cards now match the built-in
   cards: headcount includes people on leave, and attrition divides by average headcount. Saved
   cards that use them may show different numbers.

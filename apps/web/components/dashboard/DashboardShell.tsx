@@ -19,6 +19,8 @@ import { ChangePreview } from './ChangePreview';
 import { VersionHistory } from './VersionHistory';
 import { ShareDialog } from './ShareDialog';
 import { CopyDashboardDialog, type CopyTarget } from './CopyDashboardDialog';
+import { SetupChecklist } from './SetupChecklist';
+import type { SetupView } from '@/lib/setup';
 import { filtersToQuery } from '@/lib/widgets/query';
 import {
   applyChanges,
@@ -46,6 +48,8 @@ interface Props {
   copyTargets?: CopyTarget[];
   /** False for a Viewer (O3): dashboards are read-only and the agent is hidden. */
   canEdit?: boolean;
+  /** What is left to set up (F6). Only Owners and Admins are ever sent it. */
+  setup?: SetupView | null;
 }
 
 const STARTER_WIDGETS = ['kpi-headcount', 'chart-headcount-trend', 'chart-department-breakdown'] as const;
@@ -62,6 +66,7 @@ export function DashboardShell({
   canShare = false,
   copyTargets = [],
   canEdit = true,
+  setup = null,
 }: Props) {
   const dates = useDates();
   const router = useRouter();
@@ -89,6 +94,8 @@ export function DashboardShell({
   const [historyKey, setHistoryKey] = useState(0);
   const [shareOpen, setShareOpen] = useState(false);
   const [copyOpen, setCopyOpen] = useState(false);
+  const [saves, setSaves] = useState(0);
+  const handleSaved = useCallback(() => setSaves((n) => n + 1), []);
 
   const preview = useMemo(() => {
     if (!proposal) return null;
@@ -120,6 +127,7 @@ export function DashboardShell({
     (res: ApplyResponse, message: string, adjusted?: WidgetInstance) => {
       setLastApplied(res.version);
       setHistoryKey((k) => k + 1);
+      handleSaved();
       showProposal(res.version, message);
       if (res.created && res.version.newDashboardName) {
         openLayout(res.layout.id);
@@ -130,7 +138,7 @@ export function DashboardShell({
       setCurrentLayoutId(res.layout.id);
       if (res.created) router.refresh();
     },
-    [openLayout, router, showProposal],
+    [openLayout, router, showProposal, handleSaved],
   );
 
   const handleAgentResult = useCallback(
@@ -399,6 +407,7 @@ export function DashboardShell({
 
       <div className="min-w-0 flex-1 space-y-6">
         {header}
+        {setup && <SetupChecklist initial={setup} layoutId={currentLayoutId} saves={saves} />}
         {changeBar}
 
         {isEmpty && !canEdit ? (
@@ -483,6 +492,7 @@ export function DashboardShell({
             onWidgetsChange={setWidgets}
             layoutId={currentLayoutId}
             onLayoutIdChange={setCurrentLayoutId}
+            onSaved={handleSaved}
             filters={filters}
             onFiltersChange={handleFiltersApply}
             toolbar={filterBar}

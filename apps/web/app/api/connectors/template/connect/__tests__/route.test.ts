@@ -1,12 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { requireManager, previewRestApi, findTemplate, db, addImportJob, importQueueReady, audit } = vi.hoisted(() => ({
+const { requireManager, previewRestApi, findTemplate, db, startFirstSync, importQueueReady, audit } = vi.hoisted(() => ({
   requireManager: vi.fn(),
   previewRestApi: vi.fn(),
   findTemplate: vi.fn(),
   db: { dataSource: { create: vi.fn() } },
-  addImportJob: vi.fn(),
+  startFirstSync: vi.fn(),
   importQueueReady: vi.fn(),
   audit: vi.fn(),
 }));
@@ -19,7 +19,7 @@ vi.mock('@koora/connectors', async () => ({
   encryptCredentials: (c: unknown, org: string) => ({ sealed: c, org }),
 }));
 vi.mock('@koora/db', async () => ({ ...(await vi.importActual<object>('@koora/db')), prisma: db, recordActivation: vi.fn() }));
-vi.mock('@/lib/queues', () => ({ addImportJob, importQueueReady, queueDownResponse: () => NextResponse.json({ error: 'down' }, { status: 503 }) }));
+vi.mock('@/lib/queues', () => ({ startFirstSync, importQueueReady, queueDownResponse: () => NextResponse.json({ error: 'down' }, { status: 503 }) }));
 vi.mock('@/lib/audit', () => ({ audit }));
 
 import { HR_TEMPLATES, RestApiError } from '@koora/connectors';
@@ -47,7 +47,7 @@ describe('POST /api/connectors/template/connect (F12)', () => {
     expect(data).toMatchObject({ organisationId: 'org1', kind: 'REST_API', name: template.name, credentials: { org: 'org1', sealed: { template: template.id, url: template.url } } });
     expect(data.fieldMappings.create).toHaveLength(Object.keys(template.fields).length);
     expect(data.fieldMappings.create.every((m: { confirmedByUser: boolean }) => m.confirmedByUser)).toBe(true);
-    expect(addImportJob).toHaveBeenCalledWith('connector-sync', { dataSourceId: 'ds1' });
+    expect(startFirstSync).toHaveBeenCalledWith('ds1');
     expect(JSON.stringify(audit.mock.calls)).not.toContain('secret-value');
   });
 

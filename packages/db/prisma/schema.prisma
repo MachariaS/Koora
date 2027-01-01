@@ -281,6 +281,8 @@ model Membership {
   organisationId String
   role           Role     @default(MEMBER)
   createdAt      DateTime @default(now())
+  /// When this person hid the setup checklist on this organisation's dashboard (F6).
+  setupHiddenAt  DateTime?
 
   user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
   organisation Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)

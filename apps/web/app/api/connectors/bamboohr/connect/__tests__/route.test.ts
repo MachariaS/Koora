@@ -1,12 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { requireManager, connector, db, audit, recordActivation } = vi.hoisted(() => ({
+const { requireManager, connector, db, audit, recordActivation, importQueueReady, startFirstSync } = vi.hoisted(() => ({
   requireManager: vi.fn(),
   connector: { connect: vi.fn() },
   db: { dataSource: { create: vi.fn() } },
   audit: vi.fn(),
   recordActivation: vi.fn(),
+  importQueueReady: vi.fn(),
+  startFirstSync: vi.fn(),
 }));
 
 vi.mock('@/lib/agent/session', async () => ({ ...(await vi.importActual<object>('@/lib/agent/session')), requireManager }));
@@ -17,6 +19,7 @@ vi.mock('@koora/connectors', async () => ({
 }));
 vi.mock('@koora/db', async () => ({ ...(await vi.importActual<object>('@koora/db')), prisma: db, recordActivation }));
 vi.mock('@/lib/audit', () => ({ audit }));
+vi.mock('@/lib/queues', () => ({ importQueueReady, startFirstSync, queueDownResponse: () => NextResponse.json({ error: 'down' }, { status: 503 }) }));
 
 import { POST } from '../route';
 
@@ -31,6 +34,7 @@ const req = (body: unknown) =>
 beforeEach(() => {
   vi.clearAllMocks();
   requireManager.mockResolvedValue(owner);
+  importQueueReady.mockResolvedValue(true);
   connector.connect.mockResolvedValue({ success: true, credentials: { subdomain: 'acme', apiKey: 'k' } });
   db.dataSource.create.mockImplementation(async ({ data }: { data: object }) => ({ id: 'ds1', ...data }));
 });
@@ -44,6 +48,16 @@ describe('POST /api/connectors/bamboohr/connect (F4.4)', () => {
     expect(data).toMatchObject({ organisationId: 'org1', kind: 'BAMBOOHR', name: 'BambooHR', status: 'ACTIVE' });
     expect(data.credentials.org).toBe('org1');
     expect(audit).toHaveBeenCalledWith(owner, 'source.connect', expect.objectContaining({ id: 'ds1' }), { kind: 'BambooHR' });
+  });
+
+  it('starts bringing the data in as it is connected, and saves nothing when that cannot start (F6)', async () => {
+    await POST(req({ subdomain: 'acme', apiKey: 'k' }));
+    expect(startFirstSync).toHaveBeenCalledExactlyOnceWith('ds1');
+
+    vi.clearAllMocks();
+    importQueueReady.mockResolvedValue(false);
+    expect((await POST(req({ subdomain: 'acme', apiKey: 'k' }))).status).toBe(503);
+    expect([db.dataSource.create, startFirstSync, recordActivation].map((f) => f.mock.calls.length)).toEqual([0, 0, 0]);
   });
 
   it('refuses a bad subdomain or extra fields before calling BambooHR', async () => {

@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { MappingModal, type MappingSaved } from '@/components/data-sources/MappingModal';
 import { SheetTabsModal, type SheetTabsChosen, type TableKind } from '@/components/data-sources/SheetTabsModal';
@@ -780,6 +781,13 @@ export default function DataSourcesPage() {
   // The mapping a change replaced, so it can be put back (F3.5).
   const [mappingUndo, setMappingUndo] = useState<{ dataSourceId: string; name: string; previous: MappingSaved['previous'] } | null>(null);
   const [undoing, setUndoing] = useState(false);
+  // How many new sources are being read for the first time, and where that is said, with a way to the dashboard (F6).
+  const [reading, setReading] = useState(0);
+  const readingRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    // The ways to connect are far down the page, and this is at its top.
+    if (reading > 0) readingRef.current?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }, [reading]);
   const autoOpenedRef = useRef<Set<string>>(new Set());
   // Spreadsheets (or an Airtable base) whose tabs are still to be chosen, and what was chosen on the ones before.
   const [choosing, setChoosing] = useState<{ kind: TableKind; ids: string[]; total: number; chosen: SheetTabsChosen } | null>(null);
@@ -969,7 +977,13 @@ export default function DataSourcesPage() {
   function afterConnect() {
     closeModal();
     void fetchSources();
-    flashToast('Data source connected!');
+    setReading((n) => n + 1);
+  }
+
+  /** An upload goes on to its own page, where its columns are checked. */
+  function afterUpload() {
+    closeModal();
+    void fetchSources();
   }
 
   function afterDisconnect() {
@@ -992,7 +1006,7 @@ export default function DataSourcesPage() {
       )}
 
       {/* Modals */}
-      {modal === 'CSV' && <CsvModal onClose={closeModal} onSuccess={afterConnect} />}
+      {modal === 'CSV' && <CsvModal onClose={closeModal} onSuccess={afterUpload} />}
       {modal === 'GREENHOUSE' && <GreenhouseModal onClose={closeModal} onSuccess={afterConnect} />}
       {modal === 'BAMBOOHR' && <BambooHRModal onClose={closeModal} onSuccess={afterConnect} />}
       {modal === 'GOOGLE_SHEETS' && <GoogleSheetsModal onClose={closeModal} />}
@@ -1067,9 +1081,23 @@ export default function DataSourcesPage() {
             }
             setMappingTarget(null);
             void fetchSources();
-            flashToast(mappingMode === 'edit' ? 'Mapping saved — re-importing with it.' : 'Mapping confirmed — sync started.');
+            if (mappingMode === 'edit') flashToast('Mapping saved — re-importing with it.');
+            else setReading((n) => n + 1);
           }}
         />
+      )}
+      {reading > 0 && (
+        <div ref={readingRef} role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-teal-500/10 px-4 py-3 text-sm text-teal-100 ring-1 ring-teal-500/30">
+          <span>Koora is reading your data now. Your dashboard shows it as soon as it is in.</span>
+          <span className="flex items-center gap-3">
+            <Link href="/dashboard" className="rounded-lg bg-teal-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-teal-500">
+              Open the dashboard
+            </Link>
+            <button onClick={() => setReading(0)} className="text-xs text-teal-200/80 hover:text-teal-100">
+              Dismiss
+            </button>
+          </span>
+        </div>
       )}
       {mappingUndo && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-neutral-900 px-4 py-3 text-sm text-neutral-300 ring-1 ring-neutral-800">

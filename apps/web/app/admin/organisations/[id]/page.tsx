@@ -23,6 +23,7 @@ import {
   ResendInviteButton,
   SupportSyncButton,
 } from '@/components/admin/ConsoleActions';
+import { formatDuration, msToFirstDashboard } from '@/lib/activation';
 import { consoleUser, formatDate, formatDateTime } from '@/lib/console';
 
 function Section({ title, children, note }: { title: string; children: React.ReactNode; note?: string }) {
@@ -272,6 +273,10 @@ export default async function OrganisationDetailPage({
                 <span className="text-neutral-400">{formatDate(org.activation[s.step])}</span>
               </li>
             ))}
+            <li className="flex justify-between border-t border-neutral-800 pt-1">
+              <span>Sign-up to first dashboard</span>
+              <span className="text-neutral-400">{formatDuration(msToFirstDashboard(org.activation))}</span>
+            </li>
           </ol>
         </Section>
 

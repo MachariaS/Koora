@@ -32,6 +32,22 @@ export interface ActivationSummary {
   organisations: number;
   steps: FunnelStep[];
   medianMsToFirstDashboard: number | null;
+  /** Organisations whose time to a first dashboard is known. */
+  timed: number;
+  /** How many of those got there within FIRST_DASHBOARD_TARGET_MS. */
+  withinTarget: number;
+}
+
+/** The aim: a first dashboard within 10 minutes of signing up (F6). */
+export const FIRST_DASHBOARD_TARGET_MS = 10 * 60_000;
+
+/** Dashboard views were first recorded on 12 Dec 2026. For an organisation older than that, the first view on record is not its first. */
+const VIEWS_RECORDED_FROM = new Date('2026-12-13T00:00:00Z');
+
+/** Time from sign-up to the first dashboard with the organisation's own data. Null until then, and when it is not known. */
+export function msToFirstDashboard(reached: OrgActivation['reached']): number | null {
+  const { SIGNED_UP: from, DASHBOARD_VIEWED: to } = reached;
+  return from && to && from >= VIEWS_RECORDED_FROM ? to.getTime() - from.getTime() : null;
 }
 
 export function median(values: number[]): number | null {
@@ -46,18 +62,22 @@ export function summariseActivation(orgs: OrgActivation[]): ActivationSummary {
   // in a way the backfill couldn't recover.
   let cohort = orgs.filter((o) => o.reached.SIGNED_UP);
   const steps: FunnelStep[] = [];
+  let times: number[] = [];
 
   for (const [i, { step, label }] of ACTIVATION_STEPS.entries()) {
     const before = cohort.length;
     cohort = cohort.filter((o) => o.reached[step]);
-    const durations = cohort.map((o) => o.reached[step]!.getTime() - o.reached.SIGNED_UP!.getTime());
+    times = cohort.flatMap((o) => {
+      const ms = step === 'DASHBOARD_VIEWED' ? msToFirstDashboard(o.reached) : o.reached[step]!.getTime() - o.reached.SIGNED_UP!.getTime();
+      return ms === null ? [] : [ms];
+    });
     steps.push({
       step,
       label,
       reached: cohort.length,
       conversion: i === 0 ? null : before === 0 ? 0 : cohort.length / before,
       droppedOff: i === 0 ? 0 : before - cohort.length,
-      medianMsFromSignUp: i === 0 ? null : median(durations),
+      medianMsFromSignUp: i === 0 ? null : median(times),
     });
   }
 
@@ -65,6 +85,8 @@ export function summariseActivation(orgs: OrgActivation[]): ActivationSummary {
     organisations: steps[0]!.reached,
     steps,
     medianMsToFirstDashboard: steps[steps.length - 1]!.medianMsFromSignUp,
+    timed: times.length,
+    withinTarget: times.filter((ms) => ms <= FIRST_DASHBOARD_TARGET_MS).length,
   };
 }
 

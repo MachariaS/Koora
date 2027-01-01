@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
+import { SetupReminder } from '@/components/help/SetupReminder';
 import { STATUS_LABELS, type ThreadStatus } from '@/components/help/status';
 import { useDates } from '@/components/DatePrefsProvider';
 
@@ -39,6 +40,7 @@ export default function HelpPage() {
           Your conversations with Koora Support. To ask something new, use <strong>Help</strong> at the top of any page.
         </p>
       </div>
+      <SetupReminder />
       {error && <p role="alert" className="text-sm text-red-300">{error}</p>}
       {threads === null && !error && <p className="text-sm text-neutral-500">Loading…</p>}
       {threads?.length === 0 && <p className="text-sm text-neutral-500">No conversations yet.</p>}

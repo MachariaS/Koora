@@ -18,6 +18,8 @@ interface Props {
   onWidgetsChange: (widgets: WidgetInstance[]) => void;
   layoutId: string | null;
   onLayoutIdChange: (id: string) => void;
+  /** The cards on screen were saved. */
+  onSaved?: () => void;
   filters: FilterValues;
   /** Clicking part of a chart filters the whole dashboard. */
   onFiltersChange?: (filters: FilterValues) => void;
@@ -90,6 +92,7 @@ export function DashboardCanvas({
   onWidgetsChange,
   layoutId,
   onLayoutIdChange,
+  onSaved,
   filters,
   onFiltersChange,
   toolbar,
@@ -205,6 +208,7 @@ export function DashboardCanvas({
       if (!layoutId && data.layout?.id) {
         onLayoutIdChange(data.layout.id);
       }
+      onSaved?.();
       setSaveMsg('Draft saved');
       setTimeout(() => setSaveMsg(null), 2000);
     } catch {
@@ -212,7 +216,7 @@ export function DashboardCanvas({
     } finally {
       setSaving(false);
     }
-  }, [savedWidgets, layoutId, onLayoutIdChange]);
+  }, [savedWidgets, layoutId, onLayoutIdChange, onSaved]);
 
   // Autosave drafts shortly after any layout change (including picking a
   // starter template from the empty state), so navigating away never loses

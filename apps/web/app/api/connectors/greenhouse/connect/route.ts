@@ -6,6 +6,7 @@ import { prisma, recordActivation } from '@koora/db';
 import { parseBody } from '@/lib/validation';
 import { requireManager } from '@/lib/agent/session';
 import { audit } from '@/lib/audit';
+import { importQueueReady, queueDownResponse, startFirstSync } from '@/lib/queues';
 
 const connectSchema = z.object({
   apiKey: z.string().trim().min(1, 'apiKey is required.'),
@@ -36,6 +37,9 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: result.error ?? 'Invalid API key.' }, { status: 400 });
   }
 
+  // Nothing is saved unless the first read can be queued (K1).
+  if (!(await importQueueReady())) return queueDownResponse();
+
   const dataSource = await prisma.dataSource.create({
     data: {
       organisationId: user.organisationId,
@@ -45,6 +49,8 @@ export async function POST(request: NextRequest) {
       credentials: encryptCredentials(result.credentials ?? {}, user.organisationId),
     },
   });
+  // There are no columns to check, so the data starts coming in at once (F6).
+  await startFirstSync(dataSource.id);
   await recordActivation(prisma, user.organisationId, 'SOURCE_CONNECTED');
   await audit(manager, 'source.connect', { type: 'source', id: dataSource.id, label: dataSource.name }, { kind: 'Greenhouse' });
 
