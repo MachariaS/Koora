@@ -87,6 +87,9 @@ export const pushApiConnectSchema = z.object({
   name: z.string().trim().min(1, 'Give the source a name.').max(120),
 });
 
+/** Saves the setup of a workbook's tab without importing it (F4). */
+const later = z.literal(true).optional();
+
 export const confirmMappingsSchema = z.object({
   mappings: z
     .array(
@@ -99,6 +102,7 @@ export const confirmMappingsSchema = z.object({
       }),
     )
     .min(1, 'mappings array is required.'),
+  later,
 });
 
 /** Import a file as a custom dataset (F3.2): a new one, or rows added to an existing one. */
@@ -170,6 +174,7 @@ export const datasetImportSchema = z
     rowCleanup: z.object({ totals: z.boolean().optional(), duplicates: z.boolean().optional() }).strict().optional(),
     /** Suggested links the person kept (D3.4). */
     links: z.array(z.object({ sourceField: z.string().min(1).max(200), fieldKey: joinKey }).strict()).max(5).optional(),
+    later,
   })
   .strict();
 
@@ -178,6 +183,7 @@ export const hiringImportSchema = z
   .object({
     kind: z.enum(['jobs', 'applications', 'offers']),
     columns: z.record(z.string().min(1).max(40), z.string().min(1).max(200)),
+    later,
   })
   .strict();
 
@@ -220,7 +226,25 @@ export const sheetTabsSchema = z.object({
     .min(1, 'Choose at least one to read.')
     .max(20, 'Choose up to 20 at a time.')
     .refine((tabs) => new Set(tabs.map((t) => t.sheetId)).size === tabs.length, 'One was chosen twice.'),
+  /** Set up together on one screen (F4): true for a new workbook, or the one these tabs join. */
+  workbook: z.union([z.literal(true), z.string().min(1).max(60)]).optional(),
 });
+
+/** One change on the workbook review (F4). */
+export const workbookChangeSchema = z.union([
+  z
+    .object({ importRunId: z.string().min(1).max(60), as: z.enum(['people', 'jobs', 'applications', 'offers', 'dataset', 'skip']) })
+    .strict(),
+  z
+    .object({
+      importRunId: z.string().min(1).max(60),
+      link: z.object({ column: z.string().min(1).max(200), toRun: z.string().min(1).max(60) }).strict(),
+      on: z.boolean(),
+    })
+    .strict(),
+]);
+
+export const workbookImportSchema = z.object({ again: z.boolean().optional() }).strict();
 
 export async function parseBody<T extends z.ZodTypeAny>(
   request: Request,

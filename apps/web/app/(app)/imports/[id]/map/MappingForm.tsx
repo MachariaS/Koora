@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { MAIN_BUTTON, SECOND_BUTTON } from './buttons';
 import {
   MappingChoiceCell,
   choicesPayload,
@@ -23,6 +24,8 @@ export interface FieldMappingRow {
 
 interface Props {
   importRunId: string;
+  /** The workbook this tab belongs to (F4): its setup can be saved and imported with the others. */
+  workbookId?: string;
   fieldMappings: FieldMappingRow[];
 }
 
@@ -49,7 +52,7 @@ function confidenceBadge(score: number) {
   );
 }
 
-export function MappingForm({ importRunId, fieldMappings }: Props) {
+export function MappingForm({ importRunId, workbookId, fieldMappings }: Props) {
   const router = useRouter();
 
   // Local state: fieldMappingId → chosen mapping
@@ -62,6 +65,7 @@ export function MappingForm({ importRunId, fieldMappings }: Props) {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    const later = ((e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null)?.value === 'later';
     setIsSubmitting(true);
     setError(null);
 
@@ -71,7 +75,7 @@ export function MappingForm({ importRunId, fieldMappings }: Props) {
       const res = await fetch(`/api/imports/${importRunId}/confirm`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ mappings }),
+        body: JSON.stringify({ mappings, ...(later ? { later } : {}) }),
       });
 
       if (!res.ok) {
@@ -79,7 +83,7 @@ export function MappingForm({ importRunId, fieldMappings }: Props) {
         throw new Error(body.error ?? 'Failed to confirm mappings.');
       }
 
-      router.push(`/imports/${importRunId}`);
+      router.push(later ? `/imports/workbook/${workbookId}` : `/imports/${importRunId}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Something went wrong.');
       setIsSubmitting(false);
@@ -138,13 +142,23 @@ export function MappingForm({ importRunId, fieldMappings }: Props) {
         </p>
       )}
 
-      <div className="flex items-center gap-4">
+      <div className="flex flex-wrap items-center gap-4">
+        {workbookId && (
+          <button
+            type="submit"
+            value="later"
+            disabled={isSubmitting}
+            className="rounded-full bg-teal-600 px-8 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-teal-700 disabled:opacity-60"
+          >
+            Save and go back
+          </button>
+        )}
         <button
           type="submit"
           disabled={isSubmitting}
-          className="rounded-full bg-teal-600 px-8 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-teal-700 disabled:opacity-60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-600"
+          className={workbookId ? SECOND_BUTTON : MAIN_BUTTON}
         >
-          {isSubmitting ? 'Starting import…' : 'Run import →'}
+          {isSubmitting ? 'Starting import…' : workbookId ? 'Import only this tab' : 'Run import →'}
         </button>
         <p className="text-xs text-neutral-500">
           Columns set to &ldquo;Skip&rdquo; will not be imported. Custom fields can be used in metrics and cards.

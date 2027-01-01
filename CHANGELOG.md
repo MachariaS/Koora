@@ -7,6 +7,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ## [Unreleased]
 
 ### Added
+- Set up a whole workbook in one go (F4). Choosing two or more tabs of a spreadsheet, or tables of an
+  Airtable base, opens one review screen: what Koora thinks each holds, its rows, and anything that
+  needs a decision. Import all brings in people, then jobs, applications and offers, then everything
+  else, with progress for each. A failed tab holds back only the tabs that need it, and can be tried
+  again. Links are suggested by comparing the tabs with each other, before any of them is in Koora.
+  Importing everything again updates rows and adds none. Each tab keeps its own setup page.
 - Four more ways to draw a custom card (F11, step 1). A heatmap shades a grid of two breakdowns, such
   as departments by month, for any measure. A funnel runs stages largest first with the drop between
   each. A treemap sizes a box for each group and names up to twelve before adding the rest up as

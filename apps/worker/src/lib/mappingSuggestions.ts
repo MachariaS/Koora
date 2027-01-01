@@ -40,8 +40,10 @@ export async function suggestFieldMappings(params: {
   columns: string[];
   sampleRows: Array<Record<string, unknown>>;
   organisationId: string;
+  /** False keeps to the rules, where the mapping is only a fallback (F4). */
+  useAi?: boolean;
 }): Promise<{ suggestions: ColumnSuggestion[]; aiColumns: number }> {
-  const { columns, sampleRows, organisationId } = params;
+  const { columns, sampleRows, organisationId, useAi = true } = params;
   const samplesOf = (col: string) =>
     sampleRows
       .map((r) => r[col])
@@ -57,7 +59,7 @@ export async function suggestFieldMappings(params: {
     return { sourceField, field, confidence, aiSuggested: false, label: null as string | null, type: null as string | null, sensitive: null as SensitiveCategory | null };
   });
 
-  const unclear = results.filter((c) => !c.sensitive && c.confidence < CONFIDENT);
+  const unclear = useAi ? results.filter((c) => !c.sensitive && c.confidence < CONFIDENT) : [];
   if (unclear.length > 0) {
     const ai = await suggestColumnMappings({
       organisationId,

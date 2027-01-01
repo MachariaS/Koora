@@ -32,6 +32,7 @@ interface Run {
 /** What the Imports page shows for one upload or sync. */
 export function describeImport(run: Run): ImportRow {
   const fileName = (run.metadata as { fileName?: string } | null)?.fileName;
+  const workbook = (run.metadata as { workbook?: string } | null)?.workbook;
   const failed = run.rowsFailed ?? 0;
   const view = { href: `/imports/${run.id}`, action: 'View' };
   const state = (): Pick<ImportRow, 'label' | 'tone' | 'href' | 'action'> => {
@@ -46,7 +47,9 @@ export function describeImport(run: Run): ImportRow {
         // Its columns can only be confirmed while the file is still kept (F3.9).
         return fileDeleted(run.metadata)
           ? { label: 'Expired before import', tone: 'off', ...view }
-          : { label: 'Waiting for you', tone: 'waiting', href: `/imports/${run.id}/map`, action: 'Map columns' };
+          : workbook
+            ? { label: 'Waiting for you', tone: 'waiting', href: `/imports/workbook/${workbook}`, action: 'Review workbook' }
+            : { label: 'Waiting for you', tone: 'waiting', href: `/imports/${run.id}/map`, action: 'Map columns' };
       case 'PROCESSING':
         return { label: 'Importing', tone: 'busy', ...view };
       case 'QUEUED':

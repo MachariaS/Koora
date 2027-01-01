@@ -889,6 +889,7 @@ export default function DataSourcesPage() {
     const all = {
       people: [...choosing.chosen.people, ...chosen.people],
       datasets: [...choosing.chosen.datasets, ...chosen.datasets],
+      workbook: chosen.workbook ?? choosing.chosen.workbook,
     };
     const ids = choosing.ids.slice(1);
     if (ids.length > 0) {
@@ -898,6 +899,10 @@ export default function DataSourcesPage() {
     setChoosing(null);
     const total = all.people.length + all.datasets.length;
     if (total === 0) return;
+    if (all.workbook) {
+      router.push(`/imports/workbook/${all.workbook}`);
+      return;
+    }
     if (total === 1 && all.datasets[0]) {
       router.push(`/imports/${all.datasets[0].importRunId}/map`);
       return;
@@ -1044,6 +1049,7 @@ export default function DataSourcesPage() {
           kind={choosing.kind}
           dataSourceId={choosing.ids[0]!}
           position={choosing.total > 1 ? `${choosing.total - choosing.ids.length + 1} of ${choosing.total}` : undefined}
+          workbook={choosing.chosen.workbook ?? (choosing.total > 1 ? true : undefined)}
           onClose={() => tabsDone()}
           onChosen={tabsDone}
         />

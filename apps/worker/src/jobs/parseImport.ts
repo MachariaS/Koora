@@ -67,8 +67,14 @@ async function parseSheet(dataSourceId: string): Promise<ParsedFile> {
 
 // ── Job processor ─────────────────────────────────────────────────────────────
 
-export async function parseImportProcessor(job: Job<ParseImportJobData>): Promise<void> {
-  const { importRunId, fileKey } = job.data;
+/**
+ * Reads a file, tab or table and saves its columns with what Koora suggests for
+ * them. Returns every row read, for links between the tabs of a workbook (F4).
+ */
+export async function readImportColumns(
+  { importRunId, fileKey, organisationId }: ParseImportJobData,
+  { workbook = false }: { workbook?: boolean } = {},
+): Promise<{ draft: DatasetDraft; columns: string[]; rows: SampleRow[]; totalRows: number; aiColumns: number }> {
 
   await prisma.importRun.update({
     where: { id: importRunId },
@@ -81,7 +87,7 @@ export async function parseImportProcessor(job: Job<ParseImportJobData>): Promis
   });
   if (!importRun) throw new Error(`ImportRun ${importRunId} not found`);
 
-  const meta = (importRun.metadata ?? {}) as { ext?: string; fileName?: string; sheet?: boolean };
+  const meta = (importRun.metadata ?? {}) as { ext?: string; fileName?: string; sheet?: boolean; as?: string };
   let parsed: ParsedFile;
   if (meta.sheet) {
     parsed = await parseSheet(importRun.dataSourceId);
@@ -111,19 +117,21 @@ export async function parseImportProcessor(job: Job<ParseImportJobData>): Promis
   const { suggestions, aiColumns } = await suggestFieldMappings({
     columns,
     sampleRows,
-    organisationId: job.data.organisationId,
+    organisationId,
+    // A workbook can have 20 tabs, so the AI is kept for the ones that hold people.
+    useAi: !workbook || meta.as === 'people',
   });
   await saveFieldMappings(dataSourceId, suggestions);
 
   // People data, or a custom dataset (F3.2)? The AI is asked to name a
-  // dataset only when the file does not look like people. A tab or table gets
-  // here because someone chose "other data", so that choice stands.
-  const people = !meta.sheet && looksLikePeople(suggestions);
+  // dataset only when the file does not look like people. For a tab or
+  // table someone has already chosen, so that choice stands.
+  const people = meta.sheet ? meta.as === 'people' : looksLikePeople(suggestions);
   const fileName = meta.fileName ?? fileKey ?? 'Data';
-  const datasetDraft = people
+  const datasetDraft = people || workbook
     ? draftDataset(fileName, columns, rows)
-    : await suggestDataset({ organisationId: job.data.organisationId, fileName, columns, rows });
-  datasetDraft.links = await linksFor(job.data.organisationId, datasetDraft, rows);
+    : await suggestDataset({ organisationId, fileName, columns, rows });
+  datasetDraft.links = await linksFor(organisationId, datasetDraft, rows);
   const current = await prisma.importRun.findUnique({ where: { id: importRunId }, select: { metadata: true } });
   await prisma.importRun.update({
     where: { id: importRunId },
@@ -136,6 +144,12 @@ export async function parseImportProcessor(job: Job<ParseImportJobData>): Promis
     },
   });
 
+  return { draft: datasetDraft, columns, rows, totalRows, aiColumns };
+}
+
+export async function parseImportProcessor(job: Job<ParseImportJobData>): Promise<void> {
+  const { importRunId } = job.data;
+  const { columns, totalRows, aiColumns } = await readImportColumns(job.data);
   await prisma.importRun.update({
     where: { id: importRunId },
     data: { status: 'MAPPED_PENDING', rowsTotal: totalRows },

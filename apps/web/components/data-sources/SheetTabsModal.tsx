@@ -25,6 +25,8 @@ type ReadAs = 'people' | 'dataset';
 export interface SheetTabsChosen {
   people: string[];
   datasets: { dataSourceId: string; importRunId: string }[];
+  /** Set when the tabs are set up together (F4). */
+  workbook?: string;
 }
 
 interface Props {
@@ -32,12 +34,14 @@ interface Props {
   dataSourceId: string;
   /** "2 of 3", when several spreadsheets were connected together. */
   position?: string;
+  /** True when more spreadsheets are being connected, or the workbook their tabs join. */
+  workbook?: string | true;
   onClose: () => void;
   onChosen: (chosen: SheetTabsChosen) => void;
 }
 
 /** Picks which tabs of a connected spreadsheet, or tables of an Airtable base, to read, each as people or as other data. */
-export function SheetTabsModal({ kind, dataSourceId, position, onClose, onChosen }: Props) {
+export function SheetTabsModal({ kind, dataSourceId, position, workbook, onClose, onChosen }: Props) {
   const words = WORDS[kind];
   const [title, setTitle] = useState<string | null>(null);
   const [tabs, setTabs] = useState<Tab[]>([]);
@@ -80,6 +84,8 @@ export function SheetTabsModal({ kind, dataSourceId, position, onClose, onChosen
   }
 
   const picks = tabs.filter((t) => t.sheetId in chosen);
+  // Two or more are reviewed on one screen; one alone keeps its own setup page.
+  const together = workbook ?? (picks.length > 1 ? true : undefined);
 
   async function save() {
     setSaving(true);
@@ -88,14 +94,14 @@ export function SheetTabsModal({ kind, dataSourceId, position, onClose, onChosen
       const res = await fetch(`/api/data-sources/${dataSourceId}/tabs`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ tabs: picks.map((t) => ({ sheetId: t.sheetId, as: chosen[t.sheetId] })) }),
+        body: JSON.stringify({ tabs: picks.map((t) => ({ sheetId: t.sheetId, as: chosen[t.sheetId] })), ...(together ? { workbook: together } : {}) }),
       });
       const body = (await res.json()) as Partial<SheetTabsChosen> & { error?: string };
       if (!res.ok) {
         setError(body.error ?? `Could not connect these ${words.one}s.`);
         return;
       }
-      onChosen({ people: body.people ?? [], datasets: body.datasets ?? [] });
+      onChosen({ people: body.people ?? [], datasets: body.datasets ?? [], ...(body.workbook ? { workbook: body.workbook } : {}) });
     } catch {
       setError('Network error.');
     } finally {

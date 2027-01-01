@@ -6,6 +6,7 @@ import { confirmMappingsSchema, parseBody } from '@/lib/validation';
 import { MappingError, saveMappingChoices } from '@/lib/mappings';
 import { requireManager } from '@/lib/agent/session';
 import { audit } from '@/lib/audit';
+import { savePlan } from '@/lib/workbooks';
 import { FILE_DELETED_MESSAGE, fileDeleted } from '@/lib/imports';
 
 export async function POST(
@@ -39,10 +40,10 @@ export async function POST(
 
   const parsed = await parseBody(request, confirmMappingsSchema);
   if ('error' in parsed) return parsed.error;
-  const { mappings } = parsed.data;
+  const { mappings, later } = parsed.data;
 
   // Nothing is saved unless the import can be queued (K1).
-  if (!(await importQueueReady())) return queueDownResponse();
+  if (!later && !(await importQueueReady())) return queueDownResponse();
 
   // Only mappings of this import's data source are touched.
   try {
@@ -52,11 +53,14 @@ export async function POST(
     throw err;
   }
 
+  // A tab of a workbook can be set up now and imported with the others (F4).
+  if (later) return savePlan(importRun, { as: 'people' });
+
   // Importing as people wins over an earlier choice to import a dataset (F3.2) or hiring records (K3).
   const meta = (importRun.metadata ?? {}) as Record<string, unknown>;
-  if (meta.datasetTarget || meta.hiringTarget) {
+  if (meta.datasetTarget || meta.hiringTarget || meta.workbook) {
     const { datasetTarget: _dropped, hiringTarget: _hiring, ...rest } = meta;
-    await prisma.importRun.update({ where: { id: importRunId }, data: { metadata: JSON.parse(JSON.stringify(rest)) } });
+    await prisma.importRun.update({ where: { id: importRunId }, data: { metadata: JSON.parse(JSON.stringify({ ...rest, ...(meta.workbook ? { started: true } : {}) })) } });
   }
 
   // Enqueue the processing job

@@ -22,6 +22,7 @@ export type { ActivationStep, PlatformRole } from '@prisma/client';
 export * from './customFields';
 export * from './datasets';
 export * from './hiring';
+export * from './workbook';
 export * from './cleanup';
 export * from './dimensions';
 export * from './employeeMatch';

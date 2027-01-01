@@ -5,9 +5,10 @@ import { addImportJob, importQueueReady, queueDownResponse, queueFailure } from 
 import { hiringImportSchema, parseBody } from '@/lib/validation';
 import { requireManager } from '@/lib/agent/session';
 import { audit } from '@/lib/audit';
+import { SOURCE_NAMES } from '@/lib/datasetImport';
+import { savePlan } from '@/lib/workbooks';
 
 const KIND_NAMES = { jobs: 'Jobs', applications: 'Applications', offers: 'Offers' } as const;
-const SOURCE_NAMES: Record<string, string> = { GOOGLE_SHEETS: 'Google Sheets', AIRTABLE: 'Airtable', REST_API: 'API', PUSH_API: 'push' };
 
 /**
  * Imports a parsed file, tab or table as jobs, applications or offers (K3).
@@ -57,6 +58,9 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   if (missing.length > 0) {
     return NextResponse.json({ error: `Choose a column for ${missing.map((f) => f.label).join(', ')}.` }, { status: 422 });
   }
+
+  // A tab of a workbook can be set up now and imported with the others (F4).
+  if (parsed.data.later) return savePlan(importRun, { as: kind, columns });
 
   // Nothing is saved unless the import can be queued (K1).
   if (!(await importQueueReady())) return queueDownResponse();

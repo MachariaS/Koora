@@ -1,6 +1,7 @@
 import { auth } from '@clerk/nextjs/server';
+import Link from 'next/link';
 import { redirect, notFound } from 'next/navigation';
-import { HIRING_FIELDS, HIRING_KINDS, prisma, sensitiveCategoryOf, suggestHiringColumns, suggestHiringKind, type DatasetDraft } from '@koora/db';
+import { HIRING_FIELDS, HIRING_KINDS, prisma, sensitiveCategoryOf, suggestHiringColumns, suggestHiringKind, tabKindOf, type DatasetDraft, type TabPlan } from '@koora/db';
 import { restartProblem } from '@/lib/imports';
 import { BackToImports } from '../BackToImports';
 import { FailedImportActions } from '../FailedImportActions';
@@ -11,6 +12,9 @@ import { MappingForm } from './MappingForm';
 import { WaitingForReady } from './WaitingForReady';
 
 interface ImportRunMetadata {
+  /** Set when the tab was chosen together with others (F4), with what was decided for it so far. */
+  workbook?: string;
+  plan?: TabPlan;
   fileName?: string;
   /** Reads a Google Sheets tab rather than a file. */
   sheet?: boolean;
@@ -110,6 +114,7 @@ export default async function MapPage({
   // suggested from the headers, and the person can change both.
   const headers = meta.columns ?? fieldMappings.map((fm) => fm.sourceField);
   const hiringKind = suggestHiringKind(headers);
+  const { workbook, plan } = meta;
   const hiringColumns = headers.map((name) => ({
     name,
     sampleValues: sensitiveCategoryOf(name) ? [] : sampleRows.map((row) => String(row[name] ?? '')).filter(Boolean),
@@ -120,10 +125,11 @@ export default async function MapPage({
       <HiringForm
         key={kind}
         importRunId={importRunId}
+        workbookId={workbook}
         kind={kind}
         fields={HIRING_FIELDS[kind].map(({ key, label, hint, required }) => ({ key, label, hint, required }))}
         columns={hiringColumns}
-        suggested={suggestHiringColumns(kind, headers)}
+        suggested={(plan?.as === kind && plan.columns) || suggestHiringColumns(kind, headers)}
       />,
     ]),
   ) as Record<(typeof HIRING_KINDS)[number], React.ReactNode>;
@@ -131,6 +137,7 @@ export default async function MapPage({
   const mappingForm = (
     <MappingForm
       importRunId={importRunId}
+      workbookId={workbook}
       fieldMappings={fieldMappings.map((fm) => ({
         id: fm.id,
         sourceField: fm.sourceField,
@@ -150,7 +157,13 @@ export default async function MapPage({
   return (
     <main className="space-y-8">
       <section>
-        <BackToImports />
+        {workbook ? (
+          <Link href={`/imports/workbook/${workbook}`} className="block text-xs font-medium text-neutral-500 hover:text-neutral-200">
+            ← Back to the whole workbook
+          </Link>
+        ) : (
+          <BackToImports />
+        )}
         <h2 className="mt-3 text-2xl font-semibold text-white">Map columns</h2>
         <p className="mt-2 text-neutral-400">
           Review how <strong>{fileName}</strong> will be imported. Adjust anything that looks
@@ -160,13 +173,15 @@ export default async function MapPage({
 
       {draft ? (
         <ImportTarget
-          suggested={hiringKind ?? meta.suggestedTarget ?? 'people'}
+          suggested={workbook ? tabKindOf(meta) : (hiringKind ?? meta.suggestedTarget ?? 'people')}
           forms={{
           people: mappingForm,
           ...hiringForms,
           dataset: (
             <DatasetForm
               importRunId={importRunId}
+              workbookId={workbook}
+              saved={plan?.dataset}
               draft={draft}
               datasets={datasets}
               retryDatasetId={datasets.find((d) => d.id === meta.retryDatasetId)?.id}

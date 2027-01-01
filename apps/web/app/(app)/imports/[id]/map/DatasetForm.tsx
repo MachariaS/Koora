@@ -2,7 +2,8 @@
 
 import { useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import type { ColumnCleanup, ColumnCleanupFindings, DatasetDraftLink, RowCleanup, RowCleanupFindings } from '@koora/db';
+import { MAIN_BUTTON, SECOND_BUTTON } from './buttons';
+import type { ColumnCleanup, ColumnCleanupFindings, DatasetChoice, DatasetDraftLink, RowCleanup, RowCleanupFindings } from '@koora/db';
 import { CleanupCard, LinksCard } from './DatasetCleanup';
 
 export interface DraftColumn {
@@ -24,6 +25,8 @@ export interface ExistingDataset {
 
 interface Props {
   importRunId: string;
+  /** The workbook this tab belongs to (F4): its setup can be saved and imported with the others. */
+  workbookId?: string;
   draft: {
     name: string;
     description: string | null;
@@ -37,6 +40,8 @@ interface Props {
   datasets: ExistingDataset[];
   /** The dataset an earlier, failed try made: chosen to begin with, so there is no second copy. */
   retryDatasetId?: string;
+  /** The setup saved earlier for this tab of a workbook (F4). */
+  saved?: DatasetChoice;
 }
 
 const TYPES = [
@@ -80,31 +85,38 @@ interface ColumnState {
  * Imports a file as a custom dataset (F3.2): rows that are not people, such
  * as visits by clinic by month. Columns become fields for cards and metrics.
  */
-export function DatasetForm({ importRunId, draft, columns, datasets, retryDatasetId }: Props) {
+export function DatasetForm({ importRunId, workbookId, draft, columns, datasets, retryDatasetId, saved }: Props) {
   const router = useRouter();
-  const [datasetId, setDatasetId] = useState(retryDatasetId ?? '');
-  const [name, setName] = useState(draft.name);
-  const [description, setDescription] = useState(draft.description ?? '');
-  const [timeColumn, setTimeColumn] = useState(draft.timeColumn ?? '');
-  const [grain, setGrain] = useState(draft.grain);
+  const [datasetId, setDatasetId] = useState(saved?.datasetId ?? retryDatasetId ?? '');
+  const [name, setName] = useState(saved?.name ?? draft.name);
+  const [description, setDescription] = useState((saved ? saved.description : draft.description) ?? '');
+  const [timeColumn, setTimeColumn] = useState((saved ? saved.timeColumn : draft.timeColumn) ?? '');
+  const [grain, setGrain] = useState<string>(saved?.grain ?? draft.grain);
   const [state, setState] = useState<Record<string, ColumnState>>(() =>
     Object.fromEntries(
-      columns.map((c) => [
-        c.sourceField,
-        {
-          label: c.label,
-          type: c.type,
-          include: !c.sensitiveCategory,
-          dimension: c.sensitiveCategory ? '' : (c.dimension ?? ''),
-          cleanup: { blanks: !!c.cleanup?.blanks, numbers: !!c.cleanup?.numbers, merge: !!c.cleanup?.merge },
-        },
-      ]),
+      columns.map((c) => {
+        const before = c.sensitiveCategory ? undefined : saved?.columns.find((s) => s.sourceField === c.sourceField);
+        return [
+          c.sourceField,
+          before
+            ? { label: before.label, type: before.type, include: before.include, dimension: before.dimension ?? '', cleanup: before.cleanup ?? {} }
+            : {
+                label: c.label,
+                type: c.type,
+                include: !c.sensitiveCategory,
+                dimension: c.sensitiveCategory ? '' : (c.dimension ?? ''),
+                cleanup: { blanks: !!c.cleanup?.blanks, numbers: !!c.cleanup?.numbers, merge: !!c.cleanup?.merge },
+              },
+        ];
+      }),
     ),
   );
   // Repeated rows may be real, so leaving them out is the person's choice to make.
-  const [rowRules, setRowRules] = useState<RowCleanup>({ totals: !!draft.rowCleanup?.totals, duplicates: false });
+  const [rowRules, setRowRules] = useState<RowCleanup>(saved?.rowCleanup ?? { totals: !!draft.rowCleanup?.totals, duplicates: false });
   const linkKey = (l: DatasetDraftLink) => `${l.sourceField}|${l.fieldKey}`;
-  const [linksOff, setLinksOff] = useState<ReadonlySet<string>>(new Set());
+  const [linksOff, setLinksOff] = useState<ReadonlySet<string>>(
+    () => new Set(saved ? (draft.links ?? []).filter((l) => !saved.links?.some((s) => s.sourceField === l.sourceField && s.fieldKey === l.fieldKey)).map(linkKey) : []),
+  );
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -136,6 +148,7 @@ export function DatasetForm({ importRunId, draft, columns, datasets, retryDatase
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    const later = ((e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null)?.value === 'later';
     setIsSubmitting(true);
     setError(null);
     try {
@@ -154,6 +167,7 @@ export function DatasetForm({ importRunId, draft, columns, datasets, retryDatase
               const { dimension, ...s } = state[c.sourceField]!;
               return { sourceField: c.sourceField, ...s, dimension: s.include && dimension ? dimension : null };
             }),
+          ...(later ? { later } : {}),
           rowCleanup: rowRules,
           links: links.filter((l) => !linksOff.has(linkKey(l))).map(({ sourceField, fieldKey }) => ({ sourceField, fieldKey })),
         }),
@@ -162,7 +176,7 @@ export function DatasetForm({ importRunId, draft, columns, datasets, retryDatase
         const body = (await res.json()) as { error?: string };
         throw new Error(body.error ?? 'Could not start the import.');
       }
-      router.push(`/imports/${importRunId}`);
+      router.push(later ? `/imports/workbook/${workbookId}` : `/imports/${importRunId}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Something went wrong.');
       setIsSubmitting(false);
@@ -351,13 +365,23 @@ export function DatasetForm({ importRunId, draft, columns, datasets, retryDatase
         <p className="rounded-xl border border-red-900 bg-red-950/40 px-4 py-3 text-sm text-red-300">{error}</p>
       )}
 
-      <div className="flex items-center gap-4">
+      <div className="flex flex-wrap items-center gap-4">
+        {workbookId && (
+          <button
+            type="submit"
+            value="later"
+            disabled={isSubmitting}
+            className="rounded-full bg-teal-600 px-8 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-teal-700 disabled:opacity-60"
+          >
+            Save and go back
+          </button>
+        )}
         <button
           type="submit"
           disabled={isSubmitting}
-          className="rounded-full bg-teal-600 px-8 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-teal-700 disabled:opacity-60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-600"
+          className={workbookId ? SECOND_BUTTON : MAIN_BUTTON}
         >
-          {isSubmitting ? 'Starting import…' : 'Import dataset →'}
+          {isSubmitting ? 'Starting import…' : workbookId ? 'Import only this tab' : 'Import dataset →'}
         </button>
         <p className="text-xs text-neutral-500">Each row becomes one dataset row. Use it in custom cards and metrics.</p>
       </div>

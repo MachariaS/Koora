@@ -55,7 +55,7 @@ export interface RelatedField {
 const IDENTIFIERS: Record<CoreModel, Array<[column: string, label: string]>> = {
   employee: [['email', 'Email'], ['externalId', 'Employee ID'], ['fullName', 'Full name']],
   pipelineRole: [['externalId', 'Role ID'], ['title', 'Role title']],
-  application: [['externalId', 'Application ID'], ['candidateEmail', 'Candidate email']],
+  application: [['externalId', 'Application ID'], ['candidateEmail', 'Candidate email'], ['candidateExternalId', 'Candidate ID']],
   offer: [],
 };
 

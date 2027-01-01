@@ -341,3 +341,67 @@ export async function suggestFileLinks(organisationId: string, columns: FileColu
   }
   return out.sort((a, b) => b.matchPercent - a.matchPercent).slice(0, MAX_SUGGESTIONS);
 }
+
+// ── Links between the tabs of a workbook (F4) ────────────────────────────────
+
+export interface WorkbookTab {
+  id: string;
+  /** Koora links jobs, applications and offers itself, so only links with a dataset are offered. */
+  dataset: boolean;
+  /** The columns that can be matched on once the tab is in Koora. */
+  columns: FileColumn[];
+  rows: Row[];
+}
+
+export interface WorkbookLink {
+  /** Each record of `from` finds at most one of `to`. */
+  from: { tab: string; column: string };
+  to: { tab: string; column: string };
+  matchPercent: number;
+}
+
+/** More than this on one review screen stops being a help. */
+const MAX_WORKBOOK_LINKS = 20;
+
+/**
+ * Links worth offering between the tabs of one workbook, before any of it is in
+ * Koora: at most one for each pair of tabs, by the same rules as above. Pure;
+ * returns column names and a match rate, never a value.
+ */
+export function suggestWorkbookLinks(tabs: WorkbookTab[]): WorkbookLink[] {
+  const sides = tabs.flatMap((tab) =>
+    tab.columns
+      .filter((c) => c.type !== 'date')
+      .map((column) => {
+        const field = { key: column.sourceField, label: column.label, model: 'ds_tab', type: column.type, column: column.sourceField } as JoinField;
+        const values = tab.rows.flatMap((r) => (isBlankMarker(r[column.sourceField]) ? [] : (joinValue(r, field) ?? [])));
+        const distinct = new Set(values);
+        return { tab, column, values: values.slice(0, SUGGEST_ROWS), rows: Math.min(tab.rows.length, SUGGEST_ROWS), distinct, unique: distinct.size === values.length };
+      })
+      .filter((s) => s.distinct.size > 1),
+  );
+  const found: Array<WorkbookLink & { pair: string; score: number }> = [];
+  for (const one of sides) {
+    if (!one.unique) continue;
+    for (const many of sides) {
+      if (many.tab === one.tab || (!many.tab.dataset && !one.tab.dataset)) continue;
+      const alike = soundAlike(many.column, one.column);
+      if (!alike && (many.column.type === 'number' || one.column.type === 'number')) continue;
+      const share = many.values.filter((v) => one.distinct.has(v)).length / many.rows;
+      if (share < SUGGEST_MATCH) continue;
+      found.push({
+        from: { tab: many.tab.id, column: many.column.sourceField },
+        to: { tab: one.tab.id, column: one.column.sourceField },
+        matchPercent: Math.floor(share * 100),
+        pair: [many.tab.id, one.tab.id].sort().join('|'),
+        score: share + (alike ? 0.5 : 0),
+      });
+    }
+  }
+  const offered = new Set<string>();
+  return found
+    .sort((a, b) => b.score - a.score)
+    .filter((l) => !offered.has(l.pair) && offered.add(l.pair))
+    .slice(0, MAX_WORKBOOK_LINKS)
+    .map(({ from, to, matchPercent }) => ({ from, to, matchPercent }));
+}

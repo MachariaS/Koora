@@ -5,7 +5,7 @@ const db = vi.hoisted(() => ({
   user: { findUnique: vi.fn() },
   dataSource: { findUnique: vi.fn(), findUniqueOrThrow: vi.fn(), findMany: vi.fn(), update: vi.fn(), create: vi.fn() },
   fieldMapping: { deleteMany: vi.fn(), count: vi.fn() },
-  importRun: { create: vi.fn(), findFirst: vi.fn(), update: vi.fn() },
+  importRun: { create: vi.fn(), findFirst: vi.fn(), update: vi.fn(), updateMany: vi.fn(), count: vi.fn() },
 }));
 const list = vi.hoisted(() => vi.fn());
 const add = vi.hoisted(() => vi.fn());
@@ -35,8 +35,8 @@ import { GET, POST } from '../route';
 import { POST as SYNC } from '../../../../connectors/[id]/sync/route';
 
 const params = { params: Promise.resolve({ id: 'ds1' }) };
-const post = (tabs: unknown) =>
-  new NextRequest('http://localhost/api/data-sources/ds1/tabs', { method: 'POST', body: JSON.stringify({ tabs }) });
+const post = (tabs: unknown, more: object = {}) =>
+  new NextRequest('http://localhost/api/data-sources/ds1/tabs', { method: 'POST', body: JSON.stringify({ tabs, ...more }) });
 const creds = (over = {}) => ({ spreadsheetId: 's1', refreshToken: 'secret-token', org: 'org1', ...over });
 const source = (over = {}) => ({ id: 'ds1', name: 'HR', organisationId: 'org1', kind: 'GOOGLE_SHEETS', credentials: creds(), fieldMappings: [], importRuns: [], ...over });
 
@@ -125,6 +125,27 @@ describe('POST /api/data-sources/[id]/tabs', () => {
       ['detect-columns', { dataSourceId: 'ds1' }],
       ['parse-import', { importRunId: 'run1', organisationId: 'org1' }],
     ]);
+  });
+
+  it('reads tabs set up together in one job, people included (F4)', async () => {
+    const both = [{ sheetId: 0, as: 'people' }, { sheetId: 7, as: 'dataset' }];
+    const body = await (await POST(post(both, { workbook: true }), params)).json();
+    expect(body.people).toEqual([]);
+    expect(db.importRun.create.mock.calls.map((c) => c[0].data.metadata)).toEqual([
+      { fileName: 'Staff', sheet: true, workbook: body.workbook, position: 0, as: 'people' },
+      { fileName: 'Visits', sheet: true, workbook: body.workbook, position: 1, as: 'dataset' },
+    ]);
+    expect(add.mock.calls.map((c) => c.slice(0, 2))).toEqual([['parse-workbook', { workbookId: body.workbook, organisationId: 'org1' }]]);
+  });
+
+  it('joins a workbook of this organisation only', async () => {
+    db.importRun.count.mockResolvedValue(0);
+    expect((await POST(post([{ sheetId: 7, as: 'dataset' }], { workbook: 'theirs' }), params)).status).toBe(404);
+    expect(db.importRun.count.mock.calls[0]![0].where.dataSource).toEqual({ organisationId: 'org1' });
+    expect(db.importRun.create).not.toHaveBeenCalled();
+    db.importRun.count.mockResolvedValue(3);
+    await POST(post([{ sheetId: 7, as: 'dataset' }], { workbook: 'ours' }), params);
+    expect(db.importRun.create.mock.calls[0]![0].data.metadata).toMatchObject({ workbook: 'ours', position: 3 });
   });
 
   it('never repoints a source that is already set up', async () => {

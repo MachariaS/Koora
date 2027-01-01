@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { MAIN_BUTTON, SECOND_BUTTON } from './buttons';
 
 export interface HiringFieldOption {
   key: string;
@@ -12,6 +13,8 @@ export interface HiringFieldOption {
 
 interface Props {
   importRunId: string;
+  /** The workbook this tab belongs to (F4): its setup can be saved and imported with the others. */
+  workbookId?: string;
   kind: 'jobs' | 'applications' | 'offers';
   fields: HiringFieldOption[];
   /** The file's columns, with a few values each. */
@@ -26,7 +29,7 @@ const NOUNS = { jobs: 'job', applications: 'application', offers: 'offer' } as c
  * Imports a file as jobs, applications or offers (K3). Each field takes a
  * column of the file; columns left unchosen are kept as custom fields.
  */
-export function HiringForm({ importRunId, kind, fields, columns, suggested }: Props) {
+export function HiringForm({ importRunId, workbookId, kind, fields, columns, suggested }: Props) {
   const router = useRouter();
   const [chosen, setChosen] = useState<Record<string, string>>(suggested);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -46,19 +49,20 @@ export function HiringForm({ importRunId, kind, fields, columns, suggested }: Pr
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    const later = ((e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null)?.value === 'later';
     setIsSubmitting(true);
     setError(null);
     try {
       const res = await fetch(`/api/imports/${importRunId}/hiring`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ kind, columns: chosen }),
+        body: JSON.stringify({ kind, columns: chosen, ...(later ? { later } : {}) }),
       });
       if (!res.ok) {
         const body = (await res.json()) as { error?: string };
         throw new Error(body.error ?? 'Could not start the import.');
       }
-      router.push(`/imports/${importRunId}`);
+      router.push(later ? `/imports/workbook/${workbookId}` : `/imports/${importRunId}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Something went wrong.');
       setIsSubmitting(false);
@@ -117,12 +121,22 @@ export function HiringForm({ importRunId, kind, fields, columns, suggested }: Pr
       {error && <p className="rounded-xl border border-red-900 bg-red-950/40 px-4 py-3 text-sm text-red-300">{error}</p>}
 
       <div className="flex flex-wrap items-center gap-4">
+        {workbookId && (
+          <button
+            type="submit"
+            value="later"
+            disabled={isSubmitting || missing.length > 0}
+            className="rounded-full bg-teal-600 px-8 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-teal-700 disabled:opacity-60"
+          >
+            Save and go back
+          </button>
+        )}
         <button
           type="submit"
           disabled={isSubmitting || missing.length > 0}
-          className="rounded-full bg-teal-600 px-8 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-teal-700 disabled:opacity-60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-600"
+          className={workbookId ? SECOND_BUTTON : MAIN_BUTTON}
         >
-          {isSubmitting ? 'Starting import…' : `Import ${kind} →`}
+          {isSubmitting ? 'Starting import…' : workbookId ? 'Import only this tab' : `Import ${kind} →`}
         </button>
         <p className="text-xs text-neutral-500">
           {missing.length > 0

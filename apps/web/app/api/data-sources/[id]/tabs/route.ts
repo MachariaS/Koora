@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { decryptCredentials, encryptCredentials, isTableKind, listSourceTables, type SourceTable, type TableKind } from '@koora/connectors';
 import { prisma } from '@koora/db';
@@ -5,6 +6,7 @@ import { requireManager } from '@/lib/agent/session';
 import { audit } from '@/lib/audit';
 import { addImportJob, importQueueReady, QUEUE_DOWN_MESSAGE, queueDownResponse, queueFailure } from '@/lib/queues';
 import { looksLikePeopleHeaders, sheetRunWhere } from '@/lib/sheetSources';
+import { countWorkbookTabs } from '@/lib/workbooks';
 import { parseBody, sheetTabsSchema } from '@/lib/validation';
 
 type Params = { params: Promise<{ id: string }> };
@@ -149,6 +151,12 @@ export async function POST(request: NextRequest, { params }: Params) {
   // Nothing is saved unless the imports can be queued (K1).
   if (!(await importQueueReady())) return queueDownResponse();
 
+  // Tabs set up together share a workbook (F4). Each is read by one job, which also finds the links between them.
+  const { workbook: asked } = parsed.data;
+  const joins = typeof asked === 'string' ? await countWorkbookTabs(organisationId, asked) : 0;
+  if (typeof asked === 'string' && joins === 0) return NextResponse.json({ error: 'That workbook was not found.' }, { status: 404 });
+  const workbook = asked === true ? randomUUID() : asked;
+
   const people: string[] = [];
   const datasets: { dataSourceId: string; importRunId: string }[] = [];
   for (const [i, pick] of picks.entries()) {
@@ -165,7 +173,7 @@ export async function POST(request: NextRequest, { params }: Params) {
       ? await prisma.dataSource.update({ where: { id: source.id }, data, select: { id: true } })
       : await prisma.dataSource.create({ data: { ...data, organisationId, kind: source.kind, status: 'PENDING' }, select: { id: true } });
 
-    if (pick.as === 'people') {
+    if (pick.as === 'people' && !workbook) {
       const job = await addImportJob('detect-columns', { dataSourceId: id }).catch(queueFailure);
       if (job instanceof NextResponse) return job;
       people.push(id);
@@ -173,10 +181,10 @@ export async function POST(request: NextRequest, { params }: Params) {
       // The dataset is named after the tab, or the file when the tab has the name it was made with.
       const fileName = /^(sheet|table)\s*\d+$/i.test(pick.title.trim()) ? sheet.title : pick.title;
       const run = await prisma.importRun.create({
-        data: { dataSourceId: id, status: 'QUEUED', startedAt: new Date(), metadata: { fileName, sheet: true } },
+        data: { dataSourceId: id, status: 'QUEUED', startedAt: new Date(), metadata: { fileName, sheet: true, ...(workbook ? { workbook, position: joins + i, as: pick.as } : {}) } },
         select: { id: true },
       });
-      const job = await addImportJob('parse-import', { importRunId: run.id, organisationId }).catch(queueFailure);
+      const job = workbook ? null : await addImportJob('parse-import', { importRunId: run.id, organisationId }).catch(queueFailure);
       if (job instanceof NextResponse) {
         await prisma.importRun.update({ where: { id: run.id }, data: { status: 'FAILED', completedAt: new Date(), errorLog: [QUEUE_DOWN_MESSAGE] } });
         return job;
@@ -189,5 +197,16 @@ export async function POST(request: NextRequest, { params }: Params) {
     });
   }
 
+  if (workbook) {
+    const job = await addImportJob('parse-workbook', { workbookId: workbook, organisationId }).catch(queueFailure);
+    if (job instanceof NextResponse) {
+      await prisma.importRun.updateMany({
+        where: { id: { in: datasets.map((d) => d.importRunId) } },
+        data: { status: 'FAILED', completedAt: new Date(), errorLog: [QUEUE_DOWN_MESSAGE] },
+      });
+      return job;
+    }
+    return NextResponse.json({ people, datasets, workbook });
+  }
   return NextResponse.json({ people, datasets });
 }

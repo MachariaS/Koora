@@ -59,6 +59,14 @@ export async function handleJobFailure(
     dataSourceId = dataSourceId ?? importRun?.dataSourceId;
   }
 
+  // A workbook's job covers many runs: none of them may be left looking busy (F4).
+  if (typeof data.workbookId === 'string') {
+    await prisma.importRun.updateMany({
+      where: { metadata: { path: ['workbook'], equals: data.workbookId }, status: { in: ['QUEUED', 'PROCESSING'] } },
+      data: { status: 'FAILED', completedAt: new Date(), errorLog: [message] },
+    });
+  }
+
   if (dataSourceId) {
     await prisma.dataSource.update({
       where: { id: dataSourceId },

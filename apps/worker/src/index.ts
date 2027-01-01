@@ -1,6 +1,8 @@
 import { Queue, Worker } from 'bullmq';
 import IORedis from 'ioredis';
 import { parseImportProcessor } from './jobs/parseImport.js';
+import { parseWorkbookProcessor } from './jobs/parseWorkbook.js';
+import { importWorkbookProcessor } from './jobs/importWorkbook.js';
 import { processImportProcessor } from './jobs/processImport.js';
 import { connectorSyncProcessor } from './jobs/connectorSync.js';
 import { detectColumnsProcessor } from './jobs/detectColumns.js';
@@ -31,6 +33,10 @@ const worker = new Worker(
     switch (job.name) {
       case 'parse-import':
         return parseImportProcessor(job);
+      case 'parse-workbook':
+        return parseWorkbookProcessor(job);
+      case 'import-workbook':
+        return importWorkbookProcessor(job);
       case 'process-import':
         return processImportProcessor(job);
       case 'connector-sync':

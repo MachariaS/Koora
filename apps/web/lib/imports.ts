@@ -80,7 +80,7 @@ export async function restartProblem(run: RestartableRun): Promise<string | null
  * restartProblem first. False when someone else has just started it again.
  */
 export async function restartImport(run: RestartableRun & { id: string }, organisationId: string): Promise<boolean> {
-  const { datasetTarget, hiringTarget: _hiring, datasetDraft: _draft, suggestedTarget: _target, cleanup: _cleanup, linkProblems: _links, ...kept } =
+  const { datasetTarget, hiringTarget: _hiring, datasetDraft: _draft, suggestedTarget: _target, cleanup: _cleanup, linkProblems: _links, plan: _plan, started: _started, ...kept } =
     (run.metadata ?? {}) as Record<string, unknown>;
   // The dataset made by the failed try is empty but still there: offer it again rather than make a second one.
   const retryDatasetId = (datasetTarget as { datasetId?: string } | undefined)?.datasetId ?? kept.retryDatasetId;
