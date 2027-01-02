@@ -100,6 +100,15 @@ export function nextReportTime(cadence: ReportCadence, schedule: { day: number; 
   }
 }
 
+/** The first time the time zone's clock shows `hour` strictly after `from`. Pure. */
+export function nextDailyTime(timezone: string, hour: number, from: Date): Date {
+  const local = wallClock(timezone, from);
+  for (let i = 0; ; i++) {
+    const at = instantAt(timezone, local.getFullYear(), local.getMonth(), local.getDate() + i, hour);
+    if (at > from) return at;
+  }
+}
+
 // ── Recipients ──────────────────────────────────────────────────────────────
 
 async function memberEmails(organisationId: string): Promise<Array<{ email: string; name: string | null }>> {

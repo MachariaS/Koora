@@ -157,6 +157,9 @@ export default async function DashboardPage({
         canEdit={!viewer}
         copyTargets={copyTargets}
         setup={setup}
+        layoutName={savedLayout?.name}
+        own={!savedLayout || savedLayout.createdByUserId === user.id}
+        highlight={typeof sp.card === 'string' ? sp.card : null}
       />
     </main>
   );

@@ -181,6 +181,20 @@ export function recognisePurpose(name: string, columns: readonly PurposeColumn[]
   return null;
 }
 
+/** A header that names someone, in a dataset about anything: "Staff no", "Full name" or "Candidate ID", but not "Clinic name". */
+const NAMES_SOMEONE = [
+  /\b(employee|staff|worker|colleague|personnel|payroll|emp|team member|person|candidate|applicant|nominee|patient|complainant|participant|attendee|trainee|learner)\b/,
+  /\be ?mail\b/,
+  /^((full|first|last|given|family|legal|preferred) )?name$|\bsurname\b/,
+];
+const NAMES_NOBODY = /\b(count|total|number of|no of|type|status|category|department|dept|group|company|manager|supervisor|review(er|ed by)|approve[rd]|created|recorded|satisfaction|score|cost)\b/;
+
+/** The column that says who each record is about, or null when the records are not about people. */
+export function personColumn(columns: readonly PurposeColumn[]): string | null {
+  const usable = columns.filter((c) => (NAMES as readonly string[]).includes(c.type) && !NAMES_NOBODY.test(plain(c.label)));
+  return NAMES_SOMEONE.flatMap((named) => usable.find((c) => named.test(plain(c.label))) ?? [])[0]?.key ?? null;
+}
+
 // ── Reading what was saved ───────────────────────────────────────────────────
 
 export interface PurposedDataset {

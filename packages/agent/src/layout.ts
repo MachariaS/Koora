@@ -179,8 +179,11 @@ export function defaultSize(widgetType: string): { w: number; h: number } {
 
 // ── Summary ──────────────────────────────────────────────────────────────────
 
-export function widgetLabel(widget: WidgetInstance): string {
-  return widget.config.title ?? WIDGET_REGISTRY[widget.widgetType]?.name ?? widget.widgetType;
+export function widgetLabel({ widgetType, config }: Pick<WidgetInstance, 'widgetType' | 'config'>): string {
+  const def = WIDGET_REGISTRY[widgetType];
+  // A card with a ready-made metric goes by the metric's name, as it does on screen.
+  const ready = widgetType === 'custom-card' && !config.metricConfig ? def?.configSchema.metricKey?.options?.find((o) => o.value === (config.metricKey ?? 'active-headcount')) : undefined;
+  return config.title ?? ready?.label ?? def?.name ?? widgetType;
 }
 
 /** One line per item, for previews, version history and logs. */

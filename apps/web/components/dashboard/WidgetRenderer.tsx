@@ -10,6 +10,7 @@ import { WorkforceMixChart } from '@/components/analytics/WorkforceMixChart';
 import { PipelineFunnelChart } from '@/components/analytics/PipelineFunnelChart';
 import { HiresVsAttritionChart } from '@/components/analytics/HiresVsAttritionChart';
 import { HeadcountBridgeChart, HiresAttritionRateChart, RetentionCohortsChart, type Cohorts, type FlowMonth } from '@/components/analytics/FlowCharts';
+import { BellIcon } from '@/components/alerts/BellIcon';
 import { CustomCardWidget } from '@/components/dashboard/CustomCardWidget';
 import { MetricSourceDrawer } from '@/components/dashboard/MetricSourceDrawer';
 import type { TrendPoint } from '@/components/analytics/HeadcountTrendChart';
@@ -17,7 +18,9 @@ import type { DeptPoint } from '@/components/analytics/DepartmentBreakdownChart'
 import type { BreakdownPoint } from '@/components/analytics/LocationBreakdownChart';
 import type { FunnelPoint } from '@/components/analytics/PipelineFunnelChart';
 import type { MonthlyHAPoint } from '@/components/analytics/HiresVsAttritionChart';
+import type { CardAlerts } from '@/components/dashboard/useCardAlerts';
 import type { FilterNote, MetricResult } from '@koora/analytics';
+import { widgetLabel } from '@koora/agent/layout';
 import { WIDGET_REGISTRY } from '@/lib/widgets/registry';
 import type { WidgetInstance, WidgetConfig } from '@/lib/widgets/registry';
 import type { FilterValues } from '@/components/analytics/FilterBar';
@@ -237,9 +240,19 @@ interface Props {
   onConfigChange?: (config: WidgetConfig) => void;
   /** Opens Ask Koora on this card. */
   onAsk?: () => void;
+  /** Whether alerts can come from this card (A1), and whether the person looking at it muted them. */
+  alerts?: CardAlerts;
+  onMute?: (muted: boolean) => void;
   /** Called once the widget's data has arrived or failed, so a PDF waits for every widget. */
   onLoaded?: () => void;
 }
+
+/** A button in the corner of a card, there when the pointer or the keyboard is on it, and always on a touch screen. */
+const CORNER_BUTTON =
+  'flex h-7 w-7 items-center justify-center rounded-lg border bg-neutral-900 opacity-0 shadow-lg transition focus-visible:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100';
+/** Where they are always there they get room of their own: under the icon of a number card, below a chart. The smallest cards have none to give. */
+const KPI_CORNER = '[@media(hover:none)]:bottom-auto [@media(hover:none)]:right-5 [@media(hover:none)]:top-[58px]';
+const ROOM_FOR_CORNER = '[@media(hover:none)]:pb-11';
 
 /** The card's subtitle; the trend chart names its real number of months (K14). */
 export function cardDescription(widgetType: string, description: string, config: WidgetConfig, filters: FilterValues): string {
@@ -248,7 +261,7 @@ export function cardDescription(widgetType: string, description: string, config:
   return `Headcount over the last ${months === 1 ? 'month' : `${months} months`}, as a line chart.`;
 }
 
-export function WidgetRenderer({ widget, filters, editMode, layoutId, onConfigure, onRemove, dataUrl, readOnly = false, interactive = false, onFiltersChange, onConfigChange, onAsk, onLoaded }: Props) {
+export function WidgetRenderer({ widget, filters, editMode, layoutId, onConfigure, onRemove, dataUrl, readOnly = false, interactive = false, onFiltersChange, onConfigChange, onAsk, alerts, onMute, onLoaded }: Props) {
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [failed, setFailed] = useState(false);
   const [localChart, setLocalChart] = useState<ChartType | null>(null);
@@ -325,18 +338,21 @@ export function WidgetRenderer({ widget, filters, editMode, layoutId, onConfigur
     onConfigChange(next);
   }
 
-  const notes = [...filterNotes(widgetType, config), ...(loaded?.notes ?? [])];
+  const muted = alerts === 'muted';
+  const notes: FilterNote[] = [
+    ...filterNotes(widgetType, config),
+    ...(loaded?.notes ?? []),
+    ...(muted ? [{ badge: 'Alerts muted', detail: 'You get no alerts about what this card shows. Your colleagues still do.', info: true as const }] : []),
+  ];
   const isKpi = widgetType.startsWith('kpi-');
   const isCustom = widgetType === 'custom-card';
   const def = WIDGET_REGISTRY[widgetType];
   // KPI and custom cards carry their own title; charts and tables get a header.
   const showHeader = !isKpi && !isCustom;
-  const customTitle =
-    config.title ??
-    WIDGET_REGISTRY['custom-card'].configSchema.metricKey?.options?.find(
-      (o) => o.value === (config.metricKey ?? 'active-headcount'),
-    )?.label ??
-    'Custom Metric';
+  const customTitle = widgetLabel(widget);
+  const mutable = Boolean(onMute && alerts && alerts !== 'never');
+  const corner = !editMode && (mutable || Boolean(onAsk));
+  const shownTitle = isKpi ? KPI_META[widgetType]?.title : isCustom ? customTitle : (def?.name ?? 'this card');
 
   const controls = editMode && (
     <div className="flex items-center gap-0.5">
@@ -409,7 +425,7 @@ export function WidgetRenderer({ widget, filters, editMode, layoutId, onConfigur
       )}
 
       {/* Widget content */}
-      <div aria-busy={loading} className={`min-h-0 flex-1 transition-opacity ${loading && loaded ? 'opacity-50' : ''} ${isKpi ? '' : isCustom ? 'overflow-hidden p-5' : 'overflow-hidden px-5 pb-4 pt-3'}`}>
+      <div aria-busy={loading} className={`min-h-0 flex-1 transition-opacity ${loading && loaded ? 'opacity-50' : ''} ${isKpi ? '' : isCustom ? 'overflow-hidden p-5' : 'overflow-hidden px-5 pb-4 pt-3'} ${corner && !isKpi && widget.h > 2 ? ROOM_FOR_CORNER : ''}`}>
         {failed ? (
           <div role="alert" className="flex h-full flex-col items-center justify-center px-4 text-center">
             <p className="text-sm text-neutral-300">{isKpi ? KPI_META[widgetType]?.title : isCustom ? customTitle : ''}</p>
@@ -485,18 +501,34 @@ export function WidgetRenderer({ widget, filters, editMode, layoutId, onConfigur
           </div>
         )}
       </div>
-      {onAsk && !editMode && (
-        <button
-          type="button"
-          onClick={onAsk}
-          title="Ask Koora to change this card"
-          aria-label={`Ask Koora to change ${isKpi ? KPI_META[widgetType]?.title : isCustom ? customTitle : (def?.name ?? 'this card')}`}
-          className="absolute bottom-2 right-2 z-10 flex h-7 w-7 items-center justify-center rounded-lg border border-teal-500/30 bg-neutral-900 text-teal-300 opacity-0 shadow-lg transition hover:border-teal-400/60 hover:text-teal-200 focus-visible:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100"
-        >
-          <svg className="h-3.5 w-3.5" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" aria-hidden="true">
-            <path d="M8 1.75l1.4 3.6 3.6 1.4-3.6 1.4L8 11.75l-1.4-3.6-3.6-1.4 3.6-1.4z" />
-          </svg>
-        </button>
+      {corner && (
+        <div className={`absolute bottom-2 right-2 z-10 flex gap-1.5 ${isKpi ? KPI_CORNER : ''}`}>
+          {mutable && (
+            <button
+              type="button"
+              onClick={() => onMute?.(!muted)}
+              aria-pressed={muted}
+              title={muted ? 'Get alerts from this card again' : 'Mute alerts from this card'}
+              aria-label={`Mute alerts from ${shownTitle}`}
+              className={`${CORNER_BUTTON} border-neutral-700 text-neutral-400 hover:border-neutral-600 hover:text-neutral-200`}
+            >
+              <BellIcon muted={muted} className="h-3.5 w-3.5" />
+            </button>
+          )}
+          {onAsk && (
+            <button
+              type="button"
+              onClick={onAsk}
+              title="Ask Koora to change this card"
+              aria-label={`Ask Koora to change ${shownTitle}`}
+              className={`${CORNER_BUTTON} border-teal-500/30 text-teal-300 hover:border-teal-400/60 hover:text-teal-200`}
+            >
+              <svg className="h-3.5 w-3.5" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" aria-hidden="true">
+                <path d="M8 1.75l1.4 3.6 3.6 1.4-3.6 1.4L8 11.75l-1.4-3.6-3.6-1.4 3.6-1.4z" />
+              </svg>
+            </button>
+          )}
+        </div>
       )}
       {!readOnly && <MetricSourceDrawer url={sourceUrl} onClose={() => setSourceUrl(null)} />}
     </div>

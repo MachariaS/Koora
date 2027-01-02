@@ -18,6 +18,9 @@ export const widgetInstanceSchema = z.object({
   config: z.object({ visual: visualSpecSchema.optional(), target: targetSchema.optional() }).passthrough(),
 });
 
+/** What a card shows, wherever it stands on a dashboard. */
+export const alertCardSchema = widgetInstanceSchema.pick({ widgetType: true, config: true });
+
 export const layoutConfigSchema = z.object({
   widgets: z.array(widgetInstanceSchema),
 });

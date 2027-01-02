@@ -53,7 +53,8 @@ const isShare = (label: string) => /%|\bper ?cent|\bpct\b|\bratio\b/i.test(label
 /** Marks the stored fields. Done before formulas and links are built on them, so those carry the marks on. */
 export function markPurposes(fields: MetricFieldRegistry, abouts: readonly DatasetAbout[], defs: readonly FieldDefinitionLike[]): void {
   for (const about of abouts) {
-    fields[`${about.key}.count`]!.about = { person: columnKey(about, 'person')!, ...(about.purpose === 'performance' ? { rows: 'reviews' } : {}) };
+    const date = columnKey(about, 'date');
+    fields[`${about.key}.count`]!.about = { person: columnKey(about, 'person')!, ...(date ? { date } : {}), ...(about.purpose === 'performance' ? { rows: 'reviews' } : {}) };
     const unit = [columnKey(about, 'currency'), columnKey(about, 'frequency')].filter((k): k is string => Boolean(k));
     for (const column of personalColumns(about.purpose, about.roles.columns, defs.filter((d) => d.entity === about.key))) {
       const field = fields[customFieldKey(about.key, column)]!;

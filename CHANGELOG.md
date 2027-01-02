@@ -7,6 +7,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ## [Unreleased]
 
 ### Added
+- Alerts (A1). Every night, at five in the morning where the organisation is, Koora compares the latest
+  months on every card of every dashboard with the 12 months before, and lists the ones that stand out:
+  “3 people left Engineering in December 2026”. Each alert shows the year before it, says how unusual it
+  is and what was counted, and links to the cards that show it, opened on that month and department.
+  Owners and Admins can list the records behind it. No AI is used, so the same data always gives the
+  same alerts.
+- A bell in the header counts the alerts that are new to you. Everyone chooses for themselves whether
+  new ones are emailed, and can mute what a card shows, from the card or from an alert. Owners and
+  Admins choose for everyone how unusual a month must be: fewer, balanced or more. “Check now” looks
+  again at once, and the page names the cards that cannot be checked, with the reason.
+- No alert is about a group of fewer than 5 people, and none names anyone. Alerts on fields that are
+  closed to Members, such as pay, are for Owners and Admins only.
 - A weekly hiring report (F7): open roles, new applications, candidates at each stage, offers made and
   accepted, roles filled, and the open roles without an active candidate, each next to the week before.
   It is read, scheduled, approved, emailed and saved as a PDF like the other reports. Each organisation
@@ -76,6 +88,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Open roles show how many positions they hire for, on the dashboard and in reports.
 
 ### Fixed
+- The pages in the header are no longer cut off on a small laptop or a tablet held sideways. Below
+  1120 px, instead of 900 px, they move into the menu, and a long organisation name makes room for them.
+- Opening a colleague's dashboard from a link shows its name instead of “My Dashboard”, and is no longer
+  saved and recorded as a change to it.
 - An average or rate with no records behind it shows “—” and “No data in this period” instead of 0, and
   is no longer compared with another period as if it were 0. Ask Koora is told the same.
 - Charts of a sum by day, week, month or year include the periods with nothing in them.
@@ -454,6 +470,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Roadmap (`docs/roadmap.md`) and Koora brand assets.
 
 ### Changed
+- A card with a ready-made metric and no title of its own goes by the metric's name, such as “Headcount
+  by Level”, in Ask Koora's messages and change previews too. Before, those said “Custom Metric Card”.
 - Reports follow the organisation's time zone (F7): a new week, month or quarter starts when it starts
   there, and a report says what day it is there. Before, they followed the server's clock.
 - Connecting Greenhouse or BambooHR starts bringing the data in at once (F6). Before, nothing came in

@@ -88,8 +88,8 @@ export interface MetricField {
   periods?: boolean;
   /** "Yes" on each person's latest record, or the latest period's, whatever the dashboard's dates. */
   latest?: boolean;
-  /** On a dataset's row count: the field that says who each row is about, and what its rows are called. */
-  about?: { person: string; rows?: string };
+  /** On a dataset's row count: the field that says who each row is about, the date it goes by, and what its rows are called. */
+  about?: { person: string; date?: string; rows?: string };
 }
 
 /** A registry of fields: the built-in METRIC_FIELDS plus an organisation's custom fields. */
@@ -592,7 +592,7 @@ function round2(n: number): number {
   return Math.round(n * 100) / 100;
 }
 
-function valueFormatOf(field: MetricField, aggregation: Aggregation): NonNullable<MetricResult['valueFormat']> {
+export function valueFormatOf(field: MetricField, aggregation: Aggregation): NonNullable<MetricResult['valueFormat']> {
   if (aggregation === 'rate') return 'percent';
   // A count of salaries is a number of people, not an amount of money.
   if (aggregation === 'count' || aggregation === 'distinct_count') return 'number';
@@ -1359,7 +1359,7 @@ export function canonicaliserFrom(aliases: Array<{ aliasKey: string; canonical: 
   return (value) => byKey.get(dimensionValueKey(value)) ?? value.trim();
 }
 
-async function loadCanonicaliser(organisationId: string, dimension: Dimension): Promise<(value: string) => string> {
+export async function loadCanonicaliser(organisationId: string, dimension: Dimension): Promise<(value: string) => string> {
   const aliases = await prisma.dimensionAlias.findMany({
     where: { organisationId, dimension },
     select: { aliasKey: true, canonical: true },
@@ -1686,7 +1686,7 @@ export function matchesFilter(row: Row, filter: MetricFilter, fields: MetricFiel
 const numbersOf = (rows: Row[], field: MetricField): number[] =>
   rows.map((r) => readValue(r, field)).filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
 
-function measure(rows: Row[], field: MetricField, config: MetricConfig, fields: MetricFieldRegistry): number {
+export function measureRows(rows: Row[], field: MetricField, config: Pick<MetricConfig, 'aggregation' | 'rateFilters'>, fields: MetricFieldRegistry): number {
   switch (config.aggregation) {
     case 'count':
       return rows.length;
@@ -1933,7 +1933,7 @@ async function runAttributeMetric(
     };
   }
 
-  const value = mixed ? null : measure(current, field, config, fields);
+  const value = mixed ? null : measureRows(current, field, config, fields);
   const nothingIn = (rows: Row[]) =>
     NEEDS_RECORDS.includes(config.aggregation) && !rows.some((r) => config.aggregation === 'rate' || typeof readValue(r, field) === 'number');
   const noData = nothingIn(current);
@@ -1960,7 +1960,7 @@ async function runAttributeMetric(
       spread = { kind: 'box', count: numbersOf(current, field).length, ...drawn, ...(drawn.boxes.length ? {} : { tooFew: true as const }) };
     }
     breakdown = shown
-      .map(({ label, rows }) => ({ label, value: round2(measure(rows, field, config, fields)) }))
+      .map(({ label, rows }) => ({ label, value: round2(measureRows(rows, field, config, fields)) }))
       .sort(byPeriod ? (a, b) => comparePeriods(a.label, b.label) : (a, b) => b.value - a.value);
 
     if (config.dateLevel && grain && (config.aggregation === 'count' || config.aggregation === 'sum') && !personal.length && breakdown.length > 1) {
@@ -1996,7 +1996,7 @@ async function runAttributeMetric(
               : config.aggregation === 'average'
                 ? list.filter((r) => typeof readValue(r, field) === 'number').length
                 : undefined;
-          cells.push({ row, column, value: round2(measure(list, field, config, fields)), ...(n === undefined ? {} : { n }) });
+          cells.push({ row, column, value: round2(measureRows(list, field, config, fields)), ...(n === undefined ? {} : { n }) });
         }
         if (cells.length > SPLIT_CELL_LIMIT) {
           return errorResult(`These two breakdowns make more than ${SPLIT_CELL_LIMIT.toLocaleString()} combinations; choose a field with fewer values.`);
@@ -2006,11 +2006,11 @@ async function runAttributeMetric(
       split = {
         ...(columnsByPeriod ? { kind: 'time' as const } : {}),
         columns: sortColumns(
-          [...columns].filter(([label]) => !hidden?.columns.has(label)).map(([label, rows]) => ({ label, value: round2(measure(rows, field, config, fields)) })),
+          [...columns].filter(([label]) => !hidden?.columns.has(label)).map(([label, rows]) => ({ label, value: round2(measureRows(rows, field, config, fields)) })),
           columnsByPeriod,
         ),
         cells,
-        total: round2(measure(placed, field, config, fields)),
+        total: round2(measureRows(placed, field, config, fields)),
         ...(current.length > placed.length ? { withoutRow: current.length - placed.length } : {}),
         ...(hidden?.cells.size || hidden?.columns.size ? { hidden: true as const } : {}),
       };
@@ -2040,7 +2040,7 @@ async function runAttributeMetric(
       // The period before can be too few people, or another currency, when this one is not.
       const alike = !personal.length || ((then.length === 0 || peopleIn(then) >= MIN_GROUP_SIZE) && !mixedUnits([...crowd, ...then], units, fields));
       const earlier = before(base);
-      if (alike && !nothingIn(earlier)) previousValue = measure(earlier, field, config, fields);
+      if (alike && !nothingIn(earlier)) previousValue = measureRows(earlier, field, config, fields);
     }
     if (previousValue !== null) {
       const changePercent =

@@ -183,6 +183,8 @@ model Organisation {
   reportSchedules ReportSchedule[]
   reportRuns      ReportRun[]
   hiringSnapshots HiringSnapshot[]
+  alerts          Alert[]
+  alertSettings   AlertSettings?
 }
 
 enum SizeBand {
@@ -286,9 +288,14 @@ model Membership {
   createdAt      DateTime @default(now())
   /// When this person hid the setup checklist on this organisation's dashboard (F6).
   setupHiddenAt  DateTime?
+  /// When this person last looked at this organisation's alerts (A1). Newer ones count as new.
+  alertsSeenAt    DateTime?
+  /// The newest alert they were emailed about, or when they asked for the emails. Null means no emails.
+  alertsEmailedAt DateTime?
 
   user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
   organisation Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  alertMutes   AlertMute[]
 
   @@unique([userId, organisationId])
   @@index([organisationId])
@@ -1267,6 +1274,67 @@ model HiringSnapshot {
   organisation Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
 
   @@index([organisationId, takenAt])
+}
+
+// ── Alerts (A1) ───────────────────────────────────────────────────────────────
+// Every night the numbers on an organisation's dashboards are compared, month
+// by month, with the year before (watch.ts in @koora/analytics). A month that
+// stands out becomes one alert, however many cards show it. The words and
+// figures are kept, so opening the list works nothing out again.
+
+model Alert {
+  id             String    @id @default(cuid())
+  organisationId String
+  /// The number, the group, the month and the direction: one event is raised once.
+  key            String
+  /// First day of the month it is about.
+  month          DateTime
+  /// It reads a field only Owners and Admins can see.
+  restricted     Boolean   @default(false)
+  /// An AlertContent and the AlertCards that show it (@koora/agent).
+  content        Json
+  cards          Json
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  /// When a later check no longer found it, for example after the data was corrected.
+  clearedAt      DateTime?
+
+  organisation Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+
+  @@unique([organisationId, key])
+  @@index([organisationId, createdAt])
+}
+
+model AlertSettings {
+  id             String    @id @default(cuid())
+  organisationId String    @unique
+  /// How unusual a month must be: fewer, balanced or more alerts.
+  sensitivity    String    @default("balanced")
+  nextCheckAt    DateTime
+  lastCheckedAt  DateTime?
+  /// What the last check covered: an AlertCheck (@koora/agent).
+  lastCheck      Json?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  organisation Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+
+  @@index([nextCheckAt])
+}
+
+/// A number one person wants no alerts about. It goes when they leave the organisation.
+model AlertMute {
+  id           String   @id @default(cuid())
+  membershipId String
+  /// The number's key. Cards that show the same number are muted together.
+  key          String
+  /// What the card was called, for the list of muted cards.
+  label        String
+  createdAt    DateTime @default(now())
+
+  membership Membership @relation(fields: [membershipId], references: [id], onDelete: Cascade)
+
+  @@unique([membershipId, key])
 }
 
 // ── DatasetLink (D1.4) ────────────────────────────────────────────────────────

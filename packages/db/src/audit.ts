@@ -72,6 +72,7 @@ export const AUDIT_ACTIONS = {
   'team.owner_transfer_decline': { label: 'Declined ownership', category: 'team' },
   'org.autonomy': { label: 'Changed agent autonomy limits', category: 'change' },
   'org.digest': { label: 'Changed the weekly digest', category: 'change' },
+  'org.alerts': { label: 'Changed how sensitive alerts are', category: 'change' },
   'org.branding': { label: 'Changed the report logo', category: 'change' },
   'org.create': { label: 'Created this organisation', category: 'team' },
   'org.profile': { label: 'Changed the organisation’s details', category: 'change' },

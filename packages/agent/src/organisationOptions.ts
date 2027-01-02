@@ -17,6 +17,14 @@ export const DATE_FORMATS: Record<'DMY' | 'MDY' | 'YMD', string> = {
 /** The day a week starts on is kept as 1 for Monday to 7 for Sunday. */
 export const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'] as const;
 
+/** How unusual a month must be before Koora raises an alert (A1): less likely than one in this many when nothing has changed. */
+export const ALERT_SENSITIVITIES = {
+  fewer: { label: 'Fewer', note: 'Only the most unusual months.', oneIn: 5000 },
+  balanced: { label: 'Balanced', note: 'Clear changes, with very few false alarms.', oneIn: 500 },
+  more: { label: 'More', note: 'Smaller changes too. Now and then one is only chance.', oneIn: 100 },
+} as const;
+export type AlertSensitivity = keyof typeof ALERT_SENSITIVITIES;
+
 export const GOALS = {
   HIRING: 'Hiring',
   ATTRITION: 'Attrition',

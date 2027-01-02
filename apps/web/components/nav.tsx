@@ -1,6 +1,7 @@
 'use client';
 
 import Image from 'next/image';
+import { AlertBell } from '@/components/alerts/AlertBell';
 import { HelpButton } from '@/components/help/HelpButton';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
@@ -72,7 +73,7 @@ export function Nav() {
 
   const avatarUrl = user?.imageUrl ?? null;
   const accountActive = pathname.startsWith('/profile');
-  // Below 900 px the links, organisation switcher and Sign out move into a menu (K11).
+  // Below 1120 px the links, organisation switcher and Sign out move into a menu (K11): any narrower and the last links are cut off.
   const [menuOpen, setMenuOpen] = useState(false);
   useEffect(() => setMenuOpen(false), [pathname]);
   useEffect(() => {
@@ -97,7 +98,7 @@ export function Nav() {
           ].join(' ')}
         >
           <svg
-            className={`h-4 w-4 ${isActive ? 'text-teal-400' : 'text-neutral-500'}`}
+            className={`h-4 w-4 ${isActive ? 'text-teal-400' : 'text-neutral-500'} ${stacked ? '' : 'hidden min-[1290px]:block'}`}
             viewBox="0 0 16 16"
             fill="none"
             stroke="currentColor"
@@ -126,23 +127,26 @@ export function Nav() {
 
   return (
     <header className="sticky top-0 z-40 border-b border-neutral-800/70 bg-neutral-950/80 backdrop-blur-xl">
-      <div className="mx-auto flex h-16 max-w-[1440px] items-center gap-3 px-4 min-[900px]:gap-6 min-[900px]:px-6">
+      <div className="mx-auto flex h-16 max-w-[1440px] items-center gap-3 px-4 min-[1120px]:gap-4 min-[1120px]:px-6">
         <Link href="/" aria-label="Koora home" title="Koora home" className="shrink-0 transition-opacity hover:opacity-80">
           <Image src="/logo-dark.svg" alt="Koora" width={83} height={18} priority />
         </Link>
 
-        <div className="hidden min-[900px]:block">
+        <div className="hidden min-[1120px]:block">
           <OrganisationSwitcher />
         </div>
 
-        <nav aria-label="Main" className="hidden min-w-0 flex-1 items-center gap-1 overflow-x-auto min-[900px]:flex">
+        <nav aria-label="Main" className="hidden min-w-0 flex-1 items-center gap-1 overflow-x-auto min-[1120px]:flex">
           {linkList(false)}
         </nav>
-        <div className="flex-1 min-[900px]:hidden" />
+        <div className="flex-1 min-[1120px]:hidden" />
 
-        <HelpButton />
+        <div className="flex shrink-0 items-center gap-1">
+          <AlertBell />
+          <HelpButton />
+        </div>
 
-        <div className="hidden min-[900px]:block">{signOut(false)}</div>
+        <div className="hidden min-[1120px]:block">{signOut(false)}</div>
 
         <Link
           href="/profile"
@@ -168,7 +172,7 @@ export function Nav() {
           aria-expanded={menuOpen}
           aria-controls="mobile-menu"
           aria-label={menuOpen ? 'Close menu' : 'Open menu'}
-          className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-neutral-300 hover:bg-neutral-900 focus:outline-none focus-visible:ring-1 focus-visible:ring-teal-500 min-[900px]:hidden"
+          className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-neutral-300 hover:bg-neutral-900 focus:outline-none focus-visible:ring-1 focus-visible:ring-teal-500 min-[1120px]:hidden"
         >
           <svg className="h-5 w-5" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true">
             {menuOpen ? <path d="M5 5l10 10M15 5L5 15" /> : <path d="M3 6h14M3 10h14M3 14h14" />}
@@ -177,7 +181,7 @@ export function Nav() {
       </div>
 
       {menuOpen && (
-        <div id="mobile-menu" className="border-t border-neutral-800/70 bg-neutral-950 px-4 pb-4 pt-2 min-[900px]:hidden">
+        <div id="mobile-menu" className="border-t border-neutral-800/70 bg-neutral-950 px-4 pb-4 pt-2 min-[1120px]:hidden">
           <nav aria-label="Main" className="flex flex-col gap-1">
             {linkList(true)}
           </nav>

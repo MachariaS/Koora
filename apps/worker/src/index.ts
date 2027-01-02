@@ -14,6 +14,7 @@ import { auditRetentionProcessor } from './jobs/auditRetention.js';
 import { reportSchedulesProcessor } from './jobs/reportSchedules.js';
 import { reportSendProcessor } from './jobs/reportSend.js';
 import { hiringSnapshotsProcessor } from './jobs/hiringSnapshots.js';
+import { nightlyWatchProcessor } from './jobs/nightlyWatch.js';
 import { createDeadLetterQueue, handleJobFailure } from './lib/deadLetter.js';
 
 const redisUrl = process.env.REDIS_URL ?? 'redis://localhost:6379';
@@ -55,6 +56,8 @@ const worker = new Worker(
         return scheduledSyncsProcessor(job, importQueue);
       case 'hiring-snapshots':
         return hiringSnapshotsProcessor(job);
+      case 'nightly-watch':
+        return nightlyWatchProcessor(job);
       case 'report-schedules':
         return reportSchedulesProcessor(job, importQueue);
       case 'report-send':
@@ -110,6 +113,9 @@ async function bootstrap() {
 
   // Scheduled reports (D4) — after the hourly syncs have had time to run.
   await importQueue.add('report-schedules', {}, { repeat: { pattern: '15 * * * *' }, jobId: 'hourly-report-schedules' });
+
+  // Alerts (A1) — every organisation at five in the morning on its own clock, so check every hour.
+  await importQueue.add('nightly-watch', {}, { repeat: { pattern: '20 * * * *' }, jobId: 'hourly-nightly-watch' });
 
   // File retention (F3.9) — once a day, in the quiet hours.
   await importQueue.add('file-retention', {}, { repeat: { pattern: '20 3 * * *' }, jobId: 'daily-file-retention' });

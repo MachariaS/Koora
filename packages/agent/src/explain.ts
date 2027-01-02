@@ -300,7 +300,7 @@ const DATASET_NAMES: Record<CoreModel, string> = {
 };
 
 /** A custom card's metric, whether stored inline or as a preset key. */
-export function cardMetric(widget: WidgetInstance): MetricConfig | null {
+export function cardMetric(widget: Pick<WidgetInstance, 'widgetType' | 'config'>): MetricConfig | null {
   if (widget.widgetType !== 'custom-card') return null;
   const raw = widget.config.metricConfig ?? CUSTOM_CARD_PRESETS[widget.config.metricKey ?? 'active-headcount']?.config;
   const parsed = metricConfigSchema.safeParse(raw);

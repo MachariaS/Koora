@@ -97,6 +97,8 @@ const routes: Record<string, { allowed: Role[]; call: () => Promise<Call> }> = {
   'card sets POST': { allowed: ['OWNER', 'ADMIN'], call: async () => { const m = await import('../card-sets/route'); return () => m.POST(req({ datasetId: 'd1', purpose: 'other' })); } },
   'setup checklist GET': { allowed: ['OWNER', 'ADMIN'], call: async () => { const m = await import('../setup/route'); return () => m.GET(new NextRequest('http://localhost/api/setup?layout=x1')); } },
   'setup checklist PATCH': { allowed: ['OWNER', 'ADMIN'], call: async () => { const m = await import('../setup/route'); return () => m.PATCH(req({ hidden: true })); } },
+  'alert sensitivity PUT': { allowed: ['OWNER', 'ADMIN'], call: async () => { const m = await import('../alerts/settings/route'); return () => m.PUT(req({ sensitivity: 'more' })); } },
+  'alert records GET': { allowed: ['OWNER', 'ADMIN'], call: async () => { const m = await import('../alerts/[id]/records/route'); return () => m.GET(req(), params); } },
   'team fields GET': { allowed: ['OWNER', 'ADMIN'], call: async () => { const m = await import('../team/fields/route'); return () => m.GET(); } },
   'team invite POST': { allowed: ['OWNER', 'ADMIN'], call: async () => { const m = await import('../team/route'); return () => m.POST(req({ email: 'new@acme.co', role: 'VIEWER' })); } },
   'member role PATCH': { allowed: ['OWNER', 'ADMIN'], call: async () => { const m = await import('../team/members/[id]/route'); return () => m.PATCH(req({ role: 'VIEWER' }), params); } },
@@ -114,12 +116,17 @@ const routes: Record<string, { allowed: Role[]; call: () => Promise<Call> }> = {
   'version reject POST': { allowed: ['OWNER', 'ADMIN', 'MEMBER'], call: async () => { const m = await import('../agent/versions/[id]/reject/route'); return () => m.POST(req(), params); } },
   'version undo POST': { allowed: ['OWNER', 'ADMIN', 'MEMBER'], call: async () => { const m = await import('../agent/versions/[id]/undo/route'); return () => m.POST(req(), params); } },
   'copilot POST': { allowed: ['OWNER', 'ADMIN', 'MEMBER'], call: async () => { const m = await import('../copilot/route'); return () => m.POST(req({ messages: [] })); } },
+  'alert check POST': { allowed: ['OWNER', 'ADMIN', 'MEMBER'], call: async () => { const m = await import('../alerts/check/route'); return () => m.POST(); } },
   'insights suggest POST': { allowed: ['OWNER', 'ADMIN', 'MEMBER'], call: async () => { const m = await import('../insights/route'); return () => m.POST(req({ type: 'suggest' })); } },
 
   // Everyone, Viewers included.
   'help threads GET': { allowed: ['OWNER', 'ADMIN', 'MEMBER', 'VIEWER'], call: async () => { const m = await import('../support/threads/route'); return () => m.GET(); } },
   'help threads POST': { allowed: ['OWNER', 'ADMIN', 'MEMBER', 'VIEWER'], call: async () => { const m = await import('../support/threads/route'); return () => m.POST(req({})); } },
   'team GET': { allowed: ['OWNER', 'ADMIN', 'MEMBER', 'VIEWER'], call: async () => { const m = await import('../team/route'); return () => m.GET(); } },
+  'new alerts GET': { allowed: ['OWNER', 'ADMIN', 'MEMBER', 'VIEWER'], call: async () => { const m = await import('../alerts/route'); return () => m.GET(); } },
+  'own alert settings PATCH': { allowed: ['OWNER', 'ADMIN', 'MEMBER', 'VIEWER'], call: async () => { const m = await import('../alerts/route'); return () => m.PATCH(req({ emails: true })); } },
+  'alert mutes POST': { allowed: ['OWNER', 'ADMIN', 'MEMBER', 'VIEWER'], call: async () => { const m = await import('../alerts/mutes/route'); return () => m.POST(req({ card: { widgetType: 'kpi-hires', config: {} }, muted: true })); } },
+  'alert card states POST': { allowed: ['OWNER', 'ADMIN', 'MEMBER', 'VIEWER'], call: async () => { const m = await import('../alerts/cards/route'); return () => m.POST(req({ cards: [] })); } },
   'metrics GET': { allowed: ['OWNER', 'ADMIN', 'MEMBER', 'VIEWER'], call: async () => { const m = await import('../metrics/route'); return () => m.GET(new NextRequest('http://localhost/api/metrics')); } },
   'insights explain POST': { allowed: ['OWNER', 'ADMIN', 'MEMBER', 'VIEWER'], call: async () => { const m = await import('../insights/route'); return () => m.POST(req({ type: 'explain' })); } },
 

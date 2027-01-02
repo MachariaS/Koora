@@ -448,4 +448,6 @@ export { purposeHints } from './purposes';
 export * from './purposeSetup';
 export * from './relationships';
 export * from './records';
+export * from './watch';
+export { COMPARED_MONTHS, type Direction, type FigureKind, type Verdict } from './unusual';
 export { ExpressionError, FORMULA_FUNCTIONS, MAX_FORMULA_LENGTH } from './expressions';

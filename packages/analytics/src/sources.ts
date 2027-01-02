@@ -135,7 +135,7 @@ const AGG_LABELS: Record<string, string> = {
 };
 
 /** One side of a formula, e.g. "number of employees where Status is Active". */
-function describePart(
+export function describePart(
   aggregation: string,
   fieldKey: string,
   filters: MetricFilter[],
@@ -163,7 +163,8 @@ function day(d: Date): string {
   return d.toISOString().slice(0, 10);
 }
 
-function humanValue(v: unknown): string {
+/** Koora's own codes as words: "FULL_TIME" as "Full time". */
+export function humanValue(v: unknown): string {
   if (Array.isArray(v)) return v.map(humanValue).join(', ');
   if (typeof v === 'string') return v.replace(/_/g, ' ').toLowerCase().replace(/^\w/, (c) => c.toUpperCase());
   return String(v);

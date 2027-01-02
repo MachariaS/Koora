@@ -8,6 +8,7 @@ import { WidgetRenderer } from './WidgetRenderer';
 import { WidgetPicker } from './WidgetPicker';
 import { WidgetConfigModal } from './WidgetConfigModal';
 import { CustomCardBuilder } from './CustomCardBuilder';
+import { useCardAlerts } from './useCardAlerts';
 import type { WidgetInstance, WidgetConfig, LayoutConfig } from '@/lib/widgets/registry';
 import { WIDGET_REGISTRY, newWidgetId } from '@/lib/widgets/registry';
 import type { FilterValues } from '@/components/analytics/FilterBar';
@@ -33,6 +34,10 @@ interface Props {
   readOnly?: boolean;
   /** Opens Ask Koora on one card. */
   onAskAbout?: (widgetId: string) => void;
+  /** The cards as they were opened, when a colleague made this dashboard: looking at it is no reason to save it. */
+  untouched?: WidgetInstance[] | null;
+  /** The card an alert's link is about: it comes into view and glows for a moment (A1). */
+  highlight?: string | null;
 }
 
 const BADGE_STYLE: Record<PreviewBadge, { ring: string; chip: string; label: string }> = {
@@ -87,6 +92,19 @@ export function afterLayoutChange(widgets: WidgetInstance[], layout: Layout, edi
   });
 }
 
+/** Brings a card into view and lets it glow for `ms`. Returns what stops it. */
+function spotlight(id: string, ms: number, setFlashId: (id: string | null) => void): () => void {
+  setFlashId(id);
+  const scroll = window.setTimeout(() => {
+    document.querySelector(`[data-widget-id="${CSS.escape(id)}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }, 100);
+  const clear = window.setTimeout(() => setFlashId(null), ms);
+  return () => {
+    window.clearTimeout(scroll);
+    window.clearTimeout(clear);
+  };
+}
+
 export function DashboardCanvas({
   widgets: savedWidgets,
   onWidgetsChange,
@@ -100,6 +118,8 @@ export function DashboardCanvas({
   actions,
   readOnly = false,
   onAskAbout,
+  untouched,
+  highlight,
 }: Props) {
   const widgets = preview?.widgets ?? savedWidgets;
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -222,7 +242,7 @@ export function DashboardCanvas({
   // starter template from the empty state), so navigating away never loses
   // in-progress edits.
   useEffect(() => {
-    if (readOnly) return;
+    if (readOnly || savedWidgets === untouched) return;
     const timeout = setTimeout(() => { void saveLayout(); }, 1500);
     return () => clearTimeout(timeout);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -238,17 +258,11 @@ export function DashboardCanvas({
     // Switching to another dashboard is not adding a card.
     if (!before || (before.size > 0 && ![...before].some((id) => ids.has(id)))) return;
     const added = savedWidgets.filter((w) => !before.has(w.id)).at(-1);
-    if (!added) return;
-    setFlashId(added.id);
-    const scroll = window.setTimeout(() => {
-      document.querySelector(`[data-widget-id="${CSS.escape(added.id)}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    }, 100);
-    const clear = window.setTimeout(() => setFlashId(null), 2400);
-    return () => {
-      window.clearTimeout(scroll);
-      window.clearTimeout(clear);
-    };
+    return added && spotlight(added.id, 2400, setFlashId);
   }, [savedWidgets]);
+  useEffect(() => (highlight ? spotlight(highlight, 5000, setFlashId) : undefined), [highlight]);
+
+  const alerts = useCardAlerts(savedWidgets, !previewing && !editMode);
 
   const configWidget = configTarget ? widgets.find((w) => w.id === configTarget) : null;
 
@@ -273,6 +287,7 @@ export function DashboardCanvas({
               {saveMsg}
             </span>
           )}
+          {alerts.error && <span role="alert" className="text-xs text-red-400">{alerts.error}</span>}
           {actions}
           {editMode && (
             <>
@@ -396,6 +411,8 @@ export function DashboardCanvas({
                   onFiltersChange={onFiltersChange}
                   onAsk={readOnly || !onAskAbout || badge === 'removed' ? undefined : () => onAskAbout(widget.id)}
                   onConfigChange={readOnly ? undefined : (config) => handleUpdateConfig(widget.id, config)}
+                  alerts={previewing ? undefined : alerts.states[widget.id]}
+                  onMute={previewing ? undefined : (muted) => void alerts.mute(widget, muted)}
                 />
               </div>
               );

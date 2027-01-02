@@ -139,7 +139,7 @@ export function checkRecordQuery(query: RecordQuery, all: MetricFieldRegistry): 
   return fields;
 }
 
-async function loadRecords(organisationId: string, entity: MetricModel, wanted: MetricField[], fields: MetricFieldRegistry): Promise<Row[]> {
+async function loadRecords(organisationId: string, entity: MetricModel, wanted: MetricField[], fields: MetricFieldRegistry, ids?: readonly string[]): Promise<Row[]> {
   const select: Record<string, unknown> = { id: true, attributes: true };
   for (const f of wanted) {
     if (f.column) select[f.column] = true;
@@ -149,7 +149,8 @@ async function loadRecords(organisationId: string, entity: MetricModel, wanted: 
   if (entity === 'pipelineRole') select.title = true;
   if (entity === 'application') select.candidateName = true;
   if (entity === 'offer') select.application = { select: { candidateName: true } };
-  const rows: Row[] = await delegateFor(entity).findMany({ where: scopeWhere(organisationId, entity), select, take: ATTRIBUTE_ROW_LIMIT + 1 });
+  const where = { ...scopeWhere(organisationId, entity), ...(ids ? { id: { in: [...ids] } } : {}) };
+  const rows: Row[] = await delegateFor(entity).findMany({ where, select, take: ATTRIBUTE_ROW_LIMIT + 1 });
   if (rows.length > ATTRIBUTE_ROW_LIMIT) {
     throw new RecordQueryError(`${modelLabelFor(entity, fields)} has more than ${ATTRIBUTE_ROW_LIMIT.toLocaleString()} records, which is too many to check at once.`);
   }
@@ -160,6 +161,34 @@ function shown(row: Row, field: MetricField): string {
   if (isMissing(row, field)) return 'empty';
   const v = readValue(row, field);
   return v instanceof Date ? v.toISOString().slice(0, 10) : String(v).slice(0, 80);
+}
+
+/** Records as a reader sees them: whose each is, then what the fields in `keys` say. */
+function present(entity: MetricModel, rows: Row[], keys: string[], fields: MetricFieldRegistry): FoundRecord[] {
+  // A dataset's rows have no name, so the first few of their values stand in for one.
+  const describing = isDatasetKey(entity) ? Object.entries(fields).filter(([k, f]) => !f.calc && !keys.includes(k)).slice(0, 3) : [];
+  const label = (r: Row, i: number): string =>
+    (isDatasetKey(entity)
+      ? describing.filter(([, f]) => !isMissing(r, f)).map(([, f]) => shown(r, f)).join(' · ')
+      : (r.fullName ?? r.title ?? r.candidateName ?? r.application?.candidateName)) || `Record ${i + 1}`;
+  return rows.slice(0, RECORD_LIMIT).map((r, i) => ({
+    id: r.id,
+    label: label(r, i),
+    detail: [
+      // A manager is stored as a record id, which says nothing to a reader.
+      ...keys.map((k) => `${fields[k]!.label}: ${k === 'employee.managerId' && !isMissing(r, fields[k]!) ? 'set' : shown(r, fields[k]!)}`),
+      ...(r.dataSource?.name ? [`from ${r.dataSource.name}`] : []),
+    ].join(' · '),
+  }));
+}
+
+/** These records of an organisation, in this order, with what the fields in `keys` say. Ones that are gone are left out. */
+export async function recordsById(organisationId: string, entity: MetricModel, ids: readonly string[], keys: readonly string[], all: MetricFieldRegistry): Promise<FoundRecord[]> {
+  const fields = recordFields(entity, all);
+  const known = keys.filter((k) => fields[k]);
+  const first = ids.slice(0, RECORD_LIMIT);
+  const rows = new Map((await loadRecords(organisationId, entity, known.map((k) => fields[k]!), all, first)).map((r) => [String(r.id), r]));
+  return present(entity, first.flatMap((id) => rows.get(id) ?? []), known, fields);
 }
 
 /** The organisation's records that fit a query. `all` must leave out fields the caller may not see. */
@@ -185,12 +214,6 @@ export async function findRecords(organisationId: string, query: RecordQuery, al
       .sort((a, b) => value(a)!.localeCompare(value(b)!));
   }
 
-  // A dataset's rows have no name, so the first few of their values stand in for one.
-  const describing = isDatasetKey(entity) ? Object.entries(fields).filter(([k, f]) => !f.calc && !keys.includes(k)).slice(0, 3) : [];
-  const label = (r: Row, i: number): string =>
-    (isDatasetKey(entity)
-      ? describing.filter(([, f]) => !isMissing(r, f)).map(([, f]) => shown(r, f)).join(' · ')
-      : (r.fullName ?? r.title ?? r.candidateName ?? r.application?.candidateName)) || `Record ${i + 1}`;
   const joined = query.conditions.map((c) => inWords(c, fields[c.field]!)).join(query.match === 'any' ? ' or ' : ' and ');
   const dataset = modelLabelFor(entity, all);
   return {
@@ -198,15 +221,7 @@ export async function findRecords(organisationId: string, query: RecordQuery, al
     understood: `${dataset}${joined ? ` where ${joined}` : ''}${repeated ? `${joined ? ',' : ''} with the same ${repeated.label} as another record` : ''}`,
     checked: loaded.length,
     total: found.length,
-    rows: found.slice(0, RECORD_LIMIT).map((r, i) => ({
-      id: r.id,
-      label: label(r, i),
-      detail: [
-        // A manager is stored as a record id, which says nothing to a reader.
-        ...keys.map((k) => `${fields[k]!.label}: ${k === 'employee.managerId' && !isMissing(r, fields[k]!) ? 'set' : shown(r, fields[k]!)}`),
-        ...(r.dataSource?.name ? [`from ${r.dataSource.name}`] : []),
-      ].join(' · '),
-    })),
+    rows: present(entity, found, keys, fields),
   };
 }
 

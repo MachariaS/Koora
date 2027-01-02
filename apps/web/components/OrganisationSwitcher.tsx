@@ -97,9 +97,9 @@ export function OrganisationSwitcher() {
         onClick={() => setOpen((v) => !v)}
         aria-haspopup="menu"
         aria-expanded={open}
-        className="flex max-w-[220px] items-center gap-2 rounded-lg border border-neutral-800 px-3 py-1.5 text-sm text-neutral-200 transition hover:border-neutral-700"
+        className="flex max-w-[220px] items-center gap-2 min-[1120px]:max-w-[135px] min-[1400px]:max-w-[220px] rounded-lg border border-neutral-800 px-3 py-1.5 text-sm text-neutral-200 transition hover:border-neutral-700"
       >
-        <span className="truncate">{data.current.name}</span>
+        <span className="truncate" title={data.current.name}>{data.current.name}</span>
         {data.invitations.length > 0 && (
           <span className="rounded-full bg-teal-500/20 px-1.5 text-[10px] font-semibold text-teal-300">{data.invitations.length}</span>
         )}

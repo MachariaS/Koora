@@ -50,6 +50,11 @@ interface Props {
   canEdit?: boolean;
   /** What is left to set up (F6). Only Owners and Admins are ever sent it. */
   setup?: SetupView | null;
+  /** Its name, and whether this person made it: a link can open a colleague's, which the sidebar does not list. */
+  layoutName?: string;
+  own?: boolean;
+  /** The card an alert's link is about (A1). */
+  highlight?: string | null;
 }
 
 const STARTER_WIDGETS = ['kpi-headcount', 'chart-headcount-trend', 'chart-department-breakdown'] as const;
@@ -67,12 +72,16 @@ export function DashboardShell({
   copyTargets = [],
   canEdit = true,
   setup = null,
+  layoutName,
+  own = true,
+  highlight = null,
 }: Props) {
   const dates = useDates();
   const router = useRouter();
   const [filters, setFilters] = useState<FilterValues>(initialFilters);
   const [copilotOpen, setCopilotOpen] = useState(false);
   const [widgets, setWidgets] = useState<WidgetInstance[]>(initialLayout?.widgets ?? []);
+  const [opened] = useState(widgets);
   const [currentLayoutId, setCurrentLayoutId] = useState<string | null>(layoutId);
 
   // ── Agent changes (F2.2) ───────────────────────────────────────────────────
@@ -253,7 +262,7 @@ export function DashboardShell({
   );
 
   const isEmpty = widgets.length === 0 && !preview;
-  const currentName = layouts.find((l) => l.id === currentLayoutId)?.name ?? 'My Dashboard';
+  const currentName = layouts.find((l) => l.id === currentLayoutId)?.name ?? layoutName ?? 'My Dashboard';
 
   const filterBar = <FilterBar departments={departments} initial={filters} fields={filterFields} onApply={handleFiltersApply} />;
 
@@ -500,6 +509,8 @@ export function DashboardShell({
             actions={exportActions}
             readOnly={!canEdit}
             onAskAbout={askAgent}
+            untouched={own ? null : opened}
+            highlight={highlight}
           />
         )}
 
@@ -528,7 +539,7 @@ export function DashboardShell({
         {shareOpen && currentLayoutId && (
           <ShareDialog
             layoutId={currentLayoutId}
-            dashboardName={layouts.find((l) => l.id === currentLayoutId)?.name ?? 'Dashboard'}
+            dashboardName={currentName}
             filters={filters}
             filterFields={filterFields}
             onClose={() => setShareOpen(false)}
@@ -537,7 +548,7 @@ export function DashboardShell({
         {copyOpen && currentLayoutId && (
           <CopyDashboardDialog
             layoutId={currentLayoutId}
-            dashboardName={layouts.find((l) => l.id === currentLayoutId)?.name ?? 'Dashboard'}
+            dashboardName={currentName}
             targets={copyTargets}
             onClose={() => setCopyOpen(false)}
           />
